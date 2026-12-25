@@ -77,6 +77,10 @@ Core i7-9750H, Intel UHD 630 and GeForce GTX 1650, where it chose the GeForce by
 an emulator only, Zen 1 to Zen 5. A real AMD processor, AMD graphics cards and Windows 10 are meant to work and are
 **not proven yet** - reports are welcome.
 
+**Windows on ARM** is not supported: WSmacOS runs the macOS for Intel processors, and Hyper-V does not translate between
+architectures. An ARM64 version would be a port of its own and needs people with such a PC - the
+[release notes](https://github.com/wesmar/WSmacOS/releases/tag/latest) say why, and how you can help.
+
 ## What works
 
 - **Metal 3** on the graphics card of the computer
