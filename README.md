@@ -23,6 +23,15 @@ Your desktop then has Finder, Safari, Terminal and Xcode's command line tools be
 **Download:** `WSmacOS.msi` or the portable `WSmacOS.zip` from the [latest release](https://github.com/wesmar/WSmacOS/releases/latest).
 What is in it: [CHANGELOG.md](CHANGELOG.md). Pictures and measurements: [kvc.pl/wsmacos](https://kvc.pl/wsmacos).
 
+<div align="center">
+
+![A film of a start: the button Start in the window of WSmacOS, the desktop of macOS, a window with blur and moving layers, glass balls drawn with Metal](images/start.webp)
+
+*From the button **Start** to Metal on the Arc 140V. The start of macOS runs four times faster here, the rest at its own speed.
+The [film on kvc.pl](https://kvc.pl/wsmacos) has all 60 pictures a second, this copy 15*
+
+</div>
+
 ## Quick start
 
 1. Take `WSmacOS.msi` from the [releases](https://github.com/wesmar/WSmacOS/releases), or `WSmacOS.zip` to run it from a
