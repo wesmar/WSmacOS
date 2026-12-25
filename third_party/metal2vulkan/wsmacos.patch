@@ -1,0 +1,2324 @@
+WSmacOS's changes to metal2vulkan, for https://github.com/steelbrain/metal2vulkan at
+commit 2d78d33a4aeacb7a25ba39c3d42dea265a008d6a. Under the licence of that project.
+
+diff
+--- a/crates/metal2vulkan/src/cache/mod.rs	2026-12-23 21:19:32.760693300 +0100
++++ b/crates/metal2vulkan/src/cache/mod.rs	2026-12-25 03:16:21.273501600 +0100
+@@ -60,7 +60,7 @@
+ /// unchanged version, and its bless records the version. Independent of the crate's version and of
+ /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
+ /// history.
+-pub const SEMANTICS_VERSION: u32 = 2520;
++pub const SEMANTICS_VERSION: u32 = 1_002_521;
+ 
+ /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
+ /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
+diff
+--- a/crates/metal2vulkan/src/lower/emit.rs	2026-12-23 21:19:32.854919500 +0100
++++ b/crates/metal2vulkan/src/lower/emit.rs	2026-12-25 02:37:07.935507300 +0100
+@@ -440,7 +440,7 @@
+     }
+ 
+     /// The invocation's slot of the runtime's memory that holds the kernel's private arena, placed:
+-    /// a `PhysicalStorageBuffer` pointer to its words, a runtime array of `u32` at the slot's
++    /// a `PhysicalStorageBuffer` pointer to its words, an array of the slot's `u32`s at its
+     /// device address (`dispatch::KernelDecl::arena_slot`, of the pushed
+     /// `PushField::PrivateArenaAddress` and the slot's bytes, `RuntimeFact::PrivateArena`), so
+     /// an access of a word is an access chain from it (`memory::arena::ArenaMem::ptr`). Made once
+@@ -449,6 +449,11 @@
+     /// constants, so it dominates every access of the arena. Made where it is asked for, it would
+     /// be made again in every block of the body: `dispatch::emit_entry` asks after the floor's
+     /// tail guard closed a construct, and later hooks may close more before the walk.
++    ///
++    /// The array is sized, not a runtime array: `Block { u32[] }` is the type of the word views
++    /// (`memory::views::declare_at`), and NVIDIA's compiler (555.99, GTX 1650) reads a null
++    /// pointer in `vkCreateComputePipelines` where one struct type is the pointee of a
++    /// `StorageBuffer` and of a `PhysicalStorageBuffer` pointer.
+     pub(crate) fn arena_slot(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+         if let Some(v) = self.recall(fb, Invariant::ArenaSlot) {
+             return Ok(v);
+@@ -471,8 +476,10 @@
+                 width: 32,
+                 signed: false,
+             })?;
+-            let words = fb.module().ty(Type::RuntimeArray {
++            let len = fb.u32_const(slot_bytes / 4)?;
++            let words = fb.module().ty(Type::Array {
+                 elem: u32_,
++                len,
+                 stride: Some(4),
+             })?;
+             fb.device_place(slot, words)
+diff
+--- a/crates/metal2vulkan/src/spirv/serialize/mod.rs	2026-12-23 21:19:33.100831300 +0100
++++ b/crates/metal2vulkan/src/spirv/serialize/mod.rs	2026-12-25 03:16:21.273501600 +0100
+@@ -132,8 +132,8 @@
+     s.preamble(&mut w)?;
+     s.annotations(&mut w)?;
+     s.declarations(&mut w)?;
+-    for (fi, _) in m.functions.iter().enumerate() {
+-        s.function(&mut w, FuncId::new(fi as u32))?;
++    for f in order(&m) {
++        s.function(&mut w, f)?;
+     }
+     if let Some(b) = w.words.get_mut(3) {
+         *b = ids.bound;
+@@ -145,6 +145,18 @@
+     })
+ }
+ 
++/// The functions of `m` in the order they are written: as they were built, but the entry point
++/// first in a module of the mesh stages. NVIDIA's compiler finds what a mesh or task shader reads
++/// of `WorkgroupId` and `NumWorkgroups` in the first function of the module alone (555.99 on a GTX
++/// 1650): where that is the function the entry point calls, both read 0, and every threadgroup
++/// draws the first one's mesh.
++fn order(m: &TypedModule) -> impl Iterator<Item = FuncId> {
++    let entry = m.entry.func;
++    let first = matches!(m.entry.model, ExecModel::TaskEXT | ExecModel::MeshEXT).then_some(entry);
++    let rest = (0..m.functions.len() as u32).map(FuncId::new);
++    first.into_iter().chain(rest.filter(move |&f| Some(f) != first))
++}
++
+ /// The heap bytes of the id tables [`serialize`] holds while it writes `m`, for the byte ledger: one
+ /// `u32` per value, block, and function, two per type (its id and its module-level `OpUndef`'s),
+ /// one `bool` per value (which values SPIRV-Cross may evaluate lazily), one byte per value (how
+diff
+--- a/crates/metal2vulkan/tests/api_signatures.tsv	2026-12-23 21:19:33.836634900 +0100
++++ b/crates/metal2vulkan/tests/api_signatures.tsv	2026-12-25 04:23:44.163406100 +0100
+@@ -2143,6 +2143,7 @@
+ field	metal2vulkan-runtime::TextureDescriptor.height	pub height: u32
+ field	metal2vulkan-runtime::TextureDescriptor.mipmap_level_count	pub mipmap_level_count: u32
+ field	metal2vulkan-runtime::TextureDescriptor.pixel_format	pub pixel_format: PixelFormat
++field	metal2vulkan-runtime::TextureDescriptor.rows_slack	pub rows_slack: u64
+ field	metal2vulkan-runtime::TextureDescriptor.sample_count	pub sample_count: u32
+ field	metal2vulkan-runtime::TextureDescriptor.storage_mode	pub storage_mode: StorageMode
+ field	metal2vulkan-runtime::TextureDescriptor.swizzle	pub swizzle: TextureSwizzleChannels
+@@ -9473,7 +9474,9 @@
+ variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
+ variant	metal2vulkan-runtime::floor::DriverBug::MultisampleStencilCopy	MultisampleStencilCopy
+ variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
++variant	metal2vulkan-runtime::floor::DriverBug::RasterIndexes	RasterIndexes
+ variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
++variant	metal2vulkan-runtime::floor::DriverBug::ResolveViewFormat	ResolveViewFormat
+ variant	metal2vulkan-runtime::floor::IndirectCommandForm::Draws	Draws { most: u32, tessellation_stages: bool }
+ variant	metal2vulkan-runtime::floor::IndirectCommandForm::Generated	Generated(IndirectCommandLimits)
+ variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
+diff
+--- a/crates/metal2vulkan-devtools/Cargo.toml	2026-12-23 21:19:29.356717500 +0100
++++ b/crates/metal2vulkan-devtools/Cargo.toml	2026-12-25 02:45:59.637026700 +0100
+@@ -115,3 +115,9 @@
+ # with a separate image resolve for comparison.
+ [[example]]
+ name = "drawless_resolve_repro"
++
++# A program, for the driver-bug table's row of raster indexes (`metal2vulkan-runtime/src/driver_bugs.rs`,
++# its `repro`): a triangle whose shaders write `Layer`, `ViewportIndex` or the stencil reference, each in
++# a process of its own, for a driver that ends it in `vkCmdDraw`.
++[[example]]
++name = "raster_index_repro"
+diff
+--- a/crates/metal2vulkan-devtools/examples/raster_index_repro.rs	1970-01-01 01:00:00.000000000 +0100
++++ b/crates/metal2vulkan-devtools/examples/raster_index_repro.rs	2026-12-25 02:45:59.632124200 +0100
+@@ -0,0 +1,361 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later
++//! A repro of a driver that ends the process in `vkCmdDraw` where a shader outputs a raster index,
++//! local to WSmacOS: one triangle into a two-layer image by dynamic rendering on Vulkan 1.3, with a
++//! vertex shader that writes `Layer`, one that writes `ViewportIndex`, a fragment shader that writes
++//! its stencil reference, and one with none of them. Each draw is recorded, submitted and waited
++//! for in a process of its own, which must end by itself.
++//!
++//! Run `cargo run -p metal2vulkan-devtools --example raster_index_repro`. It goes through every
++//! device the loader lists. Exit 1 means a draw that ended its process and 2 that it could not run.
++
++use ash::vk;
++use std::process::{Command, ExitCode};
++
++type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
++
++/// Each draw: its name, its shaders, and the device extension it needs.
++const CASES: [(&str, &[u32], &[u32], Option<&std::ffi::CStr>); 4] = [
++    ("no index", PLAIN, COLOUR, None),
++    ("Layer", LAYER, COLOUR, None),
++    ("ViewportIndex", VIEWPORT, COLOUR, None),
++    (
++        "FragStencilRef",
++        PLAIN,
++        STENCIL,
++        Some(ash::ext::shader_stencil_export::NAME),
++    ),
++];
++
++fn main() -> ExitCode {
++    let arguments: Vec<usize> = (std::env::args().skip(1))
++        .filter_map(|argument| argument.parse().ok())
++        .collect();
++    let result = match arguments[..] {
++        [device, case] => draw(device, case).map(|()| true),
++        _ => every(),
++    };
++    match result {
++        Ok(true) => ExitCode::SUCCESS,
++        Ok(false) => ExitCode::FAILURE,
++        Err(e) => {
++            eprintln!("{e}");
++            ExitCode::from(2)
++        }
++    }
++}
++
++fn instance() -> Result<(ash::Entry, ash::Instance)> {
++    // SAFETY: the loader is the system's, and lives as long as the process.
++    let entry = unsafe { ash::Entry::load()? };
++    let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
++    let info = vk::InstanceCreateInfo::default().application_info(&app);
++    // SAFETY: a plain instance with no layer or extension.
++    let instance = unsafe { entry.create_instance(&info, None)? };
++    Ok((entry, instance))
++}
++
++fn every() -> Result<bool> {
++    let (_entry, instance) = instance()?;
++    // SAFETY: the instance is live.
++    let devices = unsafe { instance.enumerate_physical_devices()? };
++    let mut good = true;
++    for (index, &physical) in devices.iter().enumerate() {
++        // SAFETY: `physical` is the instance's.
++        let (properties, extensions) = unsafe {
++            (
++                instance.get_physical_device_properties(physical),
++                instance.enumerate_device_extension_properties(physical)?,
++            )
++        };
++        let name = properties.device_name_as_c_str()?.to_string_lossy();
++        let version = properties.driver_version;
++        for (case, (what, _, _, needs)) in CASES.iter().enumerate() {
++            let lacks = needs.is_some_and(|needs| {
++                (extensions.iter()).all(|e| e.extension_name_as_c_str() != Ok(needs))
++            });
++            if lacks || properties.api_version < vk::API_VERSION_1_3 {
++                println!("{name} {version:#x}: {what}: not offered");
++                continue;
++            }
++            let status = Command::new(std::env::current_exe()?)
++                .args([index.to_string(), case.to_string()])
++                .status()?;
++            println!("{name} {version:#x}: {what}: {status}");
++            good &= status.success();
++        }
++    }
++    Ok(good)
++}
++
++fn draw(device: usize, case: usize) -> Result<()> {
++    let (_entry, instance) = instance()?;
++    let (_, vertex, fragment, needs) = CASES[case];
++    let colour = vk::Format::R8G8B8A8_UNORM;
++    let stencil = vk::Format::D32_SFLOAT_S8_UINT;
++    let area = vk::Rect2D::default().extent(vk::Extent2D {
++        width: 16,
++        height: 16,
++    });
++    let viewports = [vk::Viewport {
++        width: 16.0,
++        height: 16.0,
++        max_depth: 1.0,
++        ..Default::default()
++    }];
++    // SAFETY: one queue of one device records and runs one command buffer whose objects live to the
++    // end of the process; the features and the extension the shaders need are enabled.
++    unsafe {
++        let physical = instance.enumerate_physical_devices()?[device];
++        let priorities = [1.0];
++        let queues = [vk::DeviceQueueCreateInfo::default().queue_priorities(&priorities)];
++        let extensions: Vec<_> = needs.iter().map(|name| name.as_ptr()).collect();
++        let core = vk::PhysicalDeviceFeatures::default().multi_viewport(true);
++        let mut vulkan12 = vk::PhysicalDeviceVulkan12Features::default()
++            .shader_output_layer(true)
++            .shader_output_viewport_index(true);
++        let mut vulkan13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true);
++        let info = vk::DeviceCreateInfo::default()
++            .queue_create_infos(&queues)
++            .enabled_extension_names(&extensions)
++            .enabled_features(&core)
++            .push_next(&mut vulkan12)
++            .push_next(&mut vulkan13);
++        let d = instance.create_device(physical, &info, None)?;
++        let queue = d.get_device_queue(0, 0);
++        let memory = instance.get_physical_device_memory_properties(physical);
++        let attachment = |format, usage, aspect| -> Result<(vk::Image, vk::ImageView)> {
++            let info = vk::ImageCreateInfo::default()
++                .image_type(vk::ImageType::TYPE_2D)
++                .format(format)
++                .extent(vk::Extent3D {
++                    width: 16,
++                    height: 16,
++                    depth: 1,
++                })
++                .mip_levels(1)
++                .array_layers(2)
++                .samples(vk::SampleCountFlags::TYPE_1)
++                .usage(usage);
++            let image = d.create_image(&info, None)?;
++            let needs = d.get_image_memory_requirements(image);
++            let index = (0..memory.memory_type_count)
++                .find(|index| needs.memory_type_bits & (1 << index) != 0)
++                .ok_or("no memory type")?;
++            let info = vk::MemoryAllocateInfo::default()
++                .allocation_size(needs.size)
++                .memory_type_index(index);
++            d.bind_image_memory(image, d.allocate_memory(&info, None)?, 0)?;
++            let info = vk::ImageViewCreateInfo::default()
++                .image(image)
++                .view_type(vk::ImageViewType::TYPE_2D_ARRAY)
++                .format(format)
++                .subresource_range(range(aspect));
++            Ok((image, d.create_image_view(&info, None)?))
++        };
++        let both = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
++        let targets = [
++            attachment(
++                colour,
++                vk::ImageUsageFlags::COLOR_ATTACHMENT,
++                vk::ImageAspectFlags::COLOR,
++            )?,
++            attachment(stencil, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, both)?,
++        ];
++
++        let module = |words: &[u32]| {
++            d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(words), None)
++        };
++        let stages = [
++            vk::PipelineShaderStageCreateInfo::default()
++                .stage(vk::ShaderStageFlags::VERTEX)
++                .module(module(vertex)?)
++                .name(c"main"),
++            vk::PipelineShaderStageCreateInfo::default()
++                .stage(vk::ShaderStageFlags::FRAGMENT)
++                .module(module(fragment)?)
++                .name(c"main"),
++        ];
++        let face = vk::StencilOpState {
++            pass_op: vk::StencilOp::REPLACE,
++            compare_op: vk::CompareOp::ALWAYS,
++            write_mask: 0xff,
++            ..Default::default()
++        };
++        let depth = vk::PipelineDepthStencilStateCreateInfo::default()
++            .stencil_test_enable(true)
++            .front(face)
++            .back(face);
++        let blends = [vk::PipelineColorBlendAttachmentState::default()
++            .color_write_mask(vk::ColorComponentFlags::RGBA)];
++        let formats = [colour];
++        let mut rendering = vk::PipelineRenderingCreateInfo::default()
++            .color_attachment_formats(&formats)
++            .depth_attachment_format(stencil)
++            .stencil_attachment_format(stencil);
++        let vertices = vk::PipelineVertexInputStateCreateInfo::default();
++        let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
++            .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
++        let scissors = [area];
++        let viewport = vk::PipelineViewportStateCreateInfo::default()
++            .viewports(&viewports)
++            .scissors(&scissors);
++        let raster = vk::PipelineRasterizationStateCreateInfo::default().line_width(1.0);
++        let samples = vk::PipelineMultisampleStateCreateInfo::default()
++            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
++        let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blends);
++        let info = vk::GraphicsPipelineCreateInfo::default()
++            .stages(&stages)
++            .vertex_input_state(&vertices)
++            .input_assembly_state(&assembly)
++            .viewport_state(&viewport)
++            .rasterization_state(&raster)
++            .multisample_state(&samples)
++            .depth_stencil_state(&depth)
++            .color_blend_state(&blend)
++            .layout(d.create_pipeline_layout(&Default::default(), None)?)
++            .push_next(&mut rendering);
++        let pipeline = (d.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None))
++            .map_err(|(_, result)| result)?[0];
++
++        let pool = d.create_command_pool(&Default::default(), None)?;
++        let info = vk::CommandBufferAllocateInfo::default()
++            .command_pool(pool)
++            .command_buffer_count(1);
++        let commands = d.allocate_command_buffers(&info)?;
++        let c = commands[0];
++        d.begin_command_buffer(c, &Default::default())?;
++        let barrier = |image, aspect| {
++            vk::ImageMemoryBarrier::default()
++                .image(image)
++                .new_layout(vk::ImageLayout::GENERAL)
++                .dst_access_mask(vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE)
++                .subresource_range(range(aspect))
++        };
++        d.cmd_pipeline_barrier(
++            c,
++            vk::PipelineStageFlags::TOP_OF_PIPE,
++            vk::PipelineStageFlags::ALL_COMMANDS,
++            vk::DependencyFlags::empty(),
++            &[],
++            &[],
++            &[
++                barrier(targets[0].0, vk::ImageAspectFlags::COLOR),
++                barrier(targets[1].0, both),
++            ],
++        );
++        let cleared = |view| {
++            vk::RenderingAttachmentInfo::default()
++                .image_view(view)
++                .image_layout(vk::ImageLayout::GENERAL)
++                .load_op(vk::AttachmentLoadOp::CLEAR)
++        };
++        let colours = [cleared(targets[0].1)];
++        let depths = cleared(targets[1].1);
++        let info = vk::RenderingInfo::default()
++            .render_area(area)
++            .layer_count(2)
++            .color_attachments(&colours)
++            .depth_attachment(&depths)
++            .stencil_attachment(&depths);
++        d.cmd_begin_rendering(c, &info);
++        d.cmd_bind_pipeline(c, vk::PipelineBindPoint::GRAPHICS, pipeline);
++        d.cmd_draw(c, 3, 1, 0, 0);
++        d.cmd_end_rendering(c);
++        d.end_command_buffer(c)?;
++        let submit = vk::SubmitInfo::default().command_buffers(&commands);
++        d.queue_submit(queue, &[submit], vk::Fence::null())?;
++        d.queue_wait_idle(queue)?;
++    }
++    Ok(())
++}
++
++fn range(aspect: vk::ImageAspectFlags) -> vk::ImageSubresourceRange {
++    vk::ImageSubresourceRange::default()
++        .aspect_mask(aspect)
++        .level_count(1)
++        .layer_count(2)
++}
++
++/// `gl_Position = vec4(vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1) * 4 - 1, 0, 1)`.
++#[rustfmt::skip]
++const PLAIN: &[u32] = &[
++        0x7230203, 0x10600, 0xd000a, 0x27, 0, 0x20011, 1, 0x6000b, 1, 0x4c534c47, 0x6474732e,
++        0x3035342e, 0, 0x3000e, 0, 1, 0x7000f, 0, 4, 0x6e69616d, 0, 0xd, 0x11, 0x50048, 0xb, 0,
++        0xb, 0, 0x50048, 0xb, 1, 0xb, 1, 0x50048, 0xb, 2, 0xb, 3, 0x50048, 0xb, 3, 0xb, 4,
++        0x30047, 0xb, 2, 0x40047, 0x11, 0xb, 0x2a, 0x20013, 2, 0x30021, 3, 2, 0x30016, 6, 0x20,
++        0x40017, 7, 6, 4, 0x40015, 8, 0x20, 0, 0x4002b, 8, 9, 1, 0x4001c, 0xa, 6, 9, 0x6001e, 0xb,
++        7, 6, 0xa, 0xa, 0x40020, 0xc, 3, 0xb, 0x4003b, 0xc, 0xd, 3, 0x40015, 0xe, 0x20, 1,
++        0x4002b, 0xe, 0xf, 0, 0x40020, 0x10, 1, 0xe, 0x4003b, 0x10, 0x11, 1, 0x4002b, 0xe, 0x13,
++        1, 0x40017, 0x19, 6, 2, 0x4002b, 6, 0x1b, 0x40800000, 0x4002b, 6, 0x1d, 0x3f800000,
++        0x4002b, 6, 0x20, 0, 0x40020, 0x24, 3, 7, 0x5002c, 0x19, 0x26, 0x1d, 0x1d, 0x50036, 2, 4,
++        0, 3, 0x200f8, 5, 0x4003d, 0xe, 0x12, 0x11, 0x500c7, 0xe, 0x14, 0x12, 0x13, 0x4006f, 6,
++        0x15, 0x14, 0x500c3, 0xe, 0x17, 0x12, 0x13, 0x4006f, 6, 0x18, 0x17, 0x50050, 0x19, 0x1a,
++        0x15, 0x18, 0x5008e, 0x19, 0x1c, 0x1a, 0x1b, 0x50083, 0x19, 0x1f, 0x1c, 0x26, 0x50051, 6,
++        0x21, 0x1f, 0, 0x50051, 6, 0x22, 0x1f, 1, 0x70050, 7, 0x23, 0x21, 0x22, 0x20, 0x1d,
++        0x50041, 0x24, 0x25, 0xd, 0xf, 0x3003e, 0x25, 0x23, 0x100fd, 0x10038,
++];
++
++/// The same and `gl_Layer = 0`.
++#[rustfmt::skip]
++const LAYER: &[u32] = &[
++        0x7230203, 0x10600, 0xd000a, 0x29, 0, 0x20011, 1, 0x20011, 0x45, 0x6000b, 1, 0x4c534c47,
++        0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x8000f, 0, 4, 0x6e69616d, 0, 0xd, 0x11, 0x27,
++        0x50048, 0xb, 0, 0xb, 0, 0x50048, 0xb, 1, 0xb, 1, 0x50048, 0xb, 2, 0xb, 3, 0x50048, 0xb,
++        3, 0xb, 4, 0x30047, 0xb, 2, 0x40047, 0x11, 0xb, 0x2a, 0x40047, 0x27, 0xb, 9, 0x20013, 2,
++        0x30021, 3, 2, 0x30016, 6, 0x20, 0x40017, 7, 6, 4, 0x40015, 8, 0x20, 0, 0x4002b, 8, 9, 1,
++        0x4001c, 0xa, 6, 9, 0x6001e, 0xb, 7, 6, 0xa, 0xa, 0x40020, 0xc, 3, 0xb, 0x4003b, 0xc, 0xd,
++        3, 0x40015, 0xe, 0x20, 1, 0x4002b, 0xe, 0xf, 0, 0x40020, 0x10, 1, 0xe, 0x4003b, 0x10,
++        0x11, 1, 0x4002b, 0xe, 0x13, 1, 0x40017, 0x19, 6, 2, 0x4002b, 6, 0x1b, 0x40800000,
++        0x4002b, 6, 0x1d, 0x3f800000, 0x4002b, 6, 0x20, 0, 0x40020, 0x24, 3, 7, 0x40020, 0x26, 3,
++        0xe, 0x4003b, 0x26, 0x27, 3, 0x5002c, 0x19, 0x28, 0x1d, 0x1d, 0x50036, 2, 4, 0, 3,
++        0x200f8, 5, 0x4003d, 0xe, 0x12, 0x11, 0x500c7, 0xe, 0x14, 0x12, 0x13, 0x4006f, 6, 0x15,
++        0x14, 0x500c3, 0xe, 0x17, 0x12, 0x13, 0x4006f, 6, 0x18, 0x17, 0x50050, 0x19, 0x1a, 0x15,
++        0x18, 0x5008e, 0x19, 0x1c, 0x1a, 0x1b, 0x50083, 0x19, 0x1f, 0x1c, 0x28, 0x50051, 6, 0x21,
++        0x1f, 0, 0x50051, 6, 0x22, 0x1f, 1, 0x70050, 7, 0x23, 0x21, 0x22, 0x20, 0x1d, 0x50041,
++        0x24, 0x25, 0xd, 0xf, 0x3003e, 0x25, 0x23, 0x3003e, 0x27, 0xf, 0x100fd, 0x10038,
++];
++
++/// The same and `gl_ViewportIndex = 0`.
++#[rustfmt::skip]
++const VIEWPORT: &[u32] = &[
++        0x7230203, 0x10600, 0xd000a, 0x29, 0, 0x20011, 1, 0x20011, 0x46, 0x6000b, 1, 0x4c534c47,
++        0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x8000f, 0, 4, 0x6e69616d, 0, 0xd, 0x11, 0x27,
++        0x50048, 0xb, 0, 0xb, 0, 0x50048, 0xb, 1, 0xb, 1, 0x50048, 0xb, 2, 0xb, 3, 0x50048, 0xb,
++        3, 0xb, 4, 0x30047, 0xb, 2, 0x40047, 0x11, 0xb, 0x2a, 0x40047, 0x27, 0xb, 0xa, 0x20013, 2,
++        0x30021, 3, 2, 0x30016, 6, 0x20, 0x40017, 7, 6, 4, 0x40015, 8, 0x20, 0, 0x4002b, 8, 9, 1,
++        0x4001c, 0xa, 6, 9, 0x6001e, 0xb, 7, 6, 0xa, 0xa, 0x40020, 0xc, 3, 0xb, 0x4003b, 0xc, 0xd,
++        3, 0x40015, 0xe, 0x20, 1, 0x4002b, 0xe, 0xf, 0, 0x40020, 0x10, 1, 0xe, 0x4003b, 0x10,
++        0x11, 1, 0x4002b, 0xe, 0x13, 1, 0x40017, 0x19, 6, 2, 0x4002b, 6, 0x1b, 0x40800000,
++        0x4002b, 6, 0x1d, 0x3f800000, 0x4002b, 6, 0x20, 0, 0x40020, 0x24, 3, 7, 0x40020, 0x26, 3,
++        0xe, 0x4003b, 0x26, 0x27, 3, 0x5002c, 0x19, 0x28, 0x1d, 0x1d, 0x50036, 2, 4, 0, 3,
++        0x200f8, 5, 0x4003d, 0xe, 0x12, 0x11, 0x500c7, 0xe, 0x14, 0x12, 0x13, 0x4006f, 6, 0x15,
++        0x14, 0x500c3, 0xe, 0x17, 0x12, 0x13, 0x4006f, 6, 0x18, 0x17, 0x50050, 0x19, 0x1a, 0x15,
++        0x18, 0x5008e, 0x19, 0x1c, 0x1a, 0x1b, 0x50083, 0x19, 0x1f, 0x1c, 0x28, 0x50051, 6, 0x21,
++        0x1f, 0, 0x50051, 6, 0x22, 0x1f, 1, 0x70050, 7, 0x23, 0x21, 0x22, 0x20, 0x1d, 0x50041,
++        0x24, 0x25, 0xd, 0xf, 0x3003e, 0x25, 0x23, 0x3003e, 0x27, 0xf, 0x100fd, 0x10038,
++];
++
++/// A constant colour.
++#[rustfmt::skip]
++const COLOUR: &[u32] = &[
++        0x7230203, 0x10600, 0xd000a, 0xe, 0, 0x20011, 1, 0x6000b, 1, 0x4c534c47, 0x6474732e,
++        0x3035342e, 0, 0x3000e, 0, 1, 0x6000f, 4, 4, 0x6e69616d, 0, 9, 0x30010, 4, 7, 0x40047, 9,
++        0x1e, 0, 0x20013, 2, 0x30021, 3, 2, 0x30016, 6, 0x20, 0x40017, 7, 6, 4, 0x40020, 8, 3, 7,
++        0x4003b, 8, 9, 3, 0x4002b, 6, 0xa, 0x3f800000, 0x4002b, 6, 0xb, 0x3f000000, 0x4002b, 6,
++        0xc, 0x3e800000, 0x7002c, 7, 0xd, 0xa, 0xb, 0xc, 0xa, 0x50036, 2, 4, 0, 3, 0x200f8, 5,
++        0x3003e, 9, 0xd, 0x100fd, 0x10038,
++];
++
++/// The same and `gl_FragStencilRefARB = 1`.
++#[rustfmt::skip]
++const STENCIL: &[u32] = &[
++        0x7230203, 0x10600, 0xd000a, 0x12, 0, 0x20011, 1, 0x20011, 0x1395, 0x9000a, 0x5f565053,
++        0x5f545845, 0x64616873, 0x735f7265, 0x636e6574, 0x655f6c69, 0x726f7078, 0x74, 0x6000b, 1,
++        0x4c534c47, 0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x7000f, 4, 4, 0x6e69616d, 0, 9,
++        0x10, 0x30010, 4, 7, 0x30010, 4, 0x13a3, 0x40047, 9, 0x1e, 0, 0x40047, 0x10, 0xb, 0x1396,
++        0x20013, 2, 0x30021, 3, 2, 0x30016, 6, 0x20, 0x40017, 7, 6, 4, 0x40020, 8, 3, 7, 0x4003b,
++        8, 9, 3, 0x4002b, 6, 0xa, 0x3f800000, 0x4002b, 6, 0xb, 0x3f000000, 0x4002b, 6, 0xc,
++        0x3e800000, 0x7002c, 7, 0xd, 0xa, 0xb, 0xc, 0xa, 0x40015, 0xe, 0x20, 1, 0x40020, 0xf, 3,
++        0xe, 0x4003b, 0xf, 0x10, 3, 0x4002b, 0xe, 0x11, 1, 0x50036, 2, 4, 0, 3, 0x200f8, 5,
++        0x3003e, 9, 0xd, 0x3003e, 0x10, 0x11, 0x100fd, 0x10038,
++];
+diff
+--- a/crates/metal2vulkan-devtools/examples/srgb_view_resolve_repro.rs	1970-01-01 01:00:00.000000000 +0100
++++ b/crates/metal2vulkan-devtools/examples/srgb_view_resolve_repro.rs	2026-12-25 01:56:08.373206900 +0100
+@@ -0,0 +1,390 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later
++//! A shader-free repro of a colour resolve into an sRGB view of a UNORM image on Vulkan 1.3,
++//! local to WSmacOS. Four samples of an sRGB image hold the linear colour (0.25, 0.5, 0.75, 1),
++//! which sRGB encodes as (137, 188, 225, 255). Each case resolves them into a one-sample image
++//! by the end of a dynamic rendering: cleared by its load, or loaded, with and without a
++//! `vkCmdClearAttachments` in it (work that is no load), into an sRGB image and into an sRGB view
++//! of a UNORM image made with `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT`, with and without the list of
++//! its two formats. Every texel must read the encoded colour within one code.
++//!
++//! Run `cargo run -p metal2vulkan-devtools --example srgb_view_resolve_repro`. It goes through
++//! every device the loader lists. Exit 1 means a wrong pixel and 2 means it could not run.
++
++#[cfg(any(
++    target_os = "android",
++    target_os = "linux",
++    target_os = "macos",
++    windows
++))]
++fn main() -> std::process::ExitCode {
++    match repro::run() {
++        Ok(true) => std::process::ExitCode::SUCCESS,
++        Ok(false) => std::process::ExitCode::FAILURE,
++        Err(e) => {
++            eprintln!("{e}");
++            std::process::ExitCode::from(2)
++        }
++    }
++}
++
++#[cfg(not(any(
++    target_os = "android",
++    target_os = "linux",
++    target_os = "macos",
++    windows
++)))]
++fn main() -> std::process::ExitCode {
++    eprintln!("srgb_view_resolve_repro requires Android, Linux, macOS or Windows");
++    std::process::ExitCode::from(2)
++}
++
++#[cfg(any(
++    target_os = "android",
++    target_os = "linux",
++    target_os = "macos",
++    windows
++))]
++mod repro {
++    use ash::vk;
++    type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
++    const SIDE: u32 = 64;
++    const BYTES: usize = (SIDE * SIDE * 4) as usize;
++    const UNORM: vk::Format = vk::Format::R8G8B8A8_UNORM;
++    const SRGB: vk::Format = vk::Format::R8G8B8A8_SRGB;
++    const LINEAR: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
++    const ENCODED: [u8; 4] = [137, 188, 225, 255];
++    /// The one-sample image each case resolves into.
++    #[derive(Clone, Copy, PartialEq)]
++    enum Into {
++        Srgb,
++        View,
++        ListedView,
++    }
++    const EXTENT: vk::Extent3D = vk::Extent3D {
++        width: SIDE,
++        height: SIDE,
++        depth: 1,
++    };
++    const SOURCE: vk::ImageLayout = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
++    const DEST: vk::ImageLayout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
++    const ATTACHED: vk::ImageLayout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
++    const COLOR: vk::ImageAspectFlags = vk::ImageAspectFlags::COLOR;
++    fn range() -> vk::ImageSubresourceRange {
++        vk::ImageSubresourceRange::default()
++            .aspect_mask(COLOR)
++            .layer_count(1)
++            .level_count(1)
++    }
++    fn layer() -> vk::ImageSubresourceLayers {
++        vk::ImageSubresourceLayers::default()
++            .aspect_mask(COLOR)
++            .layer_count(1)
++    }
++    struct Gpu {
++        device: ash::Device,
++        memory: vk::PhysicalDeviceMemoryProperties,
++        command: vk::CommandBuffer,
++    }
++    impl Gpu {
++        fn allocate(
++            &self,
++            needs: vk::MemoryRequirements,
++            flags: vk::MemoryPropertyFlags,
++        ) -> Result<vk::DeviceMemory> {
++            let (index, _) = self
++                .memory
++                .memory_types_as_slice()
++                .iter()
++                .enumerate()
++                .find(|(index, t)| {
++                    needs.memory_type_bits & (1 << index) != 0 && t.property_flags.contains(flags)
++                })
++                .ok_or("no matching memory type")?;
++            let info = vk::MemoryAllocateInfo::default()
++                .allocation_size(needs.size)
++                .memory_type_index(index as u32);
++            // SAFETY: the resource supports this type and the memory lives to process exit.
++            Ok(unsafe { self.device.allocate_memory(&info, None)? })
++        }
++
++        fn transition(&self, image: vk::Image, from: vk::ImageLayout, to: vk::ImageLayout) {
++            let access = vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE;
++            let all = vk::PipelineStageFlags::ALL_COMMANDS;
++            let barrier = vk::ImageMemoryBarrier::default()
++                .image(image)
++                .subresource_range(range())
++                .old_layout(from)
++                .new_layout(to)
++                .src_access_mask(access)
++                .dst_access_mask(access)
++                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
++                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED);
++            // SAFETY: the only queue records outside a rendering and the range is the entire image.
++            unsafe {
++                self.device.cmd_pipeline_barrier(
++                    self.command,
++                    all,
++                    all,
++                    vk::DependencyFlags::empty(),
++                    &[],
++                    &[],
++                    &[barrier],
++                )
++            }
++        }
++
++        fn cleared(
++            &self,
++            samples: vk::SampleCountFlags,
++            into: Into,
++            colour: [f32; 4],
++            to: vk::ImageLayout,
++        ) -> Result<vk::Image> {
++            let (format, flags) = match into {
++                Into::Srgb => (SRGB, vk::ImageCreateFlags::empty()),
++                _ => (UNORM, vk::ImageCreateFlags::MUTABLE_FORMAT),
++            };
++            let formats = [UNORM, SRGB];
++            let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
++            let info = vk::ImageCreateInfo::default()
++                .format(format)
++                .flags(flags)
++                .extent(EXTENT)
++                .image_type(vk::ImageType::TYPE_2D)
++                .array_layers(1)
++                .mip_levels(1)
++                .samples(samples)
++                .usage(
++                    vk::ImageUsageFlags::TRANSFER_SRC
++                        | vk::ImageUsageFlags::TRANSFER_DST
++                        | vk::ImageUsageFlags::COLOR_ATTACHMENT,
++                );
++            let info = match into {
++                Into::ListedView => info.push_next(&mut list),
++                _ => info,
++            };
++            let d = &self.device;
++            // SAFETY: one or four samples of an optimal RGBA8 attachment, bound before use.
++            // The image has its own allocation and needs no previous contents.
++            unsafe {
++                let image = d.create_image(&info, None)?;
++                let memory = self.allocate(
++                    d.get_image_memory_requirements(image),
++                    vk::MemoryPropertyFlags::DEVICE_LOCAL,
++                )?;
++                d.bind_image_memory(image, memory, 0)?;
++                self.transition(image, vk::ImageLayout::UNDEFINED, DEST);
++                d.cmd_clear_color_image(
++                    self.command,
++                    image,
++                    DEST,
++                    &vk::ClearColorValue { float32: colour },
++                    &[range()],
++                );
++                self.transition(image, DEST, to);
++                Ok(image)
++            }
++        }
++
++        fn view(&self, image: vk::Image) -> Result<vk::ImageView> {
++            let info = vk::ImageViewCreateInfo::default()
++                .image(image)
++                .format(SRGB)
++                .view_type(vk::ImageViewType::TYPE_2D)
++                .subresource_range(range());
++            // SAFETY: the view takes the image's format and only level and layer.
++            Ok(unsafe { self.device.create_image_view(&info, None)? })
++        }
++
++        fn record(&self, bytes: vk::Buffer, at: u64, case: (Into, bool, bool)) -> Result<()> {
++            let (into, load, work) = case;
++            let four = vk::SampleCountFlags::TYPE_4;
++            let held = if load { LINEAR } else { [0.; 4] };
++            let a = self.cleared(four, Into::Srgb, held, ATTACHED)?;
++            let b = self.cleared(vk::SampleCountFlags::TYPE_1, into, [1., 0., 1., 1.], ATTACHED)?;
++            let (d, c) = (&self.device, self.command);
++            let value = vk::ClearValue {
++                color: vk::ClearColorValue { float32: LINEAR },
++            };
++            let colour = [vk::RenderingAttachmentInfo::default()
++                .image_view(self.view(a)?)
++                .image_layout(ATTACHED)
++                .load_op(match load {
++                    true => vk::AttachmentLoadOp::LOAD,
++                    false => vk::AttachmentLoadOp::CLEAR,
++                })
++                .clear_value(value)
++                .store_op(vk::AttachmentStoreOp::STORE)
++                .resolve_mode(vk::ResolveModeFlags::AVERAGE)
++                .resolve_image_view(self.view(b)?)
++                .resolve_image_layout(ATTACHED)];
++            let area = vk::Rect2D::default().extent(vk::Extent2D {
++                width: SIDE,
++                height: SIDE,
++            });
++            let info = vk::RenderingInfo::default()
++                .color_attachments(&colour)
++                .render_area(area)
++                .layer_count(1);
++            // SAFETY: both views cover the area, in attachment layouts; the clear is of it whole.
++            unsafe {
++                d.cmd_begin_rendering(c, &info);
++                if work {
++                    let clear = vk::ClearAttachment::default()
++                        .aspect_mask(COLOR)
++                        .clear_value(value);
++                    let rect = vk::ClearRect::default().rect(area).layer_count(1);
++                    d.cmd_clear_attachments(c, &[clear], &[rect]);
++                }
++                d.cmd_end_rendering(c);
++            }
++            self.transition(b, ATTACHED, SOURCE);
++            let copy = vk::BufferImageCopy::default()
++                .buffer_offset(at)
++                .image_extent(EXTENT)
++                .image_subresource(layer());
++            // SAFETY: each copy fills its own part of the readback buffer.
++            unsafe { d.cmd_copy_image_to_buffer(c, b, SOURCE, bytes, &[copy]) }
++            Ok(())
++        }
++    }
++
++    pub(crate) fn run() -> Result<bool> {
++        // SAFETY: the system loader and objects created through it live to process exit.
++        let loader = unsafe { ash::Entry::load()? };
++        let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
++        let info = vk::InstanceCreateInfo::default().application_info(&app);
++        // SAFETY: the application info lives through the call.
++        let (instance, devices) = unsafe {
++            let instance = loader.create_instance(&info, None)?;
++            let devices = instance.enumerate_physical_devices()?;
++            (instance, devices)
++        };
++        let mut right = true;
++        for physical in devices {
++            right &= on(&instance, physical)?;
++        }
++        Ok(right)
++    }
++
++    fn on(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Result<bool> {
++        let cases: Vec<(Into, bool, bool)> = [Into::Srgb, Into::View, Into::ListedView]
++            .into_iter()
++            .flat_map(|into| [(false, false), (false, true), (true, false), (true, true)].map(|(l, w)| (into, l, w)))
++            .collect();
++        // SAFETY: the physical device is the instance's.
++        let (family, props) = unsafe {
++            let props = instance.get_physical_device_properties(physical);
++            let family = instance
++                .get_physical_device_queue_family_properties(physical)
++                .iter()
++                .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
++                .ok_or("no graphics queue")?;
++            (family as u32, props)
++        };
++        println!(
++            "{} driver {:#010x}",
++            props.device_name_as_c_str()?.to_string_lossy(),
++            props.driver_version
++        );
++        if props.api_version < vk::API_VERSION_1_3 {
++            println!("  not run: needs Vulkan 1.3");
++            return Ok(true);
++        }
++        let queues = [vk::DeviceQueueCreateInfo::default()
++            .queue_family_index(family)
++            .queue_priorities(&[1.])];
++        let mut dynamic =
++            vk::PhysicalDeviceDynamicRenderingFeatures::default().dynamic_rendering(true);
++        let info = vk::DeviceCreateInfo::default()
++            .queue_create_infos(&queues)
++            .push_next(&mut dynamic);
++        // SAFETY: Vulkan 1.3 requires dynamic rendering. The primary records on its pool's queue.
++        let (gpu, queue) = unsafe {
++            let device = instance.create_device(physical, &info, None)?;
++            let queue = device.get_device_queue(family, 0);
++            let pool = device.create_command_pool(
++                &vk::CommandPoolCreateInfo::default().queue_family_index(family),
++                None,
++            )?;
++            let info = vk::CommandBufferAllocateInfo::default()
++                .command_pool(pool)
++                .command_buffer_count(1);
++            let command = device.allocate_command_buffers(&info)?[0];
++            let memory = instance.get_physical_device_memory_properties(physical);
++            (
++                Gpu {
++                    device,
++                    memory,
++                    command,
++                },
++                queue,
++            )
++        };
++        let d = &gpu.device;
++        let c = gpu.command;
++        let info = vk::BufferCreateInfo::default()
++            .size((cases.len() * BYTES) as u64)
++            .usage(vk::BufferUsageFlags::TRANSFER_DST);
++        // SAFETY: bind coherent host memory covering both copies and begin the new command buffer.
++        let (bytes, memory) = unsafe {
++            let bytes = d.create_buffer(&info, None)?;
++            let host =
++                vk::MemoryPropertyFlags::HOST_COHERENT | vk::MemoryPropertyFlags::HOST_VISIBLE;
++            let memory = gpu.allocate(d.get_buffer_memory_requirements(bytes), host)?;
++            d.bind_buffer_memory(bytes, memory, 0)?;
++            d.begin_command_buffer(c, &vk::CommandBufferBeginInfo::default())?;
++            (bytes, memory)
++        };
++        for (n, case) in cases.iter().enumerate() {
++            gpu.record(bytes, (n * BYTES) as u64, *case)?;
++        }
++        let to_host = vk::MemoryBarrier::default()
++            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
++            .dst_access_mask(vk::AccessFlags::HOST_READ);
++        // SAFETY: the barrier makes both copies visible to the host. Read only after completion,
++        // within the mapped range, while the allocation and loader live.
++        let data = unsafe {
++            d.cmd_pipeline_barrier(
++                c,
++                vk::PipelineStageFlags::TRANSFER,
++                vk::PipelineStageFlags::HOST,
++                vk::DependencyFlags::empty(),
++                &[to_host],
++                &[],
++                &[],
++            );
++            d.end_command_buffer(c)?;
++            let commands = [c];
++            d.queue_submit(
++                queue,
++                &[vk::SubmitInfo::default().command_buffers(&commands)],
++                vk::Fence::null(),
++            )?;
++            d.queue_wait_idle(queue)?;
++            let p = d.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())?;
++            std::slice::from_raw_parts(p.cast::<u8>(), cases.len() * BYTES)
++        };
++        let mut correct = true;
++        for ((into, load, work), result) in cases.iter().zip(data.as_chunks::<BYTES>().0) {
++            let texels = result.as_chunks::<4>().0;
++            let good = (texels.iter())
++                .filter(|p| p.iter().zip(ENCODED).all(|(&g, w)| g.abs_diff(w) <= 1))
++                .count();
++            let into = match into {
++                Into::Srgb => "an sRGB image",
++                Into::View => "an sRGB view",
++                Into::ListedView => "a listed sRGB view",
++            };
++            println!(
++                "  {}{} into {into}: {good}/{} right, the first {:?}",
++                if *load { "loaded" } else { "cleared" },
++                if *work { ", work" } else { "" },
++                texels.len(),
++                texels[0]
++            );
++            correct &= good == texels.len();
++        }
++        Ok(correct)
++    }
++}
+diff
+--- a/crates/metal2vulkan-runtime/README.md	2026-12-23 21:19:29.406536800 +0100
++++ b/crates/metal2vulkan-runtime/README.md	2026-12-25 02:54:24.782338500 +0100
+@@ -3683,14 +3683,13 @@
+ ### Known gaps of textures
+ 
+ - Intel's driver for Windows copies part of a multisample stencil between two images
+-  (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
++  (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2127 and 101.2140: half its texels at 2 samples, a sixteenth at
+   16), which a save and a restore of such a texture's contents pass through. So there
+   `Texture::contents_info`, `export_contents` and `import_contents` of a multisample `Stencil8`,
+   `X32_Stencil8`, `X24_Stencil8`, `Depth24Unorm_Stencil8` or `Depth32Float_Stencil8` texture are
+   `Limit::TextureContentsSamples` with no counts, by the driver-bug row
+-  `floor::DriverBug::MultisampleStencilCopy`. The row starts at 101.2140, the version measured, and
+-  is open at the end, as no fixed driver is known; an older driver is not measured, and a save there
+-  is not refused. A program's own copies of such a stencil to and from
++  `floor::DriverBug::MultisampleStencilCopy`. The row ends at 101.8991, where an
++  Arc 140V copies every texel. A program's own copies of such a stencil to and from
+   a buffer use no such command and are whole there.
+ - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
+   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
+diff
+--- a/crates/metal2vulkan-runtime/src/counters.rs	2026-12-23 21:19:29.431419400 +0100
++++ b/crates/metal2vulkan-runtime/src/counters.rs	2026-12-25 02:10:34.800111500 +0100
+@@ -4605,7 +4605,8 @@
+     /// Copies of a marked surface plane's stand-in into the plane, which Metal does not make: one
+     /// for each colour attachment of such a pass whose store action stores (all but `DontCare`),
+     /// and for each resolve of such a pass into a plane, of the pass's render area as the pass
+-    /// ends.
++    /// ends. On a driver of `floor::DriverBug::ResolveViewFormat`, one for each resolve into a view
++    /// of another format than its image's too.
+     pub plane_copies_out: u64,
+     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
+     pub plane_copy_out_bytes: u64,
+diff
+--- a/crates/metal2vulkan-runtime/src/device.rs	2026-12-23 21:19:29.435232600 +0100
++++ b/crates/metal2vulkan-runtime/src/device.rs	2026-12-25 02:03:43.445177400 +0100
+@@ -316,6 +316,10 @@
+     /// The driver drops a drawless colour resolve of a loaded attachment
+     /// (`floor::DriverBug::DrawlessResolve`).
+     pub(crate) drawless_resolve: bool,
++    /// The driver resolves into a view in its image's format
++    /// (`floor::DriverBug::ResolveViewFormat`): a pass resolves into an image of the view's format
++    /// instead (`crate::pass::StandIn`).
++    pub(crate) resolve_view_format: bool,
+     /// The driver-bug row `floor::DriverBug::RasterOrderWrites` applies to the device's driver
+     /// (`floor::Capabilities::driver_bugs`): such a read misses what a pipeline without the order's
+     /// flag wrote ([`misses_unflagged`](Self::misses_unflagged)).
+@@ -867,6 +871,10 @@
+     /// For the device tests: exercise the drawless colour resolve row on any driver.
+     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+     pub(crate) drawless_resolve: bool,
++    /// For the device tests: exercise the row of resolves into views of another format on any
++    /// driver.
++    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
++    pub(crate) resolve_view_format: bool,
+     /// For the device tests: the view of a device that reports its features otherwise, taking
+     /// some away. The floor's check decides on them as this leaves them (`floor::check_without`),
+     /// so device creation enables none that is taken away, and the translator's description and
+@@ -1376,6 +1384,11 @@
+             .contains(&DriverBug::DrawlessResolve);
+         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+         let drawless_resolve = drawless_resolve || options.drawless_resolve;
++        let resolve_view_format = capabilities
++            .driver_bugs
++            .contains(&DriverBug::ResolveViewFormat);
++        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
++        let resolve_view_format = resolve_view_format || options.resolve_view_format;
+         let core = Arc::new(Core {
+             instance,
+             physical: raw,
+@@ -1399,6 +1412,7 @@
+             raster_order: capabilities.raster_order,
+             separate_input_stores,
+             drawless_resolve,
++            resolve_view_format,
+             raster_order_writes: (capabilities.driver_bugs).contains(&DriverBug::RasterOrderWrites),
+             render_passes,
+             capture_replay: match capabilities.buffer_device_address_capture_replay {
+diff
+--- a/crates/metal2vulkan-runtime/src/driver_bugs.rs	2026-12-23 21:19:29.437530600 +0100
++++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs	2026-12-25 02:54:24.782338500 +0100
+@@ -150,15 +150,17 @@
+     // under full barriers and with no validation message, where the copy of a depth or a colour is
+     // whole; an RTX 5080 Laptop GPU copies every texel. In the runtime the same came of a copy of
+     // one aspect and of both, of the region in one part and in four, in the transfer layouts and in
+-    // the general one, and of a slice past the first nothing arrived right. The range starts
+-    // at that version, the one measured, 0x19485c: older versions are not measured, and the row
+-    // does not claim them. No fixed driver is known, so it is open at the end. There the contents
+-    // of a multisample stencil, which pass through such a copy, are refused.
++    // the general one, and of a slice past the first nothing arrived right. The repro
++    // counts the same texels on the same card at 101.2127 (0x19484f), and every one of 4096 at 2,
++    // 4 and 8 samples on an Arc 140V at 101.8991 (0x19631f), so the range ends there; the versions
++    // between are not measured and stay in it. There the contents of a multisample stencil, which
++    // pass through such a copy, are refused.
+     DriverBug {
+         bug: DriverBug::MultisampleStencilCopy,
+         driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
+-        versions: 0x0019_485c..,
++        versions: 0..0x0019_631f,
+         repro: "crates/metal2vulkan-devtools/examples/multisample_stencil_copy_repro.rs",
++        dies: "each_row_applies_to_its_own_driver_alone",
+     },
+     // Qualcomm's driver: an input attachment read by a pipeline with
+     // `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT` misses
+@@ -224,6 +226,36 @@
+         versions: 0x8034_a003..,
+         repro: "crates/metal2vulkan-devtools/examples/drawless_resolve_repro.rs",
+     },
++    // NVIDIA's driver: the resolve at the end of a rendering writes a view of another format than
++    // its image's in the image's format. On a GTX 1650 at 555.99 (0x8ad8c000) the repro's clear
++    // of (0.25, 0.5, 0.75) read back as 64, 128, 192 through an sRGB view of a UNORM image where
++    // the encoding is 137, 188, 225: 8 of its 12 cases, with the samples cleared or loaded, with
++    // and without a command in the rendering, and with the view's format listed or not. Into an
++    // image of the sRGB format itself all 4 were right, and all 12 on an Arc 140V and a UHD
++    // Graphics 630. Not measured: every other version, so the range is the whole of the driver, as
++    // a missed one draws a wrong picture and one too many costs a copy. There the pass resolves
++    // into an image of the view's format, which its end copies into the texture.
++    DriverBug {
++        bug: DriverBug::ResolveViewFormat,
++        driver: vk::DriverId::NVIDIA_PROPRIETARY,
++        versions: 0..,
++        repro: "crates/metal2vulkan-devtools/examples/srgb_view_resolve_repro.rs",
++    },
++    // Intel's driver for Windows: a draw whose vertex shader writes `Layer` or `ViewportIndex`, or
++    // whose fragment shader writes its stencil reference, reads a null pointer in `vkCmdDraw`. On a
++    // UHD Graphics 630 at 101.2127 (0x19484f) each of the three draws of the repro ended its
++    // process, in a rendering and in a render pass, with one feature enabled and with all of them,
++    // with fixed and with dynamic state; the draw with none of them ran, as did one whose geometry
++    // shader wrote both indexes, and all of them on a GTX 1650 and an Arc 140V. At 101.2140
++    // (0x19485c) the runtime's tests of all three passed on the same card, so the range ends there.
++    // Older versions are not measured, but a missed one ends the process.
++    DriverBug {
++        bug: DriverBug::RasterIndexes,
++        driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
++        versions: 0..0x0019_485c,
++        repro: "crates/metal2vulkan-devtools/examples/raster_index_repro.rs",
++        dies: "each_row_applies_to_its_own_driver_alone",
++    },
+ };
+ 
+ /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's
+diff
+--- a/crates/metal2vulkan-runtime/src/floor.rs	2026-12-23 21:19:29.447752200 +0100
++++ b/crates/metal2vulkan-runtime/src/floor.rs	2026-12-25 03:16:30.747247400 +0100
+@@ -1255,12 +1255,17 @@
+ 
+ /// What the translator's description of the device states as enabled: each feature of
+ /// `capabilities` device creation enables ([`ENABLED`]) that the translator names, and each
+-/// enabled extension it names.
++/// enabled extension it names. The output indexes are left out where the driver's draws with one end the
++/// process ([`DriverBug::RasterIndexes`]).
+ pub(crate) fn shader_enables(capabilities: &Capabilities) -> EnableSet {
+     let mut features = capabilities.features;
+     let mut enables = EnableSet::new();
+     for (feature, name) in named_features() {
+-        if *(feature.field)(&mut features) == vk::TRUE {
++        let faulty = matches!(
++            name,
++            VkFeature::ShaderOutputLayer | VkFeature::ShaderOutputViewportIndex
++        ) && (capabilities.driver_bugs).contains(&DriverBug::RasterIndexes);
++        if *(feature.field)(&mut features) == vk::TRUE && !faulty {
+             enables.features.insert(name);
+         }
+     }
+@@ -1367,10 +1372,10 @@
+     /// with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fails on every other device of it.
+     /// Measured on a UHD Graphics 630 at 101.2140.
+     CaptureReplay,
+-    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2140, where
+-    /// it was measured on a UHD Graphics 630, with no fixed version known: a `vkCmdCopyImage` of a
++    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), below
++    /// 101.8991, measured on a UHD Graphics 630 at 101.2127 and 101.2140: a `vkCmdCopyImage` of a
+     /// multisample image's stencil copies the region's first texels alone, half of them at 2
+-    /// samples and a sixteenth at 16. Older versions are not measured, and nothing is refused there.
++    /// samples and a sixteenth at 16. An Arc 140V at 101.8991 copies every texel.
+     /// The contents of a multisample texture with a stencil are refused there
+     /// ([`Limit::TextureContentsSamples`](crate::Limit::TextureContentsSamples)), as their samples
+     /// pass through such a copy.
+@@ -1401,6 +1406,21 @@
+     /// draws nothing. The encoder resolves such colours by `vkCmdResolveImage`
+     /// where both images support the transfer in the attachment format.
+     DrawlessResolve,
++    /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`): a rendering's colour resolve into a view
++    /// of another format than its image's encodes for the image's format, so an sRGB view of a
++    /// UNORM image gets linear codes, a picture too dark. Measured on a GTX 1650 at 555.99; the row
++    /// holds every other version too, where the fault is not measured. The pass resolves into an
++    /// image of the view's format there, which its end copies into the texture
++    /// ([`Metrics::plane_copies_out`](crate::Metrics::plane_copies_out)).
++    ResolveViewFormat,
++    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`) below 101.2140: a draw
++    /// whose vertex shader writes `Layer` or `ViewportIndex`, or whose fragment shader writes its
++    /// stencil reference, reads a null pointer in `vkCmdDraw`, which ends the process. Measured on
++    /// a UHD Graphics 630 at 101.2127. Device creation leaves `VK_EXT_shader_stencil_export` out
++    /// there, so a fragment function's `[[stencil]]` output is drawn by bits, and the translator is
++    /// told of neither output index ([`shader_enables`]), so a vertex function that writes one is
++    /// refused ([`Error::Translation`](crate::Error::Translation)).
++    RasterIndexes,
+ }
+ 
+ /// No Metal counterpart: one item of the floor that a device lacks.
+@@ -2235,7 +2255,11 @@
+             .chain(
+                 OPTIONAL_EXTENSIONS
+                     .iter()
+-                    .filter(|&&extension| listed(extension)),
++                    .filter(|&&extension| listed(extension))
++                    .filter(|&&extension| {
++                        extension != ash::ext::shader_stencil_export::NAME
++                            || !device.driver_bugs.contains(&DriverBug::RasterIndexes)
++                    }),
+             )
+             .chain(ATTACHMENT_READ_EXTENSIONS.iter().filter(|_| feedback_loop))
+             .chain(RASTER_ORDER_EXTENSIONS.iter().filter(|_| raster_order))
+diff
+--- a/crates/metal2vulkan-runtime/src/pass.rs	2026-12-23 21:19:29.457977300 +0100
++++ b/crates/metal2vulkan-runtime/src/pass.rs	2026-12-25 02:03:43.466642300 +0100
+@@ -634,6 +634,8 @@
+     pub(crate) copy: Option<ResolveCopy>,
+     /// Where it resolves into a marked plane in a pass that mixes it ([`mixes_linear`]): the
+     /// stand-in it resolves into in the plane's place, which the pass's end copies into the plane.
++    /// So does a resolve into a view of another format than its image's, on a driver of
++    /// `floor::DriverBug::ResolveViewFormat`; its image then stays home until that copy.
+     pub(crate) stand_in: Option<StandIn>,
+     /// The pass moves it and has not yet: it is in its home layout until the pass's first
+     /// barrier, or for an attachment a copy or a move ahead of the rendering.
+@@ -706,10 +708,12 @@
+     /// The stand-in's attachment view and its image.
+     pub(crate) view: vk::ImageView,
+     pub(crate) image: vk::Image,
+-    /// The plane's image, and its level and layer the pass renders.
++    /// The plane's image, its home layout, and its level and layers the pass renders.
+     pub(crate) plane: vk::Image,
++    pub(crate) home: vk::ImageLayout,
+     pub(crate) level: u32,
+     pub(crate) layer: u32,
++    pub(crate) layers: u32,
+     /// A texel's bytes, which the copies' counts take.
+     pub(crate) texel: u64,
+     /// The pass loads the plane (`LoadAction::Load`): its begin copies the plane into the
+@@ -741,8 +745,10 @@
+             view,
+             image,
+             plane: a.image,
++            home: a.home,
+             level: a.level,
+             layer: a.layer,
++            layers: a.layers,
+             texel: texture.unit().map_or(0, |unit| u64::from(unit.bytes)),
+             copy_in,
+             copy_out,
+@@ -772,11 +778,36 @@
+             base_mip_level: 0,
+             level_count: 1,
+             base_array_layer: 0,
+-            layer_count: 1,
++            layer_count: self.layers,
+         };
+         layout_barrier(self.image, range, old, new)
+     }
+ 
++    /// The layout the copy out names the plane in: general where that is its home, a marked
++    /// plane's always, the transfer destination layout elsewhere, which
++    /// [`plane_barrier`](Self::plane_barrier) moves it to and back from.
++    pub(crate) fn plane_layout(&self) -> vk::ImageLayout {
++        match self.home {
++            vk::ImageLayout::GENERAL => vk::ImageLayout::GENERAL,
++            _ => vk::ImageLayout::TRANSFER_DST_OPTIMAL,
++        }
++    }
++
++    /// The barrier that moves the plane between its home and [`plane_layout`](Self::plane_layout)
++    /// around the copy out, `back` after it; `None` where they are one.
++    pub(crate) fn plane_barrier(&self, back: bool) -> Option<vk::ImageMemoryBarrier2<'static>> {
++        let to = self.plane_layout();
++        let range = vk::ImageSubresourceRange {
++            aspect_mask: vk::ImageAspectFlags::COLOR,
++            base_mip_level: self.level,
++            level_count: 1,
++            base_array_layer: self.layer,
++            layer_count: self.layers,
++        };
++        let (old, new) = if back { (to, self.home) } else { (self.home, to) };
++        (old != new).then(|| layout_barrier(self.plane, range, old, new))
++    }
++
+     /// The copy of the render area `reach` between the plane and the stand-in: into the stand-in
+     /// (`into`), or out of it into the plane.
+     pub(crate) fn region(&self, reach: [u32; 2], into: bool) -> vk::ImageCopy {
+@@ -784,7 +815,7 @@
+             aspect_mask: vk::ImageAspectFlags::COLOR,
+             mip_level,
+             base_array_layer,
+-            layer_count: 1,
++            layer_count: self.layers,
+         };
+         let (plane, stand_in) = (layers(self.level, self.layer), layers(0, 0));
+         let (src_subresource, dst_subresource) = match into {
+@@ -806,7 +837,7 @@
+ 
+     /// The bytes of one copy of the render area `reach`.
+     pub(crate) fn bytes(&self, reach: [u32; 2]) -> u64 {
+-        u64::from(reach[0]) * u64::from(reach[1]) * self.texel
++        u64::from(reach[0]) * u64::from(reach[1]) * u64::from(self.layers) * self.texel
+     }
+ }
+ 
+@@ -1920,6 +1951,25 @@
+                 }
+             }
+         }
++        if any_resolve && core.resolve_view_format {
++            let colors = self.colors.iter_mut().flatten();
++            for r in colors.filter_map(|t| t.resolve.as_deref_mut()) {
++                let resolved = r.stand_in.is_some() || r.copy.is_some();
++                if resolved || !r.texture.resolves_otherwise(&r.attachment) {
++                    continue;
++                }
++                match StandIn::of(core, &r.texture, &r.attachment, false, true) {
++                    Ok(stand_in) => {
++                        r.layout = r.attachment.home;
++                        r.stand_in = Some(stand_in);
++                        self.stands_in = true;
++                    }
++                    // A format no render target is made in resolves as the driver does.
++                    Err(Error::Unsupported(_)) => {}
++                    Err(error) => return Err(error),
++                }
++            }
++        }
+         // Vulkan renders one sample count into every attachment of a pass
+         // (VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857).
+         let mut samples = vk::SampleCountFlags::empty();
+diff
+--- a/crates/metal2vulkan-runtime/src/render_encoder.rs	2026-12-23 21:19:29.477085200 +0100
++++ b/crates/metal2vulkan-runtime/src/render_encoder.rs	2026-12-25 02:03:43.469137100 +0100
+@@ -8336,6 +8336,10 @@
+                 .filter(|s| s.copy_out)
+                 .map(|s| s.barrier(s.layout, out(s))),
+         );
++        // So does a texture that is no marked plane, from its home to the transfer destination
++        // layout.
++        let copied = || self.pass.stand_ins().filter(|s| s.copy_out);
++        back.extend(copied().filter_map(|s| s.plane_barrier(false)));
+         let device = &core.device;
+         if self.begun {
+             // SAFETY: the command buffer is inside the pass's rendering, which nothing else
+@@ -8398,15 +8402,16 @@
+         for s in self.pass.stand_ins().filter(|s| s.copy_out) {
+             // SAFETY: the command buffer records outside any rendering and keeps the plane's
+             // texture, which holds the stand-in, until it retires; the stand-in is in the
+-            // transfer source layout and the plane in its home layout, general; the region, the
+-            // render area, lies in both, which are of one format.
++            // transfer source layout and the plane in `plane_layout`, by the barrier above; the
++            // region, the render area, lies in both, which are of one format or of two of one
++            // compatibility class (a texture view's).
+             unsafe {
+                 device.cmd_copy_image(
+                     self.command,
+                     s.image,
+                     out(s),
+                     s.plane,
+-                    vk::ImageLayout::GENERAL,
++                    s.plane_layout(),
+                     &[s.region(self.pass.reach, false)],
+                 )
+             };
+@@ -8414,6 +8419,15 @@
+             building.wrote_memory();
+             building.owe_pass();
+         }
++        // Each such texture moves home.
++        let mut home = InlineBarriers::new();
++        home.extend((self.pass.stand_ins().filter(|s| s.copy_out)).filter_map(|s| s.plane_barrier(true)));
++        if !home.is_empty() {
++            if building.order(self.command, home.as_slice(), Metric::PassHomeBarriers) {
++                building.reached();
++            }
++            building.count_by(Metric::HomeMoves, home_moves(home.as_slice()));
++        }
+         // Each two-plane RGB attachment the pass stores: the store draws its image of floats,
+         // home since the barrier above, which ordered the pass's writes before it, into its two
+         // planes as attachments, each channel the device's conversion of its `float` to the
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/device.rs	2026-12-23 21:19:29.534810700 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/device.rs	2026-12-25 03:09:05.728764300 +0100
+@@ -703,7 +703,13 @@
+             floor::OPTIONAL_EXTENSIONS
+                 .iter()
+                 .copied()
+-                .filter(|&name| lists(name)),
++                .filter(|&name| lists(name))
++                // Left out under the driver-bug row of raster indexes, its table's test.
++                .filter(|&name| {
++                    let export = ash::ext::shader_stencil_export::NAME;
++                    let row = floor::DriverBug::RasterIndexes;
++                    name != export || !physical.check().expect("the floor").driver_bugs.contains(&row)
++                }),
+         );
+         // The attachment reads' extensions, where device creation took them.
+         if device.core().feedback_loop {
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/draw.rs	2026-12-23 21:19:29.541057300 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/draw.rs	2026-12-25 02:54:24.789426200 +0100
+@@ -155,6 +155,7 @@
+         VisibilityResultMode, Winding,
+     };
+     use ash::vk;
++    use metal2vulkan::device::VkFeature;
+     use metal2vulkan::error::Feature;
+     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
+     use metal2vulkan::metal::{DataType, VertexFormat, VertexStepFunction};
+@@ -297,6 +298,29 @@
+         state
+     }
+ 
++    /// Whether the driver-bug row `RasterIndexes` applies to `device`, on which a state of `d`,
++    /// whose vertex function writes a layer or a viewport index, is then refused by the translator.
++    /// The floor requires both indexes, so nothing but the row keeps them from the translator.
++    pub(crate) fn no_raster_indexes(
++        name: &str,
++        device: &Device,
++        d: &RenderPipelineDescriptor,
++    ) -> bool {
++        let core = device.core();
++        let enabled = &core.translator.profile().enabled().features;
++        if enabled.contains(&VkFeature::ShaderOutputLayer) {
++            return false;
++        }
++        let refused = device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers);
++        assert!(
++            matches!(refused.as_ref().err(), Some(Error::Translation { .. })),
++            "{name}: a raster index under the driver-bug row: {:?}",
++            refused.err()
++        );
++        println!("SKIPPED: {name}: refused by the driver-bug row of raster indexes");
++        true
++    }
++
+     /// The state of `d` on `device`, its main pipelines not made yet.
+     pub(crate) fn unfinished(
+         name: &str,
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs	2026-12-23 21:19:29.541698300 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs	2026-12-25 02:54:24.789426200 +0100
+@@ -23,10 +23,14 @@
+     (major << 22) | (minor << 14) | (patch << 6)
+ }
+ 
+-/// The `driverVersion` of Intel's driver for Windows 101.2140, where the multisample stencil copy
+-/// row starts: the build's first number above 14 bits of its second.
++/// The `driverVersion` of Intel's driver for Windows 101.2140, where the raster indexes row ends:
++/// the build's first number above 14 bits of its second.
+ const INTEL_101_2140: u32 = (101 << 14) | 2140;
+ 
++/// The `driverVersion` of Intel's driver for Windows 101.8991, where the multisample stencil copy
++/// row ends.
++const INTEL_101_8991: u32 = (101 << 14) | 8991;
++
+ /// The first reported version of the input attachment reads row, 0x80320040.
+ const QUALCOMM_512_800_64: u32 = (512 << 22) | (800 << 12) | 64;
+ 
+@@ -40,19 +44,27 @@
+ /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
+ /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
+ /// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
+-/// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on; the
++/// version; on Intel's for Windows the multisample stencil copy row below [`INTEL_101_8991`] and the
++/// raster indexes row below [`INTEL_101_2140`]; the resolve view format row on NVIDIA's; the
+ /// raster-order writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each
+ /// at every version, and the input attachment reads row on Qualcomm's from
+ /// [`QUALCOMM_512_800_64`] and the drawless resolve row from [`QUALCOMM_512_842_3`].
+ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
+     match driver {
+-        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
++        vk::DriverId::NVIDIA_PROPRIETARY => {
++            &[DriverBug::CaptureReplay, DriverBug::ResolveViewFormat]
++        }
+         vk::DriverId::INTEL_PROPRIETARY_WINDOWS if version < INTEL_101_2140 => {
+-            &[DriverBug::CaptureReplay]
++            &[
++                DriverBug::CaptureReplay,
++                DriverBug::MultisampleStencilCopy,
++                DriverBug::RasterIndexes,
++            ]
+         }
+-        vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
++        vk::DriverId::INTEL_PROPRIETARY_WINDOWS if version < INTEL_101_8991 => {
+             &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy]
+         }
++        vk::DriverId::INTEL_PROPRIETARY_WINDOWS => &[DriverBug::CaptureReplay],
+         vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY => {
+             &[DriverBug::PipelineLibraries]
+         }
+@@ -83,8 +95,10 @@
+ /// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where
+ /// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
+ /// drives the same cards under Linux. The multisample stencil copy row applies to Intel's driver for
+-/// Windows at 101.2140, where part of a stencil was copied, and at every version past it, its range
+-/// being open at the end, at none below it, which are not measured, and to no other driver ID. The
++/// Windows at 101.2127 and 101.2140, where part of a stencil was copied, and not from 101.8991 on,
++/// where all of it was; the raster indexes row at 101.2127, where such a draw ended its process, and
++/// not from 101.2140 on, where it drew; and neither to another driver ID. The resolve view format
++/// row applies to NVIDIA's driver at every version, and not to NVK's ID. The
+ /// raster-order writes row applies to Qualcomm's driver at 512.842.3, where a read missed a draw's
+ /// writes, and at every version below and past it, and not to Turnip's ID, which drives the same
+ /// GPUs. The drawless resolve row starts at 512.842.3 and stays open.
+@@ -112,6 +126,9 @@
+         INTEL_101_2140 - 1,
+         INTEL_101_2140,
+         INTEL_101_2140 + 1,
++        INTEL_101_8991 - 1,
++        INTEL_101_8991,
++        INTEL_101_8991 + 1,
+         QUALCOMM_512_800_64 - 1,
+         QUALCOMM_512_800_64,
+         QUALCOMM_512_800_64 + 1,
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/feature_enables.rs	2026-12-23 21:19:29.551229200 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/feature_enables.rs	2026-12-25 03:09:05.728764300 +0100
+@@ -7,7 +7,7 @@
+ use super::floor::{at_the_floor, table};
+ use crate::floor::{
+     creation_extensions, decide, enable_set, shader_enables, shader_extension, vulkan_name,
+-    Capabilities, Queried, DEVICE_EXTENSIONS, ENABLED, INDIRECT_COMMANDS, LEVEL_ELEMENTS,
++    Capabilities, DriverBug, Queried, DEVICE_EXTENSIONS, ENABLED, INDIRECT_COMMANDS, LEVEL_ELEMENTS,
+     SAMPLER_DESCRIPTORS, TEXTURES,
+ };
+ use ash::vk;
+@@ -441,6 +441,12 @@
+         if !description.has(feature) || created.has(feature) {
+             continue;
+         }
++        // Withheld by a driver-bug row, not by the floor.
++        if capabilities.driver_bugs.contains(&DriverBug::RasterIndexes)
++            && [VkFeature::ShaderOutputLayer, VkFeature::ShaderOutputViewportIndex].contains(&feature)
++        {
++            continue;
++        }
+         // A feature Vulkan forbids beside what creation enables (a co-enable rule) is one no
+         // device made by the runtime could have.
+         let Ok(with) =
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/in_place_reads.rs	2026-12-23 21:19:29.577061900 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/in_place_reads.rs	2026-12-25 02:54:24.789426200 +0100
+@@ -824,6 +824,9 @@
+             Without::FeedbackLoop,
+             |name, _, device| {
+                 let (root, [left, right]) = two_slices(&device);
++                if crate::tests::draw::on_device::no_raster_indexes(name, &device, &d) {
++                    return;
++                }
+                 let pipeline = state(name, &device, &d);
+                 let counters = device.counters();
+                 let queue = device.new_command_queue(4).unwrap();
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/labels.rs	2026-12-23 21:19:29.583688600 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/labels.rs	2026-12-25 02:04:12.525664300 +0100
+@@ -1173,6 +1173,9 @@
+     ResolveOver = "resolve_over",
+     ResolveOverRow = "resolve_over_row",
+     ResolveOverView = "resolve_over_view",
++    ResolveOverViewRow = "resolve_over_view_row",
++    ResolveViewPlaces = "resolve_view_places",
++    ResolveViewPlacesRow = "resolve_view_places_row",
+     ResolvePlane = "resolve_plane",
+     ResolveUsage = "resolve_usage",
+     ResolveUsageWalk = "resolve_usage_walk",
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/layer_reads.rs	2026-12-23 21:19:29.583688600 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/layer_reads.rs	2026-12-25 03:09:05.732304100 +0100
+@@ -197,6 +197,11 @@
+                 let counters = device.counters();
+                 let mut refused = Vec::new();
+                 for (case, pipeline) in CASES.iter().zip(&pipelines) {
++                    if !case.apart
++                        && crate::tests::draw::on_device::no_raster_indexes(name, &device, pipeline)
++                    {
++                        continue;
++                    }
+                     let pipeline = state(name, &device, pipeline);
+                     for from in [0u32, 1] {
+                         let to = 1 - from;
+@@ -302,6 +307,9 @@
+                     .grant_indices(IndexClass::Texture, 4096, 3)
+                     .expect("a grant");
+                 let queue = device.new_command_queue(4).expect("a queue");
++                if crate::tests::draw::on_device::no_raster_indexes(name, &device, &layered) {
++                    return;
++                }
+                 let pipeline = state(name, &device, &pipeline);
+                 let layered = state(name, &device, &layered);
+                 for from in [0u32, 1] {
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/layered.rs	2026-12-23 21:19:29.583688600 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/layered.rs	2026-12-25 02:54:24.789426200 +0100
+@@ -382,6 +382,13 @@
+         let mut warned = 0;
+         on_each_device(Label::Layered, &instance, |name, _, device| {
+             let core = device.core();
++            if crate::tests::draw::on_device::no_raster_indexes(
++                name,
++                &device,
++                &descriptor(&layered, "rt6_layered_vertex", "rt6_layered_fragment"),
++            ) {
++                return;
++            }
+             if !core.feedback_loop {
+                 warned += (PASSES.iter()).filter(|pass| pass.length <= 1).count();
+             }
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/linear_planes.rs	2026-12-23 21:19:29.594758700 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/linear_planes.rs	2026-12-25 02:19:35.494959000 +0100
+@@ -491,7 +491,8 @@
+             // The fixture's second triangle covers the whole of clip space, in blue.
+             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+             encoder.end_encoding();
+-            assert!(command_buffer.orders_memory(), "{name}: a plane's bytes");
++            let ordered = command_buffer.orders_memory() || crate::texture::TextureObject::memory_alone(one);
++            assert!(ordered, "{name}: a plane's bytes");
+             run(name, &command_buffer);
+             copied(name, "one plane drawn", &device, before, marked, [0, 0], 0);
+             let quarter = |x: u32, y: u32| match x < DRAWN && y < DRAWN {
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/resolve.rs	2026-12-23 21:19:29.668230100 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/resolve.rs	2026-12-25 02:06:58.836365900 +0100
+@@ -1537,7 +1537,7 @@
+     /// image fits. A separate resolve must use the view's format as a direct one does.
+     #[test]
+     fn every_device_resolves_into_an_srgb_view_over_a_linear_buffer() {
+-        each_device(Label::ResolveOverView, |name, _, device| {
++        let body = |name: &str, _: &crate::Instance, device: Device| {
+             const SIZE: u32 = 600;
+             let format = PixelFormat::BGRA8Unorm;
+             let srgb = PixelFormat::BGRA8UnormSRGB;
+@@ -1571,6 +1571,8 @@
+                 .image_usage()
+                 .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+             let in_place = over.copied_over().is_none();
++            // The row gives each format a resolve image of its own.
++            let own = device.core().resolve_view_format;
+             println!("{name}: pitch {pitch}, in place {in_place}, separate resolve {separate}");
+             let view = over
+                 .new_texture_view(srgb, td.texture_type, 0..1, 0..1, Some(index + 1))
+@@ -1610,10 +1612,11 @@
+                         unsafe { std::slice::from_raw_parts(sentinel.as_ptr(), 256) },
+                         &[0xee; 256]
+                     );
+-                    assert_eq!(
+-                        counters.gauges().resolve_images - images,
+-                        u64::from(separate)
+-                    );
++                    let made = counters.gauges().resolve_images - images;
++                    match own && encoded {
++                        true => assert_eq!(made, 2 * u64::from(separate)),
++                        false => assert!(made >= u64::from(separate) && (own || made <= 1)),
++                    }
+                 }
+             }
+             assert_eq!(
+@@ -1624,13 +1627,114 @@
+                 let before = counters.metrics().image_view_creates.count;
+                 let (a, _) = over.resolve_attachment(0, 0, 1).expect("linear attachment");
+                 let (b, _) = view.resolve_attachment(0, 0, 1).expect("sRGB attachment");
+-                assert_eq!(a.image, b.image);
++                assert_eq!(a.image == b.image, !own);
+                 assert_ne!(a.view, b.view);
+                 assert_eq!(counters.metrics().image_view_creates.count, before);
+             }
+-        });
++        };
++        each_device(Label::ResolveOverView, body);
++        each_device_with(Label::ResolveOverViewRow, view_format_row, body);
++    }
++
++    /// The options of a device that takes the driver-bug row `DriverBug::ResolveViewFormat`.
++    fn view_format_row() -> crate::DeviceOptions {
++        crate::DeviceOptions {
++            resolve_view_format: true,
++            ..Default::default()
++        }
+     }
+ 
++    /// Four samples of `BGRA8Unorm_sRGB` cleared to [`CLEAR`] resolve into an sRGB view of a
++    /// `BGRA8Unorm` 2D array as the sRGB codes of the clear: into one level and slice, in a texture
++    /// at home in each layout its usage gives, and into two slices at once, in that place alone,
++    /// every other level and slice kept. Twice, so the second pass finds what the first made, and
++    /// on a device that takes the row `DriverBug::ResolveViewFormat`, where each pass copies its
++    /// render area once.
++    #[test]
++    fn every_device_resolves_into_a_level_and_slices_of_an_srgb_view() {
++        let body = |name: &str, _: &crate::Instance, device: Device| {
++            const SIDE: u32 = 48;
++            let (unorm, srgb) = (PixelFormat::BGRA8Unorm, PixelFormat::BGRA8UnormSRGB);
++            let index = IndexClass::Texture.range().start;
++            (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
++            let read = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
++            let usages = [
++                TextureUsage::RENDER_TARGET,
++                read,
++                read | TextureUsage::SHADER_WRITE,
++            ];
++            let row = device.core().resolve_view_format;
++            for usage in usages {
++                for layers in [1, 2] {
++                    let kind = match layers {
++                        1 => TextureType::Type2DMultisample,
++                        _ => TextureType::Type2DMultisampleArray,
++                    };
++                    let mut td = TextureDescriptor::new(kind, srgb, SIDE, SIDE);
++                    td.sample_count = 4;
++                    td.array_length = layers;
++                    td.usage = TextureUsage::RENDER_TARGET;
++                    td.storage_mode = StorageMode::Private;
++                    let samples = (device.new_texture_for_views(&td))
++                        .unwrap_or_else(|error| panic!("{name}: {error}"));
++                    let mut td =
++                        TextureDescriptor::new(TextureType::Type2DArray, unorm, 2 * SIDE, 2 * SIDE);
++                    td.mipmap_level_count = 2;
++                    td.array_length = 4;
++                    td.usage = usage | TextureUsage::PIXEL_FORMAT_VIEW;
++                    let into = (device.new_texture_for_views(&td))
++                        .unwrap_or_else(|error| panic!("{name}: {error}"));
++                    let view = into
++                        .new_texture_view(srgb, td.texture_type, 0..2, 0..4, Some(index))
++                        .unwrap_or_else(|error| panic!("{name}: {error}"));
++                    let places = || (0..2u32).flat_map(|level| (0..4).map(move |slice| (level, slice)));
++                    for (level, slice) in places() {
++                        let side = 2 * SIDE >> level;
++                        let region = Region {
++                            origin: [0; 3],
++                            size: [side, side, 1],
++                        };
++                        let row = u64::from(side) * 4;
++                        let old = vec![0x11; (row * u64::from(side)) as usize];
++                        let len = old.len() as u64;
++                        (into.replace_region(region, level, slice, old.as_slice().into(), row, len))
++                            .unwrap_or_else(|error| panic!("{name}: {error}"));
++                    }
++                    let mut p = pass(&samples, None);
++                    p.render_target_array_length = if layers == 1 { 0 } else { layers };
++                    let c = &mut p.color_attachments[0];
++                    c.clear_color = CLEAR;
++                    c.store_action = StoreAction::MultisampleResolve;
++                    c.resolve_texture = Some(view.clone());
++                    c.resolve_level = 1;
++                    c.resolve_slice = 1;
++                    let before = device.counters().metrics();
++                    passes(name, &device, &[&p]);
++                    passes(name, &device, &[&p]);
++                    let after = device.counters().metrics();
++                    for (level, slice) in places() {
++                        let texels = read_at(&into, 2 * SIDE >> level, 4, level, slice);
++                        match level == 1 && (1..1 + layers).contains(&slice) {
++                            true => cleared(name, &texels),
++                            false => assert!(
++                                texels.iter().all(|&byte| byte == 0x11),
++                                "{name}: level {level} slice {slice} changed"
++                            ),
++                        }
++                    }
++                    let copies = 2 * u64::from(row);
++                    assert_eq!(after.plane_copies_out - before.plane_copies_out, copies);
++                    let bytes = copies * u64::from(SIDE * SIDE * 4 * layers);
++                    let copied = after.plane_copy_out_bytes - before.plane_copy_out_bytes;
++                    assert_eq!(copied, bytes, "{name}");
++                }
++            }
++        };
++        each_device(Label::ResolveViewPlaces, body);
++        each_device_with(Label::ResolveViewPlacesRow, view_format_row, body);
++    }
++
++
+     /// The module's resolve depth plane, read of a 3D resolve texture alone, as Metal with its
+     /// validation layer off reads it (probe `resolve_depth_planes.m` in the conformance crate):
+     /// a 4-sample `RGBA8Unorm` colour cleared to [`CLEAR`] beside a 4-sample `Depth32Float` depth
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/sampled_view.rs	2026-12-23 21:19:29.671547700 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/sampled_view.rs	2026-12-24 01:00:29.221238800 +0100
+@@ -142,6 +142,7 @@
+         bytes_per_row: 256,
+         reach: None,
+         dma_buf: None,
++        host: None,
+     };
+     for (looped, inputs) in [(false, false), (true, false), (false, true)] {
+         for fits in [true, false] {
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/texture_buffers.rs	2026-12-23 21:19:29.709852100 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/texture_buffers.rs	2026-12-25 02:10:56.402705000 +0100
+@@ -406,8 +406,8 @@
+ 
+     /// Texture buffers placed in a heap, as Metal's heap makes them (`newTextureWithDescriptor:`
+     /// of a texture buffer's descriptor), in a Shared and a Private heap at offsets 0, 16 and
+-    /// 4096. The heap answers a 4-texel `R32Uint` texture buffer 16 bytes at an alignment of 16,
+-    /// as an Apple M3 Max does. A buffer placed at the same offset first writes the texels and
++    /// 4096. The heap answers a 4-texel `R32Uint` texture buffer 16 bytes at an alignment of a host
++    /// cache line (an Apple M3 Max answers 16). A buffer placed at the same offset first writes the texels and
+     /// sentinels past them; the texture buffer placed over those bytes reads them, as Metal's
+     /// placement keeps a reused region's bytes, and `tb_atomic` adds 3 to each texel. The buffer
+     /// then holds the sums at the texture buffer's offset and the sentinels past them: the
+@@ -444,7 +444,7 @@
+                     MemoryClass::Shared => StorageMode::Shared,
+                     MemoryClass::Private => StorageMode::Private,
+                 };
+-                let align = device.core().atom.max(16);
++                let align = device.core().atom.max(crate::texture::HOST_LINE);
+                 let answer = (device.heap_texture_size_and_align(&d))
+                     .unwrap_or_else(|error| panic!("{name}: {class:?}: the size: {error}"));
+                 assert_eq!(
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/two_plane_targets.rs	2026-12-23 21:19:29.722130800 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/two_plane_targets.rs	2026-12-25 03:09:05.732304100 +0100
+@@ -1135,6 +1135,8 @@
+                     let first = base + index;
+                     let (buffer, original, at, rows) =
+                         surface_texture(name, &device, usage, (first, apart));
++                    // Off unified memory no plane is in place, whatever its pitch.
++                    let apart = apart || original.copied_over().is_some();
+                     let view = |texture: &Texture, index| {
+                         (texture.new_texture_view(
+                             TWO,
+@@ -1244,6 +1246,8 @@
+             for (index, apart) in FORMS {
+                 let usage = TextureUsage::RENDER_TARGET;
+                 let (buffer, target, ..) = surface_texture(name, &device, usage, (index, apart));
++                // Off unified memory no plane is in place, whatever its pitch.
++                let apart = apart || target.copied_over().is_some();
+                 assert_eq!(planed(), 0, "{name}: {apart}: no read of it declared");
+                 let read = target.uses().contains(TextureUsage::SHADER_READ);
+                 if !reads_unasked(&device, apart) {
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/validation.rs	2026-12-23 21:19:29.730391400 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/validation.rs	2026-12-25 03:09:05.728764300 +0100
+@@ -75,8 +75,16 @@
+ /// loop, where every pass renders through a render pass object and every pipeline's create info,
+ /// a link's included (`RenderCompiled::link`), names one, so none of its pipelines meets the
+ /// VUID's own case.
+-const FALSE_POSITIVES: &[(&str, u32)] =
+-    &[("VUID-VkGraphicsPipelineCreateInfo-renderPass-09652", 363)];
++///
++/// `VUID-VkMemoryAllocateInfo-pNext-02806`, at every version: no import of host memory may be
++/// dedicated to an image. Intel's driver for Windows answers of a linear image for that memory's
++/// handle that it must have a dedicated allocation, so on it no import is of valid usage: without
++/// the dedication the bind breaks `VUID-vkBindImageMemory-image-01445`. The runtime does what the
++/// driver asks for (`crate::texture::hosted_import`), and only where it asks.
++const FALSE_POSITIVES: &[(&str, u32)] = &[
++    ("VUID-VkGraphicsPipelineCreateInfo-renderPass-09652", 363),
++    ("VUID-VkMemoryAllocateInfo-pNext-02806", u32::MAX),
++];
+ 
+ /// The log of the test process `pid`: the layer writes each error and warning it reports there.
+ pub(crate) fn log_of(pid: u32) -> PathBuf {
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/viewports.rs	2026-12-23 21:19:29.734669400 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/viewports.rs	2026-12-25 02:54:24.789426200 +0100
+@@ -50,6 +50,9 @@
+         d.fragment = Some(function("rt6_viewport_read"));
+         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+         each_device(Label::Viewports, |name, _, device| {
++            if crate::tests::draw::on_device::no_raster_indexes(name, &device, &d) {
++                return;
++            }
+             let state = state(name, &device, &d);
+             let color = target(
+                 &device,
+@@ -142,6 +145,9 @@
+         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+         d.depth_format = Some(PixelFormat::Depth32Float);
+         each_device(Label::ViewportDepths, |name, _, device| {
++            if crate::tests::draw::on_device::no_raster_indexes(name, &device, &d) {
++                return;
++            }
+             let state = state(name, &device, &d);
+             let color = target(
+                 &device,
+@@ -251,6 +257,9 @@
+             PixelFormat::RGBA8Unorm,
+         );
+         each_device(Label::ViewportMaps, |name, _, device| {
++            if crate::tests::draw::on_device::no_raster_indexes(name, &device, &select) {
++                return;
++            }
+             let position = state(name, &device, &position);
+             let select = state(name, &device, &select);
+             let format = |format| target(&device, format, TextureUsage::RENDER_TARGET);
+diff
+--- a/crates/metal2vulkan-runtime/src/texture/contents.rs	2026-12-23 21:19:29.746714000 +0100
++++ b/crates/metal2vulkan-runtime/src/texture/contents.rs	2026-12-25 02:06:58.835365800 +0100
+@@ -581,7 +581,7 @@
+             usage,
+             view_formats: plan.view_formats,
+             cube: false,
+-            stand_ins: None,
++            stand_ins: StandIns::default(),
+             first: vk::ImageLayout::UNDEFINED,
+             homed: AtomicBool::new(false),
+             released: Mutex::new(None),
+diff
+--- a/crates/metal2vulkan-runtime/src/texture.rs	2026-12-23 21:19:29.746714000 +0100
++++ b/crates/metal2vulkan-runtime/src/texture.rs	2026-12-25 02:10:34.795560000 +0100
+@@ -145,6 +145,11 @@
+     pub storage_mode: StorageMode,
+     /// `swizzle`: each channel's source as shaders read it.
+     pub swizzle: TextureSwizzleChannels,
++    /// No Metal counterpart: of a texture over a buffer ([`Buffer::new_texture`]), the bytes right
++    /// after its last row (its height times its pitch) that hold nothing, which a render target in
++    /// place may then write too: a device's linear image often ends a few KiB past its rows
++    /// ([`OverCause::RenderReach`]). 0, the default, where they may hold something.
++    pub rows_slack: u64,
+ }
+ 
+ impl TextureDescriptor {
+@@ -169,6 +174,7 @@
+             usage: TextureUsage::SHADER_READ,
+             storage_mode: StorageMode::Shared,
+             swizzle: TextureSwizzleChannels::DEFAULT,
++            rows_slack: 0,
+         }
+     }
+ }
+@@ -1172,8 +1178,9 @@
+     /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface`), marked: Vulkan
+     /// renders it as a colour attachment only where every colour attachment of the pass is
+     /// `LINEAR`, so a pass that mixes it with another attachment renders or resolves into its
+-    /// stand-in instead ([`StandIns`]). `None` for every other image.
+-    stand_ins: Option<Box<StandIns>>,
++    /// stand-in instead ([`StandIns`]). Any other image has one only where a driver resolves into
++    /// its views wrongly.
++    stand_ins: StandIns,
+     /// The layout its move home starts from, the one it is made in: undefined; preinitialized for
+     /// a texture over a buffer in place, whose move home keeps the bytes the host wrote. Over an
+     /// import, undefined, as an image made with external memory info is, and its move home keeps
+@@ -1274,19 +1281,20 @@
+ struct Resolving {
+     /// The texture's descriptor and shape, and its plan's optimal image with no view of its own.
+     made: (TextureDescriptor, Shape, Plan),
+-    image: Mutex<Option<Resolved>>,
++    images: Mutex<Vec<Resolved>>,
+ }
+ 
+ impl Resolving {
+     /// An attachment view for each renderable format in the texture's view list, all sharing
+-    /// the same optimal image. Only a new format needs a device query or a view creation.
++    /// the same optimal image. Only a new format needs a device query or a view creation. On a
++    /// driver of `floor::DriverBug::ResolveViewFormat` each format has an image of its own.
+     fn attachment(
+         &self,
+         core: &Arc<Core>,
+         format: vk::Format,
+     ) -> Result<(vk::Image, vk::ImageView), Error> {
+-        let mut kept = lock(&self.image);
+-        if let Some(made) = &*kept {
++        let mut kept = lock(&self.images);
++        for made in kept.iter() {
+             if let Some(&(_, view)) = made.views.iter().find(|(f, _)| *f == format) {
+                 return Ok((made.image, view));
+             }
+@@ -1303,24 +1311,36 @@
+                 kind: RenderPassKind::ResolveUsage,
+             }));
+         }
+-        let made = match &mut *kept {
+-            Some(made) => made,
++        let own = core.resolve_view_format && format != plan.format;
++        let shared = kept.iter().position(|made| !own && !made.own);
++        let at = match shared {
++            Some(at) => at,
+             None => {
+-                // SAFETY: the plan checked the optimal image's usage at this shape (Plan::resolves).
++                let viewed = own.then(|| Plan {
++                    format,
++                    view_formats: Vec::new(),
++                    ..plan.clone()
++                });
++                let plan = viewed.as_ref().unwrap_or(plan);
++                // SAFETY: the plan checked the optimal image's usage at this shape
++                // (Plan::resolves), and the format's features hold the attachment (above).
+                 let (image, backing, bytes, ..) =
+                     unsafe { make(core, d, shape, plan, Bind::Pooled) }
+                         .map_err(|unmade| unmade.error(d))?;
+                 core.counters.rise(Gauge::ResolveImages);
+                 core.counters.rise_by(Gauge::ResolveImageBytes, bytes);
+-                kept.insert(Resolved {
++                kept.push(Resolved {
+                     core: Arc::clone(core),
++                    own,
+                     image,
+                     backing,
+                     bytes,
+                     views: Vec::new(),
+-                })
++                });
++                kept.len() - 1
+             }
+         };
++        let made = &mut kept[at];
+         let range = vk::ImageSubresourceRange {
+             aspect_mask: vk::ImageAspectFlags::COLOR,
+             base_mip_level: 0,
+@@ -1351,6 +1371,8 @@
+ /// on first use and freed together with the texture. The resolve images gauges count it.
+ struct Resolved {
+     core: Arc<Core>,
++    /// It is of its one view's format rather than the texture's.
++    own: bool,
+     image: vk::Image,
+     backing: Backing,
+     bytes: u64,
+@@ -1374,18 +1396,24 @@
+ /// ([`TextureObject::stand_in`]), one for each format a pass viewed the plane in, made at the
+ /// first such pass, kept for every later one and freed with the plane. So at most one for each
+ /// format of the plane's image and its view list, each of the plane's size; the plane stand-ins
+-/// gauges count them ([`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins)).
++/// gauges count them ([`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins)). On a driver of
++/// `floor::DriverBug::ResolveViewFormat` any other image has one too for each format but its own,
++/// size and layer count a pass resolves into it in.
+ #[derive(Default)]
+ pub(crate) struct StandIns {
++    /// The image is a marked plane.
++    marked: bool,
+     made: Mutex<Vec<StandIn>>,
+ }
+ 
+-/// One stand-in of a marked plane: a 2D optimal image of one level and layer, of the format and
+-/// size of the plane's attachment, with the colour attachment and both transfer usages, and its
+-/// attachment view.
++/// One stand-in of an image: a 2D optimal image of one level, of the format, size and layers of the
++/// image's attachment, with the colour attachment and both transfer usages, and its attachment
++/// view.
+ struct StandIn {
+     core: Arc<Core>,
+     format: vk::Format,
++    extent: [u32; 2],
++    layers: u32,
+     image: vk::Image,
+     backing: Backing,
+     bytes: u64,
+@@ -1979,7 +2007,7 @@
+             usage,
+             view_formats: plan.view_formats.clone(),
+             cube: plan.cube,
+-            stand_ins: None,
++            stand_ins: StandIns::default(),
+             first: vk::ImageLayout::UNDEFINED,
+             homed: AtomicBool::new(false),
+             released: Mutex::new(None),
+@@ -2913,7 +2941,7 @@
+             usage: swapchain.image_usage,
+             view_formats: Vec::new(),
+             cube: false,
+-            stand_ins: None,
++            stand_ins: StandIns::default(),
+             first: vk::ImageLayout::UNDEFINED,
+             // No move home until the consumer acquires it.
+             homed: AtomicBool::new(true),
+@@ -3324,7 +3352,7 @@
+         let resolving = (own && !resolved && plan.resolves).then(|| {
+             Box::new(Resolving {
+                 made: (d, shape, plan.resolved()),
+-                image: Mutex::new(None),
++                images: Mutex::new(Vec::new()),
+             })
+         });
+         // A heap's texture's image is placed among its heap's resources, linked with those whose
+@@ -3369,7 +3397,7 @@
+             usage: made_usage,
+             view_formats: plan.view_formats.clone(),
+             cube: plan.cube,
+-            stand_ins: None,
++            stand_ins: StandIns::default(),
+             first,
+             imported,
+             // Unmoved, it owes the uploads no move (`crate::alias`).
+@@ -4565,6 +4593,27 @@
+     memory_types: u32,
+     /// The fd the block holds of its dma-buf ([`dma_buf_fd`]).
+     dma_buf: Option<i32>,
++    /// Over host memory's import, its place in it.
++    host: Option<HostPlace>,
++}
++
++/// A place in host memory's import, which an image that must have an allocation of its own there
++/// takes an import of its own of ([`hosted_import`]).
++#[derive(Clone, Copy)]
++struct HostPlace {
++    /// The device's `minImportedHostPointerAlignment`.
++    alignment: u64,
++    /// The host address of the place; `None` for a planned buffer's, which has no memory.
++    address: Option<memory::Mapping>,
++}
++
++impl HostPlace {
++    /// Whether `size` bytes at `at` of the import are such an import's: both a whole number of the
++    /// device's alignment (`VUID-VkMemoryAllocateInfo-allocationSize-01745`,
++    /// `VUID-VkImportMemoryHostPointerInfoEXT-pHostPointer-01749`).
++    fn takes(self, at: u64, size: u64) -> bool {
++        at.is_multiple_of(self.alignment) && size.is_multiple_of(self.alignment)
++    }
+ }
+ 
+ impl Ground {
+@@ -4592,6 +4641,19 @@
+             bytes: memory.bytes(),
+             memory_types: 1 << memory_type,
+             dma_buf: dma_buf_fd(block),
++            host: match (own, &core.imports.host) {
++                (
++                    Some(Own::Import {
++                        handle: ImportHandle::HostMemory,
++                        ..
++                    }),
++                    Some((_, alignment)),
++                ) => Some(HostPlace {
++                    alignment: *alignment,
++                    address: block.memory.mapping,
++                }),
++                _ => None,
++            },
+         }
+     }
+ 
+@@ -4616,6 +4678,10 @@
+             bytes: len,
+             memory_types,
+             dma_buf: None,
++            host: core.imports.host.as_ref().map(|(_, alignment)| HostPlace {
++                alignment: *alignment,
++                address: None,
++            }),
+         })
+     }
+ }
+@@ -4894,7 +4960,8 @@
+ }
+ 
+ /// The bytes from its first texel that a render target over a buffer may reach in place: its own
+-/// `rows` (its height times its pitch) or the buffer's `rest` from it, the fewer. A store, a clear
++/// `rows` (its height times its pitch, and [`TextureDescriptor::rows_slack`] past them) or the
++/// buffer's `rest` from it, the fewer. A store, a clear
+ /// or a resolve of an attachment may read and write back any byte of the subresource bound for it
+ /// (Vulkan's load and store operations), the bytes of its rows that are not texels among them, so
+ /// the attachment's backing must fit within both the texture's own rows and the buffer.
+@@ -6321,7 +6388,7 @@
+         usage,
+         view_formats: Vec::new(),
+         cube: false,
+-        stand_ins: None,
++        stand_ins: StandIns::default(),
+         first: vk::ImageLayout::UNDEFINED,
+         homed: AtomicBool::new(false),
+         released: Mutex::new(None),
+@@ -6409,6 +6476,7 @@
+         at,
+         bytes_per_row,
+         reach,
++        host,
+         ..
+     } = bind
+     else {
+@@ -6421,7 +6489,9 @@
+     };
+     // SAFETY: the caller's contract.
+     let layout = unsafe { device.get_image_subresource_layout(image, color) };
+-    let memory_fits = !own
++    // An allocation of its own is an import of its own of the bytes there ([`hosted_import`]).
++    let hosted = host.is_some_and(|place| place.takes(base + at, requirements.size));
++    let memory_fits = (!own || hosted)
+         && requirements.memory_type_bits & memory_types != 0
+         && at
+             .checked_add(requirements.size)
+@@ -6819,6 +6889,57 @@
+     }
+ }
+ 
++/// The linear image `image`'s own import of host memory, its bytes at `address`, dedicated to it,
++/// where the device's image of that handle must have an allocation of its own: the pages of the
++/// block's import, imported once more ("multiple times into a given Vulkan instance", Vulkan's
++/// "Host Memory Import"), counted in the over imports and blocks gauges and in no bytes gauge (the
++/// block's import counts them), in the first of `memory_types`, the block's, that the image takes.
++///
++/// Err: [`Unmade::Unfit`] of [`OverCause::Allocations`] where the import would pass the over
++/// imports' bound ([`over_import_bound`]) or the allocation bound ([`over_import_max`]);
++/// [`Error::Vulkan`] where the import fails.
++///
++/// # Safety
++///
++/// `image` is the device's, unbound, made for host memory's handle, and takes one of
++/// `memory_types`; the image's required bytes at `address` are of the device's alignment, and stay
++/// mapped until the memory is freed.
++unsafe fn hosted_import(
++    core: &Core,
++    image: vk::Image,
++    address: memory::Mapping,
++    memory_types: u32,
++    requirements: &vk::MemoryRequirements,
++) -> Result<vk::DeviceMemory, Unmade> {
++    let counters = &core.counters;
++    if !counters.rise_below(Gauge::OverImports, over_import_bound(core)) {
++        return Err(Unmade::Unfit(OverCause::Allocations));
++    }
++    let index = (requirements.memory_type_bits & memory_types).trailing_zeros();
++    let mut import = vk::ImportMemoryHostPointerInfoEXT::default()
++        .handle_type(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT)
++        .host_pointer(address.get().as_ptr().cast());
++    let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
++    let mut flags = memory::payload_flags();
++    let info = vk::MemoryAllocateInfo::default()
++        .allocation_size(requirements.size)
++        .memory_type_index(index)
++        .push_next(&mut import)
++        .push_next(&mut dedicated)
++        .push_next(&mut flags);
++    let max = over_import_max(core);
++    // SAFETY: an import of the caller's memory at the device's alignment, dedicated to the image
++    // and of its required size, in a type the block's pointer was offered and the image takes.
++    let made = unsafe { memory::allocate(&core.device, counters, max, &info, None) };
++    made.map_err(|error| {
++        counters.fall(Gauge::OverImports);
++        match error {
++            Error::Limit(Limit::MemoryAllocations { .. }) => Unmade::Unfit(OverCause::Allocations),
++            error => Unmade::Failed(error),
++        }
++    })
++}
++
+ /// The explicit `DRM_FORMAT_MOD_LINEAR` image `image`'s own import of the dma-buf `fd` names, of
+ /// the dma-buf import's `len` bytes, dedicated to the image, with the block's import's allocate
+ /// flags ([`memory::payload_flags`]), in one of `memory_types` where the fd's query and the image
+@@ -6978,7 +7099,7 @@
+     laid: Laid,
+ ) -> OverBind {
+     let at = ground.at + offset;
+-    let rows = u64::from(d.height) * bytes_per_row;
++    let rows = (u64::from(d.height) * bytes_per_row).saturating_add(d.rows_slack);
+     let reach = render_reach(rows, ground.length - offset);
+     let dma_buf = (ground.dma_buf).filter(|_| matches!(laid, Laid::DmaBuf { explicit: true }));
+     OverBind {
+@@ -6993,6 +7114,13 @@
+             reach: (usage.contains(TextureUsage::RENDER_TARGET) || plan.linear_resolves)
+                 .then_some(reach),
+             dma_buf,
++            host: ground.host.map(|place| HostPlace {
++                // SAFETY: the address is the block's first byte, and `at` is inside the buffer,
++                // which lies in the block.
++                address: (place.address)
++                    .map(|first| memory::Mapping::new(unsafe { first.at(at) })),
++                ..place
++            }),
+         },
+         acquired: (laid.handle()).map(|_| (ground.buffer, ground.base + at)),
+         span: dma_buf.map(|_| reach),
+@@ -7062,6 +7190,11 @@
+         bytes_per_row: u64,
+         reach: Option<u64>,
+         dma_buf: Option<i32>,
++        /// Over host memory's import, the place `at` in it: where the device's image must have an
++        /// allocation of its own (`requiresDedicatedAllocation`, as Intel's driver for Windows
++        /// says of every image of that handle), it is bound at the start of an import of its own
++        /// of its bytes there ([`hosted_import`]).
++        host: Option<HostPlace>,
+     },
+     /// `offset` in `heap`, whose block of `block_len` bytes and of the memory class `class` lies
+     /// at `base` in the allocation `memory`.
+@@ -7105,9 +7238,16 @@
+     }
+ }
+ 
++/// A line of the host's cache. Two resources in one line of host-coherent memory are not apart
++/// where a GPU writes a line whole: an Arc 140V, whose `nonCoherentAtomSize` is 1, put 239,784
++/// bytes back that a thread stored into the neighbour of a texture buffer the GPU wrote, at
++/// multiples of 16 (`tests::line_bytes`).
++pub(crate) const HOST_LINE: u64 = 64;
++
+ /// A heap texture's size and alignment from its image's `requirements`, in a heap of `class`:
+ /// rounded to the device's buffer-image granularity, so that no buffer shares a granularity page
+-/// with the image, the alignment at least the device's `nonCoherentAtomSize` ([`Core::atom`]).
++/// with the image, the alignment at least the device's `nonCoherentAtomSize` ([`Core::atom`]) and
++/// a [`HOST_LINE`].
+ /// `dedicated`: the device requires an allocation of its own for the image.
+ ///
+ /// Err: [`Gap::HeapTexture`] where the image requires an allocation of its own or does not take
+@@ -7128,7 +7268,9 @@
+     let granularity = core.granularity.max(1);
+     Ok(SizeAndAlign {
+         size: requirements.size.next_multiple_of(granularity),
+-        align: requirements.alignment.max(granularity).max(core.atom),
++        align: (requirements.alignment.max(granularity))
++            .max(core.atom)
++            .max(HOST_LINE),
+     })
+ }
+ 
+@@ -7278,7 +7420,12 @@
+             }?;
+             (Backing::OverImport(memory), memory, 0)
+         } else if let Bind::InPlace {
+-            memory, base, at, ..
++            memory,
++            memory_types,
++            base,
++            at,
++            host,
++            ..
+         } = bind
+         {
+             let own = dedicated.requires_dedicated_allocation != vk::FALSE;
+@@ -7286,7 +7433,18 @@
+             if let Some(cause) = unsafe { unfit(device, image, &requirements, own, bind) } {
+                 return Err(Unmade::Unfit(cause));
+             }
+-            (Backing::InBlock, memory, base + at)
++            match host.and_then(|place| place.address).filter(|_| own) {
++                Some(address) => {
++                    // SAFETY: the image is the device's, unbound, made for host memory's handle;
++                    // its bytes at `address` lie in the block and are of the device's alignment
++                    // (`unfit`), and the block's memory outlives the texture, which holds the
++                    // block's buffer.
++                    let memory =
++                        unsafe { hosted_import(core, image, address, memory_types, &requirements) }?;
++                    (Backing::OverImport(memory), memory, 0)
++                }
++                None => (Backing::InBlock, memory, base + at),
++            }
+         } else if let Bind::Heap {
+             memory,
+             class,
+@@ -10277,7 +10435,8 @@
+     /// mixes the plane with another attachment renders or resolves into in the plane's place
+     /// (`crate::pass`), made at the first such pass in that format (counted in
+     /// [`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins) and its bytes), kept with the
+-    /// plane for every later one and freed with it ([`StandIns`]).
++    /// plane for every later one and freed with it ([`StandIns`]). So is that of an image a pass
++    /// resolves into in another format ([`resolves_otherwise`](Self::resolves_otherwise)).
+     ///
+     /// Err: what a 2D Private render target of the texture's pixel format and that size refuses
+     /// as [`Device::new_texture`] makes it; [`Gap::RenderPass`] of [`RenderPassKind::TextureType`]
+@@ -10285,16 +10444,21 @@
+     /// [`Error::Vulkan`] where its image or view cannot be made.
+     fn stand_in(&self, a: &Attachment) -> Result<(vk::ImageView, vk::Image), Error> {
+         let object = self.object();
+-        let stand_ins = (object.image_of())
+-            .and_then(|image| image.stand_ins.as_deref())
+-            .expect("a stand-in is asked only of a marked plane's attachment");
+-        let mut made = lock(&stand_ins.made);
+-        if let Some(kept) = made.iter().find(|kept| kept.format == a.format) {
++        let stand_ins = (object.image_of()).map(|image| &image.stand_ins);
++        let mut made = lock(&stand_ins.expect("an attachment's texture has an image").made);
++        let of = |kept: &&StandIn| {
++            (kept.format, kept.extent, kept.layers) == (a.format, a.extent, a.layers)
++        };
++        if let Some(kept) = made.iter().find(of) {
+             return Ok((kept.view, kept.image));
+         }
+         let pixel_format = object.descriptor.pixel_format;
+-        let mut d =
+-            TextureDescriptor::new(TextureType::Type2D, pixel_format, a.extent[0], a.extent[1]);
++        let (texture_type, kind) = match a.layers {
++            1 => (TextureType::Type2D, vk::ImageViewType::TYPE_2D),
++            _ => (TextureType::Type2DArray, vk::ImageViewType::TYPE_2D_ARRAY),
++        };
++        let mut d = TextureDescriptor::new(texture_type, pixel_format, a.extent[0], a.extent[1]);
++        d.array_length = a.layers;
+         d.usage = TextureUsage::RENDER_TARGET;
+         d.storage_mode = StorageMode::Private;
+         let (shape, usage) = own_checks(&d)?;
+@@ -10320,6 +10484,8 @@
+         let mut stand_in = StandIn {
+             core: Arc::clone(core),
+             format: plan.format,
++            extent: a.extent,
++            layers: a.layers,
+             image,
+             backing,
+             bytes,
+@@ -10330,11 +10496,10 @@
+             base_mip_level: 0,
+             level_count: 1,
+             base_array_layer: 0,
+-            layer_count: 1,
++            layer_count: a.layers,
+         };
+         let identity = vk::ComponentMapping::default();
+-        let kind = vk::ImageViewType::TYPE_2D;
+-        // SAFETY: the image is bound, 2D of one level and layer, of the plan's format, with the
++        // SAFETY: the image is bound, 2D of one level and these layers, of the plan's format, with the
+         // attachment usage that a render target's plan gives it; a refusal frees it as
+         // `stand_in` drops.
+         stand_in.view = unsafe { image_view(core, image, kind, a.format, identity, range, None) }?;
+@@ -10343,6 +10508,15 @@
+         Ok(kept)
+     }
+ 
++    /// Whether the texture's attachment `a`, which a pass resolves into, is of another format than
++    /// its image, which takes a copy: what a driver of `floor::DriverBug::ResolveViewFormat`
++    /// resolves in the image's format instead.
++    fn resolves_otherwise(&self, a: &Attachment) -> bool {
++        self.object().image_of().is_some_and(|image| {
++            image.format != a.format && image.usage.contains(vk::ImageUsageFlags::TRANSFER_DST)
++        })
++    }
++
+     /// `level` and the `layers` slices from `slice` of the texture, or a 3D texture's depth plane
+     /// `plane`, as a render pass attachment, as [`attachment`] views them, whatever its usage: the
+     /// caller checked that its image has the attachment usage.
+@@ -10474,7 +10648,7 @@
+             format,
+             word,
+             samples: vk::SampleCountFlags::from_raw(d.sample_count),
+-            linear: image.stand_ins.is_some(),
++            linear: image.stand_ins.marked,
+             view_usage: usage.unwrap_or(image.usage),
+         })
+     }
+@@ -12396,8 +12570,8 @@
+     /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
+     /// times a texel's, unrounded, at the largest of Metal's alignment of 16, the device's
+     /// texel-buffer offset alignment for the format
+-    /// ([`Device::minimum_texture_buffer_alignment`]) and its `nonCoherentAtomSize`. No Vulkan
+-    /// call is made.
++    /// ([`Device::minimum_texture_buffer_alignment`]), its `nonCoherentAtomSize` and a
++    /// [`HOST_LINE`]. No Vulkan call is made.
+     ///
+     /// Err: as [`Buffer::new_texture`] of the descriptor, but for the index and the buffer's
+     /// layout.
+@@ -12409,7 +12583,7 @@
+         let texel = u64::from(form.bytes);
+         Ok(SizeAndAlign {
+             size: u64::from(d.width) * texel,
+-            align: core.texels.alignment(texel).max(16).max(core.atom),
++            align: (core.texels.alignment(texel)).max(HOST_LINE).max(core.atom),
+         })
+     }
+ 
+@@ -12863,7 +13037,10 @@
+             usage: made.usage,
+             view_formats: made.view_formats,
+             cube: false,
+-            stand_ins: made.linear_attachment.then(Box::default),
++            stand_ins: StandIns {
++                marked: made.linear_attachment,
++                ..StandIns::default()
++            },
+             first: vk::ImageLayout::UNDEFINED,
+             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
+             // (`Image::handed`). An exported one's is its making's (`Image::making_move`).

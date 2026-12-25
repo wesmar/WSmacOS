@@ -1,0 +1,13 @@
+# Text files are LF in the repository and in the working tree, whatever core.autocrlf says on the
+# machine: the scripts that run inside macOS are embedded in the program as they are here.
+* text=auto eol=lf
+*.vcxproj text eol=crlf
+
+# The patches keep the line endings of the projects they are for.
+*.patch -text
+
+# Binary
+*.ico binary
+*.png binary
+*.webp binary
+*.aml binary

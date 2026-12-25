@@ -1,0 +1,19 @@
+# WSmacOS © 2026 Marek Wesołowski - wesmar
+name: It works on my computer
+description: Which processor and graphics card run macOS, for the list of computers that are known to work
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: >-
+        Help › Save a report for support, or "WSmacOS.exe report", while macOS runs. Drop the ZIP file here. It names the
+        processor, the graphics card and its driver; names and addresses are taken out.
+      placeholder: Drop WSmacOS-report-….zip here
+    validations:
+      required: true
+  - type: textarea
+    id: remarks
+    attributes:
+      label: What did you try, and how did it feel?
+      description: Films, Safari, sound, programs that you use, and anything that was slow.

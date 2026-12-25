@@ -1,0 +1,33 @@
+# WSmacOS © 2026 Marek Wesołowski - wesmar
+name: Something does not work
+labels: [bug]
+description: macOS does not install, start, draw or answer as it should
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: The text of a message as it is, and what you did just before. Any language is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: >-
+        Help › Save a report for support, or "WSmacOS.exe report", puts a ZIP file on your desktop. Drop it here.
+        It holds the logs of the last starts and facts about the processor, the graphics card, the driver and Windows.
+        Names and addresses are taken out; open it and look before you send it. If it cannot be made, say so here.
+      placeholder: Drop WSmacOS-report-….zip here
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time
+        - Sometimes
+        - It happened once
+    validations:
+      required: true

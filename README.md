@@ -1,0 +1,325 @@
+# WSmacOS
+
+<div align="center">
+
+![macOS Tahoe in a window of Windows 11: Safari, Terminal and the Dock](images/macos.webp)
+
+*macOS Tahoe 26.7.5 in a window of Windows 11, drawn by the Arc 140V of a laptop*
+
+</div>
+
+macOS Tahoe 26 on Windows, on **pure Hyper-V**, with **Metal drawn by your own graphics card**.
+One native C++23 program: a window, a command line and the host of the virtual machine. No QEMU, no Python, no .NET.
+macOS is started by **WSBoot**, a UEFI loader of my own, 16,896 bytes long.
+
+WSmacOS loads macOS from Apple's servers, installs it without a question and starts it in a window of its own.
+Your desktop then has Finder, Safari, Terminal and Xcode's command line tools beside your Windows programs.
+
+> [!IMPORTANT]
+> **0.1.0 is a first test version.** I have run it on two computers so far: one with an Intel Core Ultra 7 258V and Arc 140V,
+> one with a Core i7-9750H and GeForce GTX 1650. If yours is different, you may be the first to try it there, and
+> [a report](#when-something-does-not-work) helps either way.
+
+**Download:** `WSmacOS.msi` or the portable `WSmacOS.zip` from the [latest release](https://github.com/wesmar/WSmacOS/releases/latest).
+What is in it: [CHANGELOG.md](CHANGELOG.md). Pictures and measurements: [kvc.pl/wsmacos](https://kvc.pl/wsmacos).
+
+## Quick start
+
+1. Take `WSmacOS.msi` from the [releases](https://github.com/wesmar/WSmacOS/releases), or `WSmacOS.zip` to run it from a
+   folder of your own, and start **WSmacOS**. **This PC** shows whether the computer can run macOS, and what to do if it cannot.
+2. Press **Install…** and choose a user name and a password. About 19 GB come from Apple: 18.4 for the installer and 1 for
+   Recovery. The installation itself then took 20 to 27 minutes on my two laptops and needs nobody at the keyboard.
+3. macOS starts by itself when it is ready. Later starts show the Dock after 12 to 16 seconds. Updates of macOS install as
+   on a Mac, in System Settings.
+
+```mermaid
+%%{init: {"flowchart": {"curve": "basis"}} }%%
+flowchart LR
+    classDef mac fill:#0b2a5c,stroke:#60a5fa,stroke-width:2px,color:#eff6ff
+    classDef own fill:#0c4a6e,stroke:#38bdf8,stroke-width:2px,color:#f0f9ff
+    classDef win fill:#1f2937,stroke:#9ca3af,stroke-width:1.5px,color:#f3f4f6
+
+    A(["Install…<br/>a user name and a password"]):::win --> B(["19 GB from Apple's servers<br/>signature checked"]):::win
+    B --> D(["Apple's installer runs<br/>nobody at the keyboard"]):::mac
+    D --> E(["the desktop of macOS<br/>your user, language, keyboard"]):::own
+```
+
+The same from a terminal:
+
+```
+WSmacOS.exe check
+WSmacOS.exe install --user jane --password -
+WSmacOS.exe start
+WSmacOS.exe shell sw_vers
+```
+
+## What you need
+
+| | |
+|---|---|
+| Windows | 64-bit, build 19041 or newer, with **Virtual Machine Platform** turned on |
+| Processor | with AVX2, and with virtualization turned on in the UEFI settings |
+| Memory | 16 GB |
+| Drive | about 65 GB free during the installation, about 25 GB afterwards |
+| Graphics | a card whose driver has Vulkan 1.3 |
+
+I built and measured WSmacOS on Windows 11 Pro with an Intel Core Ultra 7 258V and Arc 140V, and on Windows 11 Home with a
+Core i7-9750H, Intel UHD 630 and GeForce GTX 1650, where it chose the GeForce by itself. AMD processors have started macOS in
+an emulator only, Zen 1 to Zen 5. A real AMD processor, AMD graphics cards and Windows 10 are meant to work and are
+**not proven yet** - reports are welcome.
+
+## What works
+
+- **Metal 3** on the graphics card of the computer
+- **Films** decoded by the card: H.264, HEVC, and VP9 in Safari, which is YouTube's format, up to 4K at 60 pictures a second
+- **Sound**, network, keyboard, mouse and two-finger scrolling
+- **Folders of Windows** in macOS, under `My Shared Files`. Git, compilers and databases work in them. Share a folder, make
+  it read-only or take it back while macOS runs
+- **Files of macOS in Windows** - your folder in macOS as a drive with a letter of its own, when you turn it on in the menu.
+  The password for it is made anew at every start, and your own stays what it is
+- **One clipboard** for Windows and macOS, for text and pictures
+- **Apps of macOS** in a panel of the window: open them, give them a shortcut on the desktop of Windows, or drop a
+  `.dmg`, `.pkg` or `.zip` there to install it. A double click on a `.dmg` or `.pkg` does the same. macOS checks who signed
+  it, and you are asked when it is not trusted
+- **The cameras of Windows** in FaceTime, Photo Booth and every other program, and **readers for smart cards and NFC** when you
+  turn them on. They stay with Windows, and are opened when a program of macOS asks for them
+- **USB devices** - give one to macOS in the menu, and take it back. Until then it is gone from Windows. If the program was
+  killed in between, the device returns the next time WSmacOS is opened
+- **Bluetooth**, when you turn it on: macOS finds devices, pairs and talks with them through the Bluetooth of Windows, with no
+  USB adapter. It is meant for programs that talk to a device. Headphones, keyboards and mice stay with Windows and
+  work in macOS through it, as they do without
+- **A small live picture of macOS** in the window of WSmacOS - always while macOS is being installed, later when you want it
+- **Macs move and grow** - take macOS to another folder or drive, or let it use more of the drive, in the menu **Machine**.
+  Its disk is a file that is as large as what macOS has in it, and it shrinks when you delete something there
+- **Memory and processors** choose themselves, about half of what the computer has, and less memory on a day when Windows
+  has little left. You can set both
+- **An icon in the notification area** while macOS runs, with all of this in its menu
+- **Updates of WSmacOS** - it looks once a day whether there is a new version and installs it when you press **Update**.
+  You can turn that off in the menu **Help**
+- **Commands** - `WSmacOS.exe shell` runs a program of macOS in the terminal of Windows, as `wsl` does for Linux
+- **A clean end** - closing the window asks macOS to turn off, unsaved work is asked about, and Windows waits for it when
+  it shuts down itself. When a program of macOS does not end, you see which one
+- **21 languages**, light and dark. A language is one text file in the folder `language`, so a better word for yours is
+  a small change that anybody can send
+
+<div align="center">
+
+![The window of WSmacOS: macOS is running, facts about this PC, the components and the applications of macOS](images/window.webp)
+
+*The window of WSmacOS with the applications of macOS beside it*
+
+</div>
+
+## What does not, yet
+
+Files through the clipboard, sleep and resume, more than one display, hardware video for Chrome and Firefox, AV1, a microphone.
+FileVault cannot be turned on. iCloud, iMessage and the App Store depend on Apple and are not promised.
+
+## What I measured
+
+On the laptop with the Core Ultra 7 258V and Arc 140V, unless it says otherwise.
+
+| | |
+|---|---|
+| Moving desktop, with a compiler busy beside it | 15,001 pictures in 250 seconds, 60.0 a second, not one late |
+| Memory copied for each picture | 90 MB before my changes to the graphics library, 1.73 MB after them |
+| Interrupts of the graphics device in one run of 94 minutes, GTX 1650 | 700,319 sent, 700,319 delivered |
+| Decoding of films, compared bit by bit | H.264 21 of 21, HEVC 29 of 29, VP9 16 of 16 |
+| 4K film at 60 pictures a second in Safari | 10 % of one processor core, 115 to 120 % without the graphics card |
+| From a command of Metal in macOS to the graphics library | 5 to 14 microseconds, 31 to 35 before Hyper-V woke the library by itself |
+| Reading files of the system | 670 MB a second, 330 before macOS got a faster SHA-256 from me |
+| macOS as a drive in Windows, laptop with the GTX 1650 | 622 MB a second written, 536 read |
+| Start of Recovery | 6.6 seconds until macOS answers |
+| Size of the boot loader | 16,896 bytes |
+
+## When something does not work
+
+**Help › Save a report for support**, or `WSmacOS.exe report`, puts a ZIP file on your desktop. It has the logs of the last
+starts, facts about your processor, graphics card, driver and Windows, what Windows noted about the virtual machine and,
+when macOS runs, how its drivers do. Your name, the name of the computer and its addresses are taken out, and nothing is
+sent: open it, look, and attach it to an issue here. Please do that also when everything works on an AMD or NVIDIA
+computer.
+
+The logs themselves are in `%LOCALAPPDATA%\WSmacOS\Logs`, one file for each run. Old ones are deleted by themselves, 16 MB
+in all is the most they take. When the kernel of macOS stops with a panic, its whole report is in there too, and macOS
+starts again by itself.
+
+## How it works
+
+```mermaid
+%%{init: {"flowchart": {"curve": "basis"}} }%%
+flowchart TB
+    classDef mac fill:#0b2a5c,stroke:#60a5fa,stroke-width:2px,color:#eff6ff
+    classDef own fill:#0c4a6e,stroke:#38bdf8,stroke-width:2px,color:#f0f9ff
+    classDef win fill:#1f2937,stroke:#9ca3af,stroke-width:1.5px,color:#f3f4f6
+
+    subgraph VM["Virtual machine of Hyper-V"]
+        APP(["programs of macOS<br/>Metal · VideoToolbox · files"]):::mac
+        KEXT(["drivers<br/>graphics · Hyper-V · folders"]):::own
+        AGENT(["Apple's agent for<br/>virtual machines"]):::mac
+    end
+    subgraph WIN["Windows"]
+        EXE(["WSmacOS.exe<br/>PCI devices of its own"]):::own
+        DLL(["WSmacOS.dll<br/>Metal to Vulkan"]):::own
+        HCS(["Host Compute System<br/>disk · network · processors"]):::win
+        CARD(["your graphics card<br/>Vulkan · Direct3D 11 video"]):::win
+        REST(["files · sound · cameras<br/>USB · Bluetooth"]):::win
+    end
+    style VM fill:#0b1220,stroke:#334155,color:#cbd5e1
+    style WIN fill:#0b1220,stroke:#334155,color:#cbd5e1
+    APP --> KEXT
+    KEXT <-->|"shared memory, doorbells, interrupts"| EXE
+    KEXT <-->|"VMBus"| HCS
+    AGENT <-->|"commands, applications"| EXE
+    EXE --> DLL --> CARD
+    EXE --> REST
+```
+
+WSmacOS asks the Host Compute System, the part of Windows that also runs WSL, for a virtual machine. Then it puts devices of
+its own into it through Microsoft's Host Device Virtualization interface: graphics, keyboard, pointer, sound, shared folders
+and a USB 3 controller. To macOS they are PCI devices. On the Windows side they are ordinary code in an ordinary program.
+
+Measurements, decisions and open questions are in [ARCHITECTURE.md](ARCHITECTURE.md), and the story with what broke on the
+way is at [kvc.pl/repositories/wsmacos](https://kvc.pl/repositories/wsmacos).
+
+### Graphics
+
+Programs of macOS talk Metal. The drivers in macOS put their commands into shared memory and ring a doorbell, Hyper-V wakes the
+library directly, and the library translates them to Vulkan on your card. The translation comes from
+[reims-vgpu](https://github.com/steelbrain/reims-vgpu). My part is the device of Hyper-V under it, the way of the memory, the
+decoding of films and the faults I found on Intel and NVIDIA. H.264, HEVC and VP9 are decoded with Direct3D 11, so there is no codec
+library in WSmacOS.
+
+### WSBoot, my own boot loader
+
+```mermaid
+%%{init: {"flowchart": {"curve": "basis"}} }%%
+flowchart LR
+    classDef mac fill:#0b2a5c,stroke:#60a5fa,stroke-width:2px,color:#eff6ff
+    classDef own fill:#0c4a6e,stroke:#38bdf8,stroke-width:2px,color:#f0f9ff
+    classDef win fill:#1f2937,stroke:#9ca3af,stroke-width:1.5px,color:#f3f4f6
+
+    DISK(["the disk of the Mac<br/>read without mounting it"]):::win --> PREP(["WSmacOS.exe<br/>links the drivers into<br/>Apple's kernel"]):::own
+    PREP -->|"one file<br/>67 MB, 0.1 s"| BOOT(["WSBoot<br/>checks it, picks an address,<br/>leaves the firmware"]):::own
+    BOOT -->|"0.13 s after<br/>power-on"| XNU(["Apple's kernel"]):::mac
+```
+
+A real computer can have any of thousands of mainboards. Hyper-V has exactly one, so everything that depends on the computer
+can be decided on Windows, before the machine is even turned on. What is left for the firmware is small: WSBoot is my own
+freestanding UEFI loader, without a library and without a C runtime. It starts Apple's kernel directly from what Windows has
+prepared, and that covers the normal start, Recovery, the installer and updates. macOS can write to the boot disk, so
+WSBoot and WSmacOS trust nothing on it: every length, offset and checksum is looked at first.
+
+### Between Windows and macOS
+
+```mermaid
+%%{init: {"flowchart": {"curve": "basis", "nodeSpacing": 16, "rankSpacing": 90}} }%%
+flowchart LR
+    classDef mac fill:#0b2a5c,stroke:#60a5fa,stroke-width:2px,color:#eff6ff
+    classDef own fill:#0c4a6e,stroke:#38bdf8,stroke-width:2px,color:#f0f9ff
+    classDef win fill:#1f2937,stroke:#9ca3af,stroke-width:1.5px,color:#f3f4f6
+
+    F(["folders of Windows"]):::win -->|"virtiofs"| MF(["My Shared Files"]):::mac
+    MH(["your folder in macOS"]):::mac -->|"SMB"| L(["a drive letter in Explorer"]):::win
+    CB(["clipboard of Windows"]):::win <-->|"text, pictures"| MCB(["clipboard of macOS"]):::mac
+    CAM(["cameras · card readers<br/>USB devices"]):::win -->|"USB 3 controller"| MU(["Apple's USB drivers"]):::mac
+    BT(["Bluetooth of Windows"]):::win <-->|"Bluetooth controller"| MB(["Apple's Bluetooth"]):::mac
+    T(["terminal of Windows"]):::win -->|"WSmacOS.exe shell"| SH(["commands of macOS"]):::mac
+```
+
+None of these needs a program that you install in macOS, and commands need no network and no SSH.
+
+## Command line
+
+Everything the window does has a command, and `WSmacOS.exe help` lists all of them.
+
+| Command | What it does |
+|---|---|
+| `check` | says whether this computer can run macOS, and what is missing |
+| `install --user jane --password -` | loads macOS from Apple and installs it, `-` reads the password from the input |
+| `start`, `start --no-window`, `start --recovery` | starts macOS, without its window, or its Recovery |
+| `stop` | asks macOS to turn off and returns when it is off |
+| `shell sw_vers`, `shell --root "…"` | runs a command of macOS here, with its output and its exit code |
+| `apps`, `open-app Safari`, `install-app Some.dmg` | the applications of macOS |
+| `cards`, `usb` | the graphics cards and the USB devices, and which of them macOS uses |
+| `move D:\Mac`, `disk 400` | moves macOS to another folder, or lets it use more of the drive |
+| `update --yes` | installs a newer WSmacOS |
+| `report` | makes the ZIP file for a report |
+
+## What is in this repository
+
+```
+src/                      WSmacOS.exe, C++23
+  vmm/                    the virtual machine: Host Compute System, network, panics, the picture
+  pci/  virtio/           PCI devices of my own, and the virtio kind that Apple has drivers for
+  gpu/                    the graphics device, the choice of the card, the way to WSmacOS.dll
+  boot/                   Apple's kernel with the drivers linked in, SMBIOS, the file for WSBoot
+  image/                  VHDX, APFS, HFS+, DMG and packages, read without mounting them
+  setup/                  installation, disks, updates of WSmacOS, removal
+  share/  bridges/        shared folders, clipboard, the drive letter
+  usb/  bluetooth/        the USB 3 controller, cameras, card readers, the Bluetooth controller
+  audio/  input/  net/    sound, keyboard and pointer, downloads
+  guest/  apps/           commands in macOS through Apple's agent, the applications of macOS
+  gui/  app/  support/    the window, the command line, logs and settings
+loader/                   WSBoot, the UEFI loader
+boot/ACPI/                tables that describe the devices of Hyper-V to macOS
+installer/                texts of the Setup
+third_party/              my patches to other projects, with their licences
+build.ps1  build_msi.ps1  build the program, and the Setup with the ZIP
+```
+
+## Build
+
+```
+pwsh -File build.ps1
+```
+
+It finds Visual Studio with C++23 and the Windows SDK by itself, and builds `WSmacOS.exe` with the boot loader WSBoot inside.
+`WSmacOS.dll`, the graphics library, and the drivers for macOS are not built by it. They come from the projects in
+[THIRD-PARTY.md](THIRD-PARTY.md), which names their exact commits, with the patches in `third_party`, and go into `bin` beside
+the program. `build_msi.ps1` makes the Setup from that folder.
+
+## Questions and reports
+
+- **Something does not work, or it works on a computer that is not in the list:**
+  [open an issue](https://github.com/wesmar/WSmacOS/issues/new/choose) and drop the ZIP file of the report there.
+- I make WSmacOS alone, on two laptops. Every report is read, and fixes come with the next version.
+
+## Support
+
+WSmacOS is free and stays free. A report from a computer I do not have helps most, above all from one with an AMD processor or
+a Radeon. If you want to help with money, it pays for the certificate and for test hardware:
+
+| Method | Details |
+|---|---|
+| PayPal | [paypal.me/ext1](https://paypal.me/ext1) |
+| Revolut | [revolut.me/marekb92](https://revolut.me/marekb92) |
+| BLIK, Poland | to phone number `607 440 283` |
+| Bank transfer, PLN, mBank | `PL56 1140 2004 0000 3102 2774 6285`, BIC `BREXPLPWMBK` |
+| Bank transfer, PLN, Revolut | `PL14 2910 0006 0000 0000 0283 2042`, BIC `REVOPL22` |
+| Bank transfer, EUR or USD, Revolut | `LT39 3250 0407 9321 0075`, BIC `REVOLT21` |
+| Bitcoin | `bc1qgl598mngyvjpy7wzl0umvnkknnfqdwfuz0k5ds` |
+
+The recipient is Marek Wesołowski. The code for Bitcoin is at <https://kvc.pl/wsmacos#support>, and the **Donate** button of
+WSmacOS opens the same page.
+
+## Thanks
+
+WSmacOS stands on the work of others: [reims-vgpu](https://github.com/steelbrain/reims-vgpu) by Anees Iqbal, which
+brought Metal to virtual machines, [MacHyperVSupport](https://github.com/acidanthera/MacHyperVSupport) by Goldfish64,
+[OSX-Hyper-V](https://github.com/Qonfused/OSX-Hyper-V) by Cory Bennett, and [Lilu](https://github.com/acidanthera/Lilu) and
+[VirtualSMC](https://github.com/acidanthera/VirtualSMC) by vit9696 and Acidanthera. Their licences and my changes of their
+code are in [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## macOS belongs to Apple
+
+Nothing of Apple's is part of WSmacOS. Your computer loads macOS from Apple's servers, and Apple's licence agreement is
+between you and Apple: it speaks of Apple-branded computers, so read it and decide whether you may use macOS this way.
+WSmacOS is not made, approved or supported by Apple. macOS, Metal, Safari and Xcode are trademarks of Apple Inc.
+
+## Licence
+
+WSmacOS is released under the [MIT License](LICENSE.md). Parts of other projects keep their own licences, which are named in
+[THIRD-PARTY.md](THIRD-PARTY.md).
+
+© 2026 Marek Wesołowski - wesmar

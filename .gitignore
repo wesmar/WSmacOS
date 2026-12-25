@@ -1,0 +1,33 @@
+# Build output
+bin/
+obj/
+.vs/
+*.user
+*.pdb
+*.obj
+
+# Packages belong to the releases, not to the sources
+*.msi
+*.zip
+
+# Logs, virtual machines, everything of Apple's, keys: never in here
+*.log
+*.vhd
+*.vhdx
+*.vmgs
+*.iso
+*.dmg
+*.pkg
+*.ipsw
+*.chunklist
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Notes for the tools that work on this repository, and release helpers, stay outside
+AGENTS.md
+CLAUDE.md
+release/
+github.sh
+release-now.*

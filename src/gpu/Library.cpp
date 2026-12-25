@@ -1,0 +1,36 @@
+// WSmacOS © 2026 Marek Wesołowski - wesmar
+#include "gpu/Library.h"
+#include "support/Text.h"
+
+namespace WM::Gpu {
+
+Result<Library> Library::Load(const std::wstring& path) {
+    const HMODULE module = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!module) return Fail(ErrorText(Text::Format(IDS_ERR_LIBRARY, path), GetLastError()));
+    Library library;
+    std::wstring missing;
+    const auto take = [&]<class F>(F& function, const char* name) {
+        function = reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(module, name)));
+        if (!function && missing.empty()) missing = FromUtf8(name);
+    };
+    take(library.create, "rvg_graphics_device_create");
+    take(library.release, "rvg_graphics_device_release");
+    take(library.reset, "rvg_graphics_device_reset");
+    take(library.region, "rvg_graphics_device_region");
+    take(library.section, "rvg_graphics_device_region_section");
+    take(library.moveMemory, "rvg_graphics_device_move_memory");
+    take(library.read, "rvg_graphics_device_mmio_read");
+    take(library.write, "rvg_graphics_device_mmio_write_taking");
+    take(library.ring, "rvg_graphics_device_doorbell_write");
+    take(library.listen, "rvg_graphics_device_set_doorbell");
+    take(library.frame, "rvg_graphics_device_display_frame_at");
+    take(library.releaseFrame, "rvg_display_frame_release");
+    take(library.message, "rvg_status_message");
+    take(library.quiesce, "rvg_quiesce_for_exit");
+    take(library.speak, "rvg_window_host");
+    take(library.cards, "rvg_gpus");
+    if (!missing.empty()) return Fail(Text::Format(IDS_ERR_LIBRARY_EXPORT, path, missing));
+    return library;
+}
+
+}  // namespace WM::Gpu

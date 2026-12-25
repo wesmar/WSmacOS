@@ -1,0 +1,552 @@
+# WSmacOS - Architecture
+
+Goal: macOS Tahoe 26 (x86-64) on Windows 10/11 x64, on **pure Hyper-V**, from one signed C++23 executable with
+the same install-and-forget experience as WSA-Next. No QEMU, no .NET, no Python, no PowerShell at run time.
+
+Every statement below is marked **[measured]**, **[documented]** or **[open]**. An open item is a task, not a fact.
+
+## 1. The decision: Hyper-V, with our own GPU device
+
+| | QEMU + WHPX (every existing project) | WSmacOS |
+|---|---|---|
+| Virtual machine | user-mode emulator; device exits go through QEMU | Host Compute System (HCS), the API WSL and WSA use |
+| Disk and network | emulated or virtio | Hyper-V synthetic devices over VMBus |
+| GPU | PCI device inside QEMU | the same kind of PCI device, hosted by `WSmacOS.exe` through Microsoft's Host Device Virtualization (HDV) API |
+| Shipped code | QEMU, firmware, launcher | one executable and one GPU library |
+
+An earlier draft claimed Hyper-V has no API for a custom paravirtual PCI device. That is wrong. HDV is public
+(`hypervdevicevirtualization.h`, `vmdevicehost.dll`), and WSL's virtio devices are built on it.
+
+Probe results on a ThinkPad with a Core Ultra 7 258V (Lunar Lake) and Arc 140V, 2026-12-23, Linux test guest:
+
+| What | Result |
+|---|---|
+| Own PCI display device `1234:5247` in an HCS VM | enumerated by the guest **[measured]** |
+| 1 GiB shared region (BAR2, section backed) | both sides see each other's writes **[measured]** |
+| Guest write speed to the region, write-combined | 94 GB/s **[measured]** |
+| Doorbell to a waiting host thread and back | 15-18 us average, 0 of 2000 lost per run **[measured]** |
+| Trapped register read | 20-27 us **[measured]** |
+| MSI-X from our device to the guest | works with macOS, see below **[measured]** |
+
+Results with macOS Tahoe 26 (recovery) on the same machine, 2026-12-23:
+
+| What | Result |
+|---|---|
+| Recovery GUI, 4 CPUs, disk, network, keyboard, mouse (Hyper-V Manager VM) | works with our driver fixes **[measured]** |
+| The same recovery image started through HCS by our own program, no Hyper-V Manager VM | boots to the GUI **[measured]** |
+| Our PCI device in macOS | all BARs assigned; ReimsGraphics binds and reads the registers **[measured]** |
+| The graphics library in our process, built with plain MSVC | macOS Recovery drawn on our card at 1920x1080, no Hyper-V video device in the machine **[measured]** |
+| MSI-X from our devices (`HdvDeliverGuestInterrupt`) | 38 of 38 delivered in a 62 s run of `WSmacOS.exe` **[measured]** |
+| Our keyboard, PCI `1234:5249`, driver in our MacHyperVSupport | 170 of 170 key events taken, text typed correctly **[measured]** |
+| Installer application fed as a raw tar on a fixed VHD | unpacked in Recovery, `startosinstall --usage` runs **[measured]** |
+| Guest restart in `WSmacOS.exe` | a new machine starts in 62 ms, window and devices stay; a UEFI variable written before is still there (`.vmgs`) **[measured]** |
+| Network adapter on the "Default Switch" through HCN | address by DHCP, Apple's servers answer; the adapter is removed at the end **[measured]** |
+| Full installation of Tahoe 26.7.5, started from Recovery by script | works: 5 min in Recovery, 11.5 min unpacking with 4 CPUs, under 1 min for the last step **[measured]** |
+| Drawing done by Metal instead of the CPU | the desktop runs on it; "Metal 3" on Arc 140V **[measured]** |
+| Metal test program in macOS on Arc 140V, every result checked | 1164 GFLOPS, 24,059 pictures/s of 20,000 small triangles, 6,276 pictures/s of 2,000 draw calls, 133 us for an empty round trip, 31 GB/s copies (one run) **[measured]** |
+| Idle desktop, 6 CPUs | `WSmacOS.exe` 0.0 % of a core, all virtual processors together about 10 % of one **[measured]** |
+| Pointer in the library's window | our device takes places and buttons in one register read; moving and clicking work live in our window **[measured]** |
+| Sound: our virtio sound device with Apple's own driver, played by WASAPI | 48 kHz stereo, clean; Safari plays films, which it refuses without a sound device **[measured]** |
+| Copies the GPU library makes per desktop picture on Arc 140V | 1.7 MB, 90 MB before our three patches **[measured]** |
+| `commit` of a Metal command buffer, its doorbell an event that Hyper-V sets by itself | 5-14 us, and 35-50 us after 8 ms of rest; 31-35 and 140-165 us when the write came to our process **[measured]** |
+| Moving desktop | 58-60 pictures/s; the chip takes 13-16 W, 4.4 W idle **[measured]** |
+| Films decoded by the card inside macOS: H.264, HEVC, and VP9 in Safari (section "Films") | bit-exact **[measured]** |
+| The guest's RAM mapped into our process (`HdvCreateGuestMemoryAperture`) | 24 GB/s and coherent; the HDV read and write calls cost 54-75 us each **[measured]** |
+| Folders of Windows in `/Volumes/My Shared Files`, through Apple's own virtiofs driver (section "Shared folders") | git, clang, SQLite and disk images work; 68 us for a question that Windows answers with no **[measured]** |
+| Clipboard | works **[proven]**: text and pictures, both ways (`bridges/Clipboard`) |
+
+Rules learned, all **[measured]**:
+
+- Map the section when the guest enables memory decoding (command register, bit 1), never in the device's `Start`
+  callback, and unmap it before a disable completes. Otherwise the VM worker process terminates.
+- The guest bridge sends `ResourcesAssigned` before it writes the BARs and enables memory. In the other order every
+  register read returns 0xFFFFFFFF and never reaches the device.
+- Once enabled, memory decoding stays on. While a section is mapped, a disable and enable breaks the registers and
+  doorbells. The guest bridge therefore answers BAR sizing from its own copies.
+- `HdvInitializeDeviceHostEx` runs before the graphics library opens its window: HDV has to be the first to set the process's COM security (0x80070005 otherwise).
+- A doorbell belongs in a BAR whose number is also its place among the BARs the device has. Registering looks for the
+  memory range by address, `HdvUnregisterDoorbell` takes `ranges.at(BAR number)` (`vmvpci.dll`, build 26300): with BAR0,
+  BAR2 and BAR4 a doorbell in BAR4 is never taken back (0x8007023E), a new one at its place is refused, and the first
+  command of a later Metal queue wakes nobody. Our doorbell pages are in BAR1. The program tries one at the start; where
+  Hyper-V does not take it back, every write comes to our process instead.
+- Instance GUIDs of our devices differ in Data2 and Data3: Hyper-V makes the logical device number from them and refuses a second device otherwise (0xC0350005).
+- The machine goes first at the end, then the device host, then the devices.
+
+- A guest restart always ends an HCS machine. With `StopOnReset` the exit event says `StoppedOnReset`, and the host
+  starts a new machine with the same disks, state file and devices.
+- Each of these machines needs a network endpoint of its own: the old one stays attached to the machine that ended
+  (0x803B0014). The MAC address is handed on.
+- Apple's `AppleRTC` allocates 128 bytes for a clock with two ports, which is what Hyper-V has, and reads 8 more behind
+  byte 176. XNU puts guard pages behind some of its blocks by chance, so about one start in 128 ended in a kernel panic
+  **[measured once, then found in the code]**. We patch the two reads (`StayInsideTheClock`).
+- The clock of the machine has to be in UTC (`Chipset.UseUtc`). With local time macOS starts hours off and jumps once
+  the network corrects it.
+- `Contents/SharedSupport/SharedSupport.dmg` of the installer application is the whole `InstallAssistant.pkg`, not the
+  image inside it.
+- `ramrod` (the installer's last step) and `watchdogd` look for `IOWatchdog`, which a VM does not have, and do without it
+  only when `kern.hv_vmm_present` is 1. Our kernel patches hide the VM, so our RgfxGate shows it to these two, and to
+  `bluetoothd`: it looked for the Bluetooth chip of the Mac's model, gave up and was started again every 31 s for ever.
+- The virtual processors are threads of Windows, and Windows gives them **priority 1**, the lowest of all, as soon as they
+  compute (WSL's too). One busy program for each processor of the computer stopped macOS altogether: not even the
+  firmware of the machine got through its start in 40 s. Two fields of the machine's description change that,
+  `EnableSchedulerAssist` and `DefaultVpCpuPriority`; neither is documented. With 9, one step above usual programs, macOS
+  answers after 17 s while 12 programs keep all 8 processors busy (7 to 9 s on an idle computer). With 8 that takes over
+  48 s: each of the thousands of steps between firmware and devices waits for its turn. The price of 9: when macOS computes on 6 of 8 processors and
+  Windows wants more than the other two, a program in the background waits up to 27-45 ms (99 %) instead of 15. An idle
+  macOS costs Windows nothing, and by default it has half of the processors **[measured]**.
+- A processor of macOS with priority 1 also ends in a panic. It may hold a lock of the kernel when Windows takes it away; the
+  others then spin for that lock, and the kernel gives up after 32 s. While a compiler kept Windows busy, macOS got 4 %
+  of one processor for 105 s in a row **[measured]**. So the priority is not optional, and `Vmm::Run` has a list of
+  descriptions, the best first, and writes into the log which one Windows took and why it refused the others. Windows 11
+  26300 does not take the priority together with `AllowOvercommit=false` (memory in one go), 28000 does. Pinned memory
+  (`PinBackingPages`, `BackingPageSize=Large`) goes together with it on both. Six GB on the i7-9750H: 2.1 s in one go,
+  5.2 s pinned, 22.7 s page by page; twelve on the Core Ultra 7: 2 to 2.7 s in each way **[measured]**.
+- `vti=9` among the arguments of the kernel is Apple's own switch for virtual machines: locks are waited for 256 s, not 32.
+  It is for a Windows that knows no priority for processors.
+- The hypercall page is mapped at its first use, which must not happen with preemption off.
+- `HcnCreateEndpoint` wants the network named in the document too (`HostComputeNetwork`), E_FAIL otherwise.
+- The host refuses VMBus messages when many arrive at once, which is every start: 10 to 41 refusals, the longest for
+  45 ms. A driver that gives up after 1 ms leaves the Mac without its network, and one that then frees the unfinished
+  buffer waits forever. Our fork posts again for up to 10 s.
+- Guest memory imported into Vulkan (`VK_EXT_external_memory_host`) can lose the first byte of each page while the
+  import is made, if the guest writes meanwhile. The guest waits for the make.
+- A command buffer must not complete before the surfaces it wrote are named to the guest's driver, otherwise the CPU
+  reads the picture before.
+
+- Every queue of the graphics device has an HDV doorbell bound to an event the library waits for, the control queue
+  too. Only a write that asks for an answer on the spot (about 60 per second) still comes to our process. The control
+  queue alone was 500 writes per second in a moving desktop, each of which stopped a CPU of the guest.
+- `WSmacOS.exe` turns a machine off whose five runs in a row were shorter than 60 s: a system that cannot start
+  restarts forever.
+
+### Speed of our MacHyperVSupport fork
+
+Recovery of Tahoe 26, 4 CPUs, 3 GB, Core Ultra 7 258V, 2026-12-23. Single runs, all **[measured]**:
+
+| What | Original | Our fork |
+|---|---|---|
+| 4 KB random reads, 32 jobs | 10.9k/s | 52-67k/s |
+| 1 MB sequential reads, 4 jobs | 3.6 GB/s | 8.7-10 GB/s |
+| 1 GiB Windows to macOS, 1 / 4 connections | 1.32 / 1.23 s | 1.05 / 0.75 s |
+| 1 GiB macOS to Windows, 1 / 4 connections | 3.44 / 5.47 s | 3.69 / 3.29 s |
+| CPU time in the kernel for the latter | 3.2 / 19.9 s | 0.44 / 0.69 s |
+
+What limited it:
+
+- Storage reported one task at a time. Now up to 128, bounded by the ring size.
+- Every CPU was told to use virtual processor 0, and XNU drops I/O APIC vectors on every CPU but the first one. The
+  SynIC interrupts now use the local APIC's thermal vector, which XNU delivers on each CPU.
+- All channel writes went through one command gate. They now take a short spin lock around the copy into the ring.
+- The network driver sent one packet per call without a queue, computed checksums itself and panicked without memory
+  for a packet. It now takes batches from the interface's output queue and leaves segmentation (up to 64 KB) and
+  checksums to Hyper-V (NVSP 5).
+
+- macOS checks every page of a program and of its sealed system volume with SHA-256, and Apple's kernel knows no SHA
+  instructions of Intel or AMD. At the start of the driver Apple's functions and ours get the same data; when the results
+  agree, the driver puts its own into the tables of `corecrypto` that name the function. Apple's code stays as it is.
+  Ours is 7 times faster than the one for AVX2 (4.1 against 0.6 GB/s), and 9 times faster than the one for SSSE3, which
+  Apple takes on processors with AVX-512. With nothing in memory (6 CPUs, 26.7.5, three runs each):
+
+| What | Apple's SHA-256 | SHA instructions |
+|---|---|---|
+| Reading 3.5 GB of system files | 316-334 MB/s | 626-685 MB/s |
+| CPU time in the kernel for that | 8.0-8.3 s | 4.1-4.3 s |
+| Starting 8 command-line programs | 1.87-2.04 s | 1.59-1.66 s |
+
+macOS to Windows is limited by the Windows side: Linux in WSL reaches 5.4 / 2.7 s with the same server. After every
+change of this code, 1664 MiB written by 16 jobs and 256 MiB sent over the network are compared byte by byte.
+
+### Sound and other virtio devices
+
+Tahoe for x86-64 carries Apple's own virtio drivers (`AppleVirtIO.kext`): sound, shared folders, trackpad, memory
+balloon, sockets. We write the device side only (`src/virtio`, `src/audio`), as HDV devices. All **[measured]**:
+
+- Apple's driver takes one MSI-X vector and a 4 KiB register page, and always sends indirect descriptor tables, even
+  when the device does not offer them.
+- A request that gets no answer stops the start of the whole system, so every request is answered, refused ones too.
+- Descriptors come from an untrusted guest: every length and index is checked before use.
+
+### Commands inside macOS
+
+macOS 26 carries Apple's own agent for virtual machines, `/usr/libexec/AppleQEMUGuestAgent`, in Recovery, in the second
+part of the installation and in the installed system. It listens on a virtio console port named `org.qemu.guest_agent.0`
+and runs commands as root, with a terminal and with streams through virtio sockets. So nothing of ours is installed in
+macOS, and no network, SSH or login is needed. `src/guest` holds the port (`AgentDevice`), the sockets (`SocketDevice`)
+and the commands on top (`Process`, `Commands`); `WSmacOS.exe shell` is a terminal in macOS. All **[measured]**:
+
+- The agent leaves at once when `kern.hv_vmm_present` is 0. RgfxGate shows the VM to it, and still hides it from the rest.
+- It opens its port before its terminal is raw, and a command sent in between is lost without a trace (2 of 3 starts).
+  A greeting (`guest-sync`) goes out every 100 ms until it is answered; only then is macOS said to be listening.
+
+### Applications of macOS
+
+`apps/MacApps` lists the applications of macOS, opens them, installs them from files of Windows and moves them to the
+Trash. It is a client of the pipe above, so the window and the command line (`apps`, `open-app`, `install-app`,
+`remove-app`) work the same way, in any process.
+
+- **The list** comes from a script in macOS (`list.js`, run by Apple's `osascript`): 0.5 s for 67 applications. The
+  icons are read from the `.icns` file of each application, 2 s for all of them. AppKit is asked only where there is
+  none: on a new macOS its icons are empty, or take minutes, until `iconservicesagent` has built its store. Only icons
+  that Windows does not have yet are asked for. List and icons stay beside the machine, for the time macOS is off.
+- **Installing** streams the file through the pipe into a script of root (`install.sh`). It copies the application out
+  of a disk image or an archive, or runs Apple's `installer` for a package. Whatever it does not understand, an image
+  with a licence agreement or an installer with a window of its own, it opens in macOS for the person.
+- **Gatekeeper is asked first** (`spctl --assess`), because files that come this way do not have the mark of a
+  download. What macOS does not trust is installed only after a question that says who signed it, or that nobody did.
+- **Opening** needs no administrator rights: the pipe takes this one request from whoever sits at the computer, all
+  others only from administrators. So a shortcut on the desktop opens an application of macOS without a question, and
+  only asks when it has to start macOS. From there it is 11 s until macOS answers **[measured]**.
+- **A double click** on a `.dmg` or `.pkg` in Windows offers to install it, starting macOS if it is off. WSmacOS takes
+  these types by itself only when no other program has them (`apps/FileTypes`), and the File menu gives them back.
+- **A request can wait.** `patient` in it tells the server to hold it until macOS listens, so nobody asks again and again.
+
+macOS has bash 3.2: a `case` inside `$( )` is a syntax error there, and passes every check on another system.
+
+### Installation
+
+`WSmacOS.exe install`, from the window or the command line, needs a user name and a password and asks nothing else:
+
+1. **Loading** (`net`, `image`). Recovery (0.9 GB) and `InstallAssistant.pkg` (18 GB) come from Apple's servers. The first
+   is checked against Apple's signature, the second against the checksums that Apple's catalog names. An interrupted
+   download goes on where it was; damaged pieces are loaded again.
+2. **Disks** (`setup/Disks`, `setup/BootDisk`). An empty VHDX for macOS in the folder `setup`, and a FAT32 disk with our
+   boot loader, Apple's Recovery and an identity made on this computer.
+3. **Installing** (`setup/Installer`, `setup/setup.sh`). The package is shared with the machine as a folder. A script goes
+   in through Apple's agent: it formats the disk, puts the installer on it and starts `startosinstall`. It is sent again
+   at every start of the machine and looks which part of the installation is running.
+4. **The last step** adds the user, sets language, time zone, keyboard and the automatic login, and turns macOS off. Only then the disk
+   leaves the folder `setup`: a machine folder with `macos.vhdx` in it is a complete one.
+
+Rules learned, all **[measured]**:
+
+- `BaseSystem.dmg` is one HFS+ volume in 2348 zlib pieces. Windows takes the kernel out of it (0.6 s) and the kernel gets
+  the whole image in memory, as from Apple's own loader. A loader that reads it through the firmware
+  unpacks a piece anew for every small read and needs 75 to 120 s for the same.
+- The script never formats a disk that already has something on it.
+- Recovery and the second part run from the same system, down to the files in `/`. The arguments of the kernel tell
+  which one it is: only the installer names its disk image there. Every wait in the script ends with a message.
+- `sysadminctl -autologin` fails before the first login (error 22), so `/etc/kcpassword` is written directly.
+- The settings of a user who has never logged in are written as files; `defaults` in that user's name writes nothing.
+- Apple's licence is shown by macOS itself at the first start, in the user's language, and the user accepts it there.
+  We leave it that way on purpose.
+
+Measured on a Core Ultra 7 258V with Apple's files already loaded, 6 processors and 8 GB: 14 minutes and 56 seconds from the start of
+the program to an installed macOS that is turned off. The first start takes about 3 minutes to a quiet desktop, the later ones show
+the Dock after 12 to 16 seconds.
+
+### Turning off
+
+Nothing the person does in Windows cuts the power of a running macOS without asking. All **[measured]**:
+
+| What happens in Windows | What macOS gets |
+|---|---|
+| The window is closed | macOS asks in its own words and language, and turns off by itself after 60 s |
+| "Turn off" in WSmacOS, `stop`, Ctrl+C | turns off without that question; programs save, or ask about unsaved work |
+| Windows restarts, shuts down or signs out | the same; Windows is held meanwhile and shows why |
+| The graphics card is lost (driver reset) | macOS runs on without a picture; WSmacOS says so and offers to turn it off |
+| macOS does not answer (it still starts) | WSmacOS asks before it cuts the power |
+| A program in macOS does not end | macOS stays on; the window, its icon or `stop` name the program |
+| `stop --now`, a second Ctrl+C, the console closes | the power is cut |
+| WSmacOS.exe itself is ended by force | the power is cut; the next start ends what is left of the machine in 0.4 s and goes on |
+
+The way in is `loginwindow`, asked by an Apple event in the name of the person at the desktop (`rsdn` with the question,
+`shut` without); that needs no permission. While the screen is locked `loginwindow` refuses `rsdn`, so `shut` follows.
+The agent's own `guest-shutdown` calls `reboot3` and gives programs no chance. Programs that the agent starts have no `PATH`.
+
+The script that asks stays and listens: `loginwindow` announces `com.apple.logoutInterrupted` with the program that did not
+end, about 45 s after the question **[measured]**. Its name goes into the settings of the user (`MachineStays`), whose
+change wakes the window and a waiting `stop`; nothing polls. One program never ends by itself: the assistant that macOS
+shows after an update. While it runs, `shutdown -h now` is used at once (turned off after 10 s, before that never).
+
+Apple's `launchd` ends all services in less than a second, then waits 5 s for each one that does not end, and after 2 s has
+a report written about them (`spindump`, `heap`), which takes 2 more. That report once ended in a kernel panic
+(`phys_attribute_test`, called by `heap`) **[measured]**. So:
+
+- The script that listens ends together with the Finder, the last program to go. `diskarbitrationd` serves everybody who uses
+  `NSWorkspace`, and macOS waited for our script.
+- `wifip2pd` does not end without a Wi-Fi card, and there is none: it is taken out at each start, until the next one.
+- `launchd_shutdown_report_timeout=600` among the arguments of the kernel, Apple's own switch, leaves out the report.
+- macOS starts again after a panic. When it was asked to turn off and all programs had ended, WSmacOS leaves it off.
+
+macOS names the blocks it no longer uses (UNMAP; Apple's SCSI driver turns it on for Hyper-V's disk by itself), but
+Hyper-V keeps them in the VHDX until it is compacted. That is done after every proper shutdown and after the
+installation, without reading the disk: 4.6 s for 17 GB (37.6 to 20.9 GB after an installation) **[measured]**.
+
+Closing the window of WSmacOS itself leaves macOS running: the window hides behind its icon in the notification area
+(`gui/TrayIcon`), whose menu has every choice that does not need the window, the applications of macOS among them. One
+process owns window and icon. It ends with macOS when the window is hidden, so nothing stays in the background. Without
+the icon, the process ends with its window and the next one finds the machine.
+
+### Shared folders
+
+The device is `src/share`: `FolderDevice` (virtio), `FolderServer` (FUSE), `WindowsFile` (NTFS and the others), `Names`.
+Apple's driver mounts it by itself. It was made for a host that never changes a file behind its back, so our
+MacHyperVSupport puts a step in front of 15 of its operations. Found by disassembly and all **[measured]**:
+
+| Apple's driver | With our step |
+|---|---|
+| never drops what macOS has in memory of a file that was changed in Windows | the server counts foreign changes; a new count drops it |
+| believes names and attributes for whole seconds, the kernel for longer | Windows is asked again after 1 ms, for directories and running reads after 10 ms |
+| does not write what a program changed through a mapping, nor writes with `O_SYNC` | written |
+| makes a second vnode, with contents of its own, for a second name or a second thread | one vnode for each file |
+| keeps a file open for good once it was mapped twice | closed |
+| renames a file only in the directory it was first found in | everywhere |
+
+Rules for the server:
+
+- The number of a file is only good for ever on NTFS and ReFS. ext4 behind `\\wsl.localhost` gives it to the next file at
+  once, exFAT changes it when a file moves. There a number is asked for once more before two files are taken for one.
+- `\\wsl.localhost` removes by name when the last handle is closed, and takes a new file of that name along. An open file
+  that loses its name is therefore put aside, hidden, and removed after it was closed.
+- Windows moves no directory while a file in it is open. Those that only macOS has open are closed for that moment and
+  opened again; a program of Windows that reads there still prevents it.
+- exFAT reports success for a change between large and small letters and does nothing; two steps do it.
+- Hard links and symbolic links are refused where Windows cannot make them (exFAT, WSL).
+- The list of folders changes while macOS runs. The process of the machine waits for a change of the settings in the
+  registry (`Settings::Watch`), so it does not matter who made it. Every request holds a lock shared; the change holds it
+  alone. A folder that is taken away closes its open files, and one that becomes read-only refuses writes to files that
+  were opened before, too. The clipboard is switched the same way.
+
+Open: `tail -f` and file watchers in macOS hear nothing of changes made in Windows (`tail -F` does).
+
+### Files of macOS as a drive in Windows
+
+Windows never touches the APFS volume of a running macOS. macOS serves the user's folder itself, with its own
+`/usr/sbin/smbd`, and Windows gives the share a letter (`bridges/Drive`, `bridges/DriveLetter`, `bridges/drive.sh`). Off
+unless the user turns it on; it can be switched while macOS runs.
+
+- The network between the two is the internal one of the virtual machine. "File Sharing" of macOS stays as the user has
+  it: `smbd -ports 445` runs as a child of our script, or the one that is there already is used.
+- The password has 160 random bits, is new at every start and is stored nowhere. macOS gets only its MD4, the key that SMB
+  works with, through the pipe of the guest agent.
+- macOS looks for that key among the Kerberos keys of the account (type 23), not only in `SMB-NT` of its password hashes:
+  with the second place alone it refuses the login **[measured]**. The script puts it into both and leaves the password of
+  the user alone. What was there before is kept in a file for root and comes back at the end, or at the next start
+  when macOS was cut off.
+- Windows keeps drives for each logon session, and an elevated program has another one than Explorer. So the letter is
+  made in both. It is the one of the last time when that is free, else the last free one of the alphabet.
+- A program that waits for a file on the drive holds up everything else that touches it, for up to a minute when the
+  server is gone. So the letter leaves first: `loginwindow` announces that macOS begins to turn off, both sessions let the
+  drive go, and a connection that is still busy after 1 s (0.2 s when macOS is gone already) is cut. A program that was
+  writing gets its error 1 s after a power cut **[measured]**. When macOS stays on after all, the letter is back at once.
+- Each start gives macOS one more address, a random one of the internal network, and the server is reached there. Windows
+  keeps a connection with an open file for its address, with the old password, and for half a minute the new one failed or
+  was a letter without files **[measured]**.
+
+### Films
+
+macOS hands H.264 and HEVC to the graphics driver; on the host we decode them with Direct3D 11's video decoder, which
+is part of Windows and works with every vendor's driver, instead of a bundled VA-API and Mesa. The picture is drawn by
+the GPU into the texture macOS's surface lies on, so the CPU touches none of it.
+
+| Check on Arc 140V | Result |
+|---|---|
+| 21 H.264 and 29 HEVC checks, to 4K, against software decoders, MD5 of every picture | all equal **[measured]** |
+| The same pictures read by a second device from the shared textures | all equal **[measured]** |
+| HEVC with 16-sample coding blocks | equal to the encoder's own hashes; ffmpeg's software decode is the one that differs **[measured]** |
+| NVIDIA, AMD, two films at once, uneven HEVC tiles | **[open]** |
+
+VP9, YouTube's format, has no way through the graphics driver of an x86-64 Mac. It goes through VideoToolbox's
+paravirtual service instead, which our guest driver publishes and opens to WebKit's processes only: whoever is refused
+keeps the driver's hardware H.264 and HEVC. The host copies the rows into the surface's pages, because Hyper-V gives no
+contiguous view of scattered guest pages.
+
+| VP9 in macOS on Arc 140V | Result |
+|---|---|
+| 16 streams of one size, 8 and 10 bits, to 4K, against libvpx | all equal **[measured]** |
+| Safari's web process, 1080p / 4K at 60 pictures/s | 8.8 / 9.8 % of a core; 31-35 / 115-120 % with its software decoder **[measured]** |
+| Chrome, Firefox, AV1, the NVIDIA path of the row copy | **[open]** |
+
+### One program, many computers
+
+Nothing is decided by a vendor's name. The program asks the machine and steps down when the answer is no:
+
+| Part | First choice | Then |
+|---|---|---|
+| Graphics card | the best card with Vulkan 1.3 that can present; the user may name another (Machine > Graphics card) | the next card, then a plain message about its driver; when it is lost, macOS is turned off properly |
+| Films | NVDEC on NVIDIA, else Direct3D 11, per codec and size, on the card Vulkan runs on (by LUID) | the guest's processor |
+| Picture of a film | drawn into the surface by the GPU | copied by the CPU |
+| Processors | threads one step above the usual priority of Windows | the priority that Windows chooses |
+| Sound | the default Windows output, followed when it changes | a silent clock, so that films still play **[open]** |
+
+Which card that is, the window says before macOS is installed. The answer comes from the graphics library itself
+(`rvg_gpus`, our export): the same check and the same choice as when macOS starts, not a second list of requirements that
+could differ. It is asked in a process of its own, `WSmacOS.exe cards`, because the question loads the drivers: one that
+fails, or that does not answer within 20 s, takes only that process along.
+
+An AMD card and an AMD processor are two questions: the processor also needs kernel patches in the guest **[open]**.
+
+## 2. Components
+
+```
+WSmacOS.exe  (C++23, one binary: GUI, CLI, background host)
+ |- vmm      HCS: create, start, stop, save; UEFI + SCSI + NIC + COM + FlexibleIov
+ |- gpu      HDV device: registers, 1 GiB region, doorbell pages, MSI-X; loads the GPU library
+ |- net      downloads that go on where they stopped
+ |- image    Apple's servers and signatures, installer package, FAT32 and raw disks; reads VHDX, APFS, HFS+ and DMG
+ |- boot     prepares Apple's kernel with our kexts and patches for the start
+ |- setup    installation and removal: identity, disks, the script for macOS, its progress; finds what macOS wants to start
+ |- support  results, handles, texts, settings; log of every run, crash record, redactor
+ |- guest    Apple's guest agent and virtio sockets: commands and terminals in macOS
+ |- virtio   queues and transport of Apple's built-in virtio drivers
+ |- audio    virtio sound device, WASAPI output
+ |- share    folders of Windows: virtiofs device, FUSE server
+ |- apps     applications of macOS: list, icons, opening, installing, shortcuts
+ |- bridges  clipboard; time after sleep and display size **[open]**
+ |- gui/cli  same framework, theme, languages and conventions as WSA-Next
+        | VMBus + vPCI
+macOS guest
+ |- WSBoot.efi, our loader, for every start: macOS, Recovery, installation, updates
+ |- Lilu, VirtualSMC, MacHyperVSupport (our fork: PCI bridge work, sockets, shared folders)
+ |- GPU guest drivers (Graft, ReimsGraphics, RgfxGate)
+ |- Apple's own guest agent: commands, shutdown, clock
+```
+
+**VM owner.** HCS, not the Hyper-V management service: HDV requires an HCS handle, the VM's life is tied to our
+process, and HCS ships with the Virtual Machine Platform feature, so Windows Home is reachable. Whether UEFI plus
+synthetic video works there without the full Hyper-V role is **[open]**.
+
+**GPU.** The host side is `reims-vgpu` behind its C API, as a separately built and replaceable DLL
+(GPL-2.0-or-later OR LGPL-3.0-or-later), so our own code keeps its own licence. The API accepts a device with no
+guest memory map and no Shared pool **[documented]**, so guest RAM never has to be imported into Vulkan. That was
+the hardest obstacle on Hyper-V. Our code replaces QEMU's `reims-graphics-pci`.
+
+**Guest PCI bridge.** `HyperVPCIBridge` allocates BARs only below 4 GiB, and macOS places prefetchable BARs there
+anyway, so the VM needs a low MMIO gap above 1 GiB (`LowMmioGapInMB`) **[documented]**. Protocol 1.1 is the only
+version it offers, with one MSI per request; our fork adds newer protocols and multi-vector MSI-X as needed **[open]**.
+The graphics device needs one vector only **[documented]**. Fixed in our fork so far: lost end-of-message on several
+CPUs, framebuffer range reserved too small, bridge starting before the root has its address pool, MSI high address
+shifted the wrong way, order of `ResourcesAssigned`, memory decoding kept on, serialized VMBus requests.
+
+**Bootloader.** One, `WSBoot.efi` (`loader/`, 16,896 bytes, no library and no C runtime, only the declarations of
+EDK II), for every start: macOS, Recovery, the installer and updates. Nothing else, not even Apple's `boot.efi`, runs
+between Windows and Apple's kernel. A Hyper-V VM is always the same machine, so every decision can be made on Windows,
+where it can be tested. The boot disk is made anew at every start.
+
+- `image/VirtualDisk`, `image/AppleDisk`, `image/DiskImage`, `image/HfsVolume`: Windows reads the disk of the Mac itself,
+  without mounting it: VHDX, APFS, Apple's disk images, HFS+. The kernel, 67 MB, takes 0.1 s **[measured]**. This is
+  possible because every restart of macOS ends the machine of the Host Compute System, so between two runs nobody writes
+  to the disk. After a power cut the last changes are still in the log of the VHDX; Windows puts them in their places
+  first **[measured]**.
+- `setup/Bootable`: what is to be started. The system: its kernel and the seal of its volume from the volume Preboot.
+  Recovery: the kernel from inside `BaseSystem.dmg` on the volume Recovery. The installer and updates: the kernel and
+  the arguments that Apple's own file `com.apple.Boot.plist` names beside the loader that they wanted to be started.
+  With a "Root UUID" in it the kernel gets exactly that volume, the one with the data; without one it gets the volume
+  group and the seal of the system, as at a usual start. An update of a running macOS puts its kernel only on that
+  volume, the installer beside the loader too **[measured]**. The log says what every start was made for, and also
+  when macOS asked for something that is not there.
+  Apple has two loaders, `boot.efi` and `bootbase.efi`; the second one, for Recovery and the installer, sets two more
+  flags in `boot_args`, by which System Integrity Protection opens nearly everything. We set them where Apple's file is
+  the second one, and nowhere else. Without them `startosinstall` refuses every disk but its own **[measured]**.
+- `src/boot` fits the kernel collection to Hyper-V, links our kexts into it and writes one file with the memory image of
+  the kernel, its relocations, device tree, `boot_args`, SMBIOS and ACPI tables and the NVRAM values that Apple's
+  drivers expect, in about 0.1 s **[measured]**. The kexts become one more segment of the collection. Compared link
+  by link with what another linker makes of the same kexts: 415,690 links, 3 differences, and ours are right **[measured]**. `boot/KernelPatches` has the few
+  places where the kernel expects real hardware, found by symbol and pattern.
+- The loader reads the file, checks its sums, puts the kernel at a random address, fills in the addresses of this start,
+  leaves the firmware and jumps: 0.13 s after power-on **[measured]**. For Recovery it reads the disk image into memory
+  first, straight from the places on the Mac's disk that Windows found; the kernel mounts it from there.
+- macOS says in the NVRAM what it wants next, and only the firmware can read that. When it is not what the file was made
+  for, the loader writes a report into a fixed place of the boot disk (`boot/StartFile`, `Report`), takes the one-time
+  requests back and restarts; Windows reads the report and prepares the other start. When the loader cannot go on, the
+  report holds the reason and the user sees it.
+- macOS writes that disk, and a program with the rights of an administrator reads it, so nothing on it is trusted: every
+  place and length is checked, trees that lead in circles end, and the whole program is built with the range checks of
+  the C++ library. 15,000 disks and 800 kernels with damage at random places, their checksums made right again, never
+  led outside a buffer **[measured]**.
+- `setup/BootDisk` keeps in `start.json` what the NVRAM said last. A start that stays silent for three minutes is broken
+  off and tried again, up to three times in a row, so a hang needs nobody at the keyboard.
+
+`WSmacOS.exe start --recovery` answers after 6.6 s **[measured]**, and the restart from Recovery is a usual start again.
+macOS itself does not let anybody set Apple's variable `recovery-boot-mode`, not even root.
+
+Three changes are in Apple's kexts rather than in the kernel. `AppleEFINVRAM` lists the firmware's variables with a
+buffer of 4096 bytes for a name, and Hyper-V's firmware refuses more than 2048 after a few names, so macOS would see
+no NVRAM at all. And `AppleSMC` sets a watchdog of the system
+controller when the kernel panics. There is no such controller, so the driver panicked once more inside the panic, and
+macOS kept all processors busy for ever. With the change, macOS writes its report
+and answers again 9 s after a panic **[measured]**.
+
+The third one keeps the user from being locked out. The password of FileVault is asked for by Apple's boot loader, long
+before our graphics card and keyboard work: after FileVault was switched on the machine stayed black for ever
+**[measured]**. `apfs` has a function that says whether FileVault is allowed.
+It now says no for the volume with the user's data; macOS then refuses with an error and takes
+its keys back, and other volumes can still be encrypted **[measured]**. The disk of the machine can be protected with
+BitLocker in Windows. Real support is possible later: the kernel takes the key of the volume from the data of its boot
+loader (`AppleFDEKeyStore::parseBootData`), so WSBoot could hand it over after Windows asked for the password.
+
+### Network
+
+An endpoint of the Host Compute Network on the "Default Switch", which gives addresses and DNS and follows whatever
+connection Windows uses. Windows makes that switch together with Hyper-V's own tools; where it is missing, `vmm/Network`
+makes a network of the same kind with a number of its own, which goes away when Windows restarts. HNS cannot make any
+network while an adapter of another program claims every address (a prefix of 0 bits); the log and the error then name
+that adapter.
+
+### Logs, for computers that are not here
+
+This program runs on processors and graphics cards that we do not own, so what a user sends has to be enough.
+
+- `support/Journal` writes one file for each run (`%LOCALAPPDATA%\WSmacOS\Logs`): first the facts about the computer that
+  decide (`vmm/Computer`: Windows, processor and its features, memory, cards and drivers), then everything the program says
+  and what the graphics library writes. A crash leaves its address and stack there. 20 files or 16 MB stay, and the
+  last three runs that ended badly stay longer; what the library may write into one of them ends at 4 MB.
+- `app/Report` packs them into one ZIP, from the window or with `WSmacOS.exe report`, together with the state of the parts of
+  Windows we need and, when macOS runs, its kernel log, panics and drivers. It is a local file; nothing is sent.
+  Serial numbers, network addresses and the names of the user and the computer are taken out first (`support/Redactor`).
+- A panic of the macOS kernel is there with its whole text. macOS itself keeps less than 9 KB of it in the NVRAM and cuts
+  off the reason. Our MacHyperVSupport tells Hyper-V where the text is (`IOPlatformPanicAction` and the crash registers of
+  the hypervisor), WSmacOS reads it out of the memory of the machine (`vmm/Panic`), and the machine starts again
+  2 s after the panic, not after 9 **[measured]**.
+- A start has no fixed time limit. It is given up when macOS says nothing for three minutes **and** reads nothing from its
+  disk (`vmm/DiskActivity`), so a slow computer is not mistaken for one that hangs.
+
+### Setup and removal
+
+`build_msi.ps1` makes the MSI with what Windows has (`makecab` and the COM objects of Windows Installer), with every
+language in one package. Its custom actions are commands of the program itself (`app/SetupActions`):
+
+- Before files are replaced or removed, every window is closed and a running macOS is turned off properly, as the user at
+  the desktop. When macOS stays on, or is being installed, Setup ends with that message and has changed nothing.
+- `MSIRESTARTMANAGERCONTROL=DisableShutdown`. With `Disable`, Windows Installer falls back to its old search for files in
+  use, which takes 65 s; now a removal takes 3 s **[measured]**.
+- Whoever removes the program is asked whether macOS goes too; a silent removal keeps it, unless `REMOVEDATA=1` says so.
+- `setup/Removal` deletes only what the program put into the folder of the machine, never the folder with anything else in
+  it. The same is behind "Remove macOS" in the window and `WSmacOS.exe uninstall`.
+
+## 3. What is reused from WSA-Next
+
+`support` (Result, Handle, Json, Sha256, Signature, Text/.lng, Settings, HostEvents), `net/Downloader`, the GUI
+framework (Theme, Widgets, Menus, Dialogs), tray and single-instance host, evidence-based `build.ps1`, MSI builder,
+signed release catalog. Copied, not linked, so both projects stay standalone.
+
+## 4. Roadmap, each step with its proof
+
+| Step | Done when |
+|---|---|
+| **M0** Feasibility | own PCI device on HCS **[measured]**; Tahoe recovery boots on Hyper-V on this machine **[measured]** |
+| **M1** Tahoe installed | unattended disk preparation, install, desktop on the synthetic framebuffer; reboot and shutdown clean |
+| **M2** HCS host | the same disk boots from `WSmacOS.exe` with no Hyper-V Manager VM |
+| **M3** Metal | the GPU device drives the desktop on Intel Arc 140V **and** NVIDIA GTX 1650; no handle or VRAM growth |
+| **M4** Installer | GUI and CLI: install, start, stop, shell, verify, uninstall; 21 languages |
+| **M5** Bridges | clipboard, folders, audio, dynamic resolution, sleep and resume |
+| **M6** Release candidate | clean-machine install, Windows 10 and Home checks, signed MSI, documentation |
+
+## 5. Hard limits, stated up front
+
+- Apple's licence allows macOS in a VM only on Apple hardware. We ship no Apple file: the user's own machine
+  downloads the recovery image from Apple. The README has to say both things plainly.
+- Tahoe 26 is the last release Apple supports on Intel Macs.
+- No DRM video, and no promise about iCloud, iMessage or the App Store. No workaround for attestation.
+- Identifiers are generated per installation, locally, and never committed.
+
+## 6. Engineering rules
+
+Same as WSA-Next: `/W4 /WX`, `Result<T>`, events instead of polling, every string in `en.rc` + `pl.lng`, toolchain
+found by evidence, GPU changes accepted only after both Intel and NVIDIA tests.
+
+The program is one executable for window and command line. It belongs to the console subsystem, so a shell waits for it and
+gets its output and exit code; the manifest asks for `consoleAllocationPolicy` = `detached` (Windows 11 24H2), so no console
+flashes up behind the window when Explorer starts it. Older versions of Windows ignore that and the program lets the
+console go by itself. Started by a double click with a command, it waits for a key at the end, unless its window is hidden:
+nobody could press one there.

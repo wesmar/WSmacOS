@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WSmacOS - x64 project. build.ps1 builds it with the newest MSVC and Windows SDK found on disk. -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{5B0C5E0E-6B7B-4E0E-9C39-2E7C1B8A4D11}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>WSmacOS</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
+    <UseDebugLibraries>true</UseDebugLibraries>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)bin\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(Platform)\$(Configuration)\</IntDir>
+    <TargetName>WSmacOS</TargetName>
+    <LinkIncremental>false</LinkIncremental>
+    <!-- The manifest comes from app.rc (RT_MANIFEST 1); the linker must not add a second one. -->
+    <GenerateManifest>false</GenerateManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'">
+    <TargetName>WSmacOS_debug</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <ControlFlowGuard>Guard</ControlFlowGuard>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\reims-vgpu\include;$(ProjectDir)third_party\puff;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_MSVC_STL_HARDENING=1;NOMINMAX;WIN32_LEAN_AND_MEAN;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/utf-8 /Brepro /experimental:deterministic /pathmap:$(ProjectDir)=. /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)src\resources;$(IntDir)loader;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Link>
+      <!-- A console program, so that cmd and PowerShell wait for its commands; the manifest keeps consoles away from the window. -->
+      <SubSystem>Console</SubSystem>
+      <EntryPointSymbol>wWinMainCRTStartup</EntryPointSymbol>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ProgramDatabaseFile>$(OutDir)$(TargetName).pdb</ProgramDatabaseFile>
+      <RandomizedBaseAddress>true</RandomizedBaseAddress>
+      <DataExecutionPrevention>true</DataExecutionPrevention>
+      <CETCompat Condition="'$(Platform)'=='x64'">true</CETCompat>
+      <!-- Part of an optional Windows feature: the program has to start without them to say so. -->
+      <DelayLoadDLLs>computecore.dll;computenetwork.dll;vmdevicehost.dll;mf.dll;mfplat.dll;mfreadwrite.dll;bluetoothapis.dll</DelayLoadDLLs>
+      <AdditionalDependencies>delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalOptions>/Brepro /PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\app\Cli.cpp" />
+    <ClCompile Include="src\app\Help.cpp" />
+    <ClCompile Include="src\app\Report.cpp" />
+    <ClCompile Include="src\app\SetupActions.cpp" />
+    <ClCompile Include="src\app\Console.cpp" />
+    <ClCompile Include="src\app\main.cpp" />
+    <ClCompile Include="src\audio\SoundDevice.cpp" />
+    <ClCompile Include="src\share\FolderDevice.cpp" />
+    <ClCompile Include="src\boot\Collection.cpp" />
+    <ClCompile Include="src\boot\KernelCollection.cpp" />
+    <ClCompile Include="src\boot\KernelPatches.cpp" />
+    <ClCompile Include="src\boot\KextLinker.cpp" />
+    <ClCompile Include="src\boot\Smbios.cpp" />
+    <ClCompile Include="src\boot\StartWriter.cpp" />
+    <ClCompile Include="src\guest\AgentDevice.cpp" />
+    <ClCompile Include="src\guest\Commands.cpp" />
+    <ClCompile Include="src\guest\Process.cpp" />
+    <ClCompile Include="src\guest\Remote.cpp" />
+    <ClCompile Include="src\apps\FileTypes.cpp" />
+    <ClCompile Include="src\apps\MacApps.cpp" />
+    <ClCompile Include="src\apps\Shortcut.cpp" />
+    <ClCompile Include="src\gui\AppsPanel.cpp" />
+    <ClCompile Include="src\gui\Preview.cpp" />
+    <ClCompile Include="src\gui\TrayIcon.cpp" />
+    <ClCompile Include="src\setup\Identity.cpp" />
+    <ClCompile Include="src\setup\Keyboard.cpp" />
+    <ClCompile Include="src\setup\BootDisk.cpp" />
+    <ClCompile Include="src\setup\Bootable.cpp" />
+    <ClCompile Include="src\setup\Disks.cpp" />
+    <ClCompile Include="src\setup\Installer.cpp" />
+    <ClCompile Include="src\setup\Relocation.cpp" />
+    <ClCompile Include="src\setup\Update.cpp" />
+    <ClCompile Include="src\support\Signature.cpp" />
+    <ClCompile Include="src\setup\Removal.cpp" />
+    <ClCompile Include="src\setup\Starter.cpp" />
+    <ClCompile Include="src\guest\SocketDevice.cpp" />
+    <ClCompile Include="src\app\Shell.cpp" />
+    <ClCompile Include="src\share\FolderServer.cpp" />
+    <ClCompile Include="src\share\Names.cpp" />
+    <ClCompile Include="src\share\WindowsFile.cpp" />
+    <ClCompile Include="src\audio\Speaker.cpp" />
+    <ClCompile Include="src\bluetooth\ClassicLink.cpp" />
+    <ClCompile Include="src\bluetooth\HciController.cpp" />
+    <ClCompile Include="src\bluetooth\Crypto.cpp" />
+    <ClCompile Include="src\bluetooth\Hci.cpp" />
+    <ClCompile Include="src\bluetooth\Inquiry.cpp" />
+    <ClCompile Include="src\bluetooth\L2cap.cpp" />
+    <ClCompile Include="src\bluetooth\LeLink.cpp" />
+    <ClCompile Include="src\bluetooth\LePairing.cpp" />
+    <ClCompile Include="src\bluetooth\Log.cpp" />
+    <ClCompile Include="src\bluetooth\Rfcomm.cpp" />
+    <ClCompile Include="src\bluetooth\Scanner.cpp" />
+    <ClCompile Include="src\bluetooth\Sdp.cpp" />
+    <ClCompile Include="src\gpu\GraphicsDevice.cpp" />
+    <ClCompile Include="src\gpu\Library.cpp" />
+    <ClCompile Include="src\gui\Accessibility.cpp" />
+    <ClCompile Include="src\gui\Dialogs.cpp" />
+    <ClCompile Include="src\gui\MainWindow.cpp" />
+    <ClCompile Include="src\gui\MainWindowAccess.cpp" />
+    <ClCompile Include="src\gui\MainWindowLayout.cpp" />
+    <ClCompile Include="src\gui\MainWindowMenus.cpp" />
+    <ClCompile Include="src\gui\MainWindowState.cpp" />
+    <ClCompile Include="src\gui\Menus.cpp" />
+    <ClCompile Include="src\gui\Theme.cpp" />
+    <ClCompile Include="src\gui\Tooltip.cpp" />
+    <ClCompile Include="src\gui\Widgets.cpp" />
+    <ClCompile Include="src\image\InstallerPackage.cpp" />
+    <ClCompile Include="src\image\RawDisk.cpp" />
+    <ClCompile Include="src\image\AppleDisk.cpp" />
+    <ClCompile Include="src\image\DiskImage.cpp" />
+    <ClCompile Include="src\image\HfsVolume.cpp" />
+    <ClCompile Include="src\image\Readable.cpp" />
+    <ClCompile Include="src\image\VirtualDisk.cpp" />
+    <ClCompile Include="src\image\FatDisk.cpp" />
+    <ClCompile Include="src\image\AppleServers.cpp" />
+    <ClCompile Include="src\net\Http.cpp" />
+    <ClCompile Include="src\support\Plist.cpp" />
+    <ClCompile Include="src\image\Xz.cpp" />
+    <ClCompile Include="src\input\InputDevice.cpp" />
+    <ClCompile Include="src\input\Typist.cpp" />
+    <ClCompile Include="src\pci\Device.cpp" />
+    <ClCompile Include="src\pci\GuestMemory.cpp" />
+    <ClCompile Include="src\support\Common.cpp" />
+    <ClCompile Include="src\support\Journal.cpp" />
+    <ClCompile Include="src\support\Redactor.cpp" />
+    <ClCompile Include="src\support\Json.cpp" />
+    <ClCompile Include="src\support\Settings.cpp" />
+    <ClCompile Include="src\support\Sha256.cpp" />
+    <ClCompile Include="src\support\Text.cpp" />
+    <ClCompile Include="src\vmm\Capabilities.cpp" />
+    <ClCompile Include="src\vmm\Computer.cpp" />
+    <ClCompile Include="src\vmm\DiskActivity.cpp" />
+    <ClCompile Include="src\vmm\Hcs.cpp" />
+    <ClCompile Include="src\vmm\Machine.cpp" />
+    <ClCompile Include="src\vmm\MachineProcess.cpp" />
+    <ClCompile Include="src\gpu\Cards.cpp" />
+    <ClCompile Include="src\bridges\Clipboard.cpp" />
+    <ClCompile Include="src\bridges\Drive.cpp" />
+    <ClCompile Include="src\bridges\DriveLetter.cpp" />
+    <ClCompile Include="src\support\Child.cpp" />
+    <ClCompile Include="src\support\Browser.cpp" />
+    <ClCompile Include="src\vmm\Network.cpp" />
+    <ClCompile Include="src\vmm\Panic.cpp" />
+    <ClCompile Include="src\vmm\Curtain.cpp" />
+    <ClCompile Include="src\vmm\Picture.cpp" />
+    <ClCompile Include="src\vmm\SerialLog.cpp" />
+    <ClCompile Include="src\support\PipeServer.cpp" />
+    <ClCompile Include="src\vmm\Store.cpp" />
+    <ClCompile Include="src\pci\Memory.cpp" />
+    <ClCompile Include="src\usb\Bluetooth.cpp" />
+    <ClCompile Include="src\usb\Borrowed.cpp" />
+    <ClCompile Include="src\usb\Camera.cpp" />
+    <ClCompile Include="src\usb\CardReader.cpp" />
+    <ClCompile Include="src\usb\Controller.cpp" />
+    <ClCompile Include="src\usb\Gadget.cpp" />
+    <ClCompile Include="src\usb\Inventory.cpp" />
+    <ClCompile Include="src\usb\Lender.cpp" />
+    <ClCompile Include="src\usb\Operations.cpp" />
+    <ClCompile Include="src\usb\Ports.cpp" />
+    <ClCompile Include="src\usb\SmartCards.cpp" />
+    <ClCompile Include="src\usb\Webcam.cpp" />
+    <ClCompile Include="src\virtio\Queue.cpp" />
+    <ClCompile Include="src\virtio\VirtioDevice.cpp" />
+    <!-- Raw deflate decoder (Mark Adler's puff, zlib license). C, third-party warnings off. -->
+    <ClCompile Include="third_party\puff\puff.c"><WarningLevel>TurnOffAllWarnings</WarningLevel><TreatWarningAsError>false</TreatWarningAsError><LanguageStandard_C>stdc17</LanguageStandard_C></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\app\Cli.h" />
+    <ClInclude Include="src\app\Help.h" />
+    <ClInclude Include="src\app\Console.h" />
+    <ClInclude Include="src\gpu\GraphicsDevice.h" />
+    <ClInclude Include="src\gpu\Library.h" />
+    <ClInclude Include="src\gui\Accessibility.h" />
+    <ClInclude Include="src\gui\Dialogs.h" />
+    <ClInclude Include="src\gui\MainWindow.h" />
+    <ClInclude Include="src\gui\MainWindowDetail.h" />
+    <ClInclude Include="src\gui\Menus.h" />
+    <ClInclude Include="src\gui\Theme.h" />
+    <ClInclude Include="src\gui\Tooltip.h" />
+    <ClInclude Include="src\gui\Widgets.h" />
+    <ClInclude Include="src\image\InstallerPackage.h" />
+    <ClInclude Include="src\image\RawDisk.h" />
+    <ClInclude Include="src\image\AppleDisk.h" />
+    <ClInclude Include="src\image\DiskImage.h" />
+    <ClInclude Include="src\image\HfsVolume.h" />
+    <ClInclude Include="src\image\Readable.h" />
+    <ClInclude Include="src\image\VirtualDisk.h" />
+    <ClInclude Include="src\image\Xz.h" />
+    <ClInclude Include="src\input\InputDevice.h" />
+    <ClInclude Include="src\input\Typist.h" />
+    <ClInclude Include="src\pci\Device.h" />
+    <ClInclude Include="src\pci\GuestMemory.h" />
+    <ClInclude Include="src\audio\SoundDevice.h" />
+    <ClInclude Include="src\share\FolderDevice.h" />
+    <ClInclude Include="src\guest\AgentDevice.h" />
+    <ClInclude Include="src\guest\Commands.h" />
+    <ClInclude Include="src\guest\Process.h" />
+    <ClInclude Include="src\guest\Remote.h" />
+    <ClInclude Include="src\apps\FileTypes.h" />
+    <ClInclude Include="src\apps\MacApps.h" />
+    <ClInclude Include="src\apps\Shortcut.h" />
+    <ClInclude Include="src\gui\AppsPanel.h" />
+    <ClInclude Include="src\gui\Preview.h" />
+    <ClInclude Include="src\gui\TrayIcon.h" />
+    <ClInclude Include="src\setup\Identity.h" />
+    <ClInclude Include="src\setup\Keyboard.h" />
+    <ClInclude Include="src\setup\BootDisk.h" />
+    <ClInclude Include="src\setup\Bootable.h" />
+    <ClInclude Include="src\setup\Disks.h" />
+    <ClInclude Include="src\setup\Installer.h" />
+    <ClInclude Include="src\setup\Relocation.h" />
+    <ClInclude Include="src\setup\Update.h" />
+    <ClInclude Include="src\support\Signature.h" />
+    <ClInclude Include="src\setup\Starter.h" />
+    <ClInclude Include="src\guest\SocketDevice.h" />
+    <ClInclude Include="src\app\Shell.h" />
+    <ClInclude Include="src\share\FolderServer.h" />
+    <ClInclude Include="src\share\Fuse.h" />
+    <ClInclude Include="src\share\Names.h" />
+    <ClInclude Include="src\share\WindowsFile.h" />
+    <ClInclude Include="src\audio\Speaker.h" />
+    <ClInclude Include="src\bluetooth\Bytes.h" />
+    <ClInclude Include="src\bluetooth\ClassicLink.h" />
+    <ClInclude Include="src\bluetooth\HciController.h" />
+    <ClInclude Include="src\bluetooth\Crypto.h" />
+    <ClInclude Include="src\bluetooth\Hci.h" />
+    <ClInclude Include="src\bluetooth\Inquiry.h" />
+    <ClInclude Include="src\bluetooth\L2cap.h" />
+    <ClInclude Include="src\bluetooth\LatestTask.h" />
+    <ClInclude Include="src\bluetooth\LeLink.h" />
+    <ClInclude Include="src\bluetooth\LePairing.h" />
+    <ClInclude Include="src\bluetooth\Log.h" />
+    <ClInclude Include="src\bluetooth\Rfcomm.h" />
+    <ClInclude Include="src\bluetooth\Scanner.h" />
+    <ClInclude Include="src\bluetooth\Sdp.h" />
+    <ClInclude Include="src\pci\Memory.h" />
+    <ClInclude Include="src\usb\Borrowed.h" />
+    <ClInclude Include="src\usb\Camera.h" />
+    <ClInclude Include="src\usb\CardReader.h" />
+    <ClInclude Include="src\usb\Controller.h" />
+    <ClInclude Include="src\usb\Gadget.h" />
+    <ClInclude Include="src\usb\Inventory.h" />
+    <ClInclude Include="src\usb\Lender.h" />
+    <ClInclude Include="src\usb\Operations.h" />
+    <ClInclude Include="src\usb\Peripheral.h" />
+    <ClInclude Include="src\usb\Ports.h" />
+    <ClInclude Include="src\usb\SmartCards.h" />
+    <ClInclude Include="src\usb\Webcam.h" />
+    <ClInclude Include="src\virtio\Queue.h" />
+    <ClInclude Include="src\virtio\VirtioDevice.h" />
+    <ClInclude Include="src\resources\resource.h" />
+    <ClInclude Include="src\resources\version.h" />
+    <ClInclude Include="src\support\Common.h" />
+    <ClInclude Include="src\support\Config.h" />
+    <ClInclude Include="src\support\Handle.h" />
+    <ClInclude Include="src\support\Json.h" />
+    <ClInclude Include="src\support\Settings.h" />
+    <ClInclude Include="src\support\Sha256.h" />
+    <ClInclude Include="src\support\Text.h" />
+    <ClInclude Include="src\vmm\Capabilities.h" />
+    <ClInclude Include="src\vmm\Hcs.h" />
+    <ClInclude Include="src\vmm\Machine.h" />
+    <ClInclude Include="src\vmm\MachineProcess.h" />
+    <ClInclude Include="src\gpu\Cards.h" />
+    <ClInclude Include="src\bridges\Clipboard.h" />
+    <ClInclude Include="src\bridges\Drive.h" />
+    <ClInclude Include="src\bridges\DriveLetter.h" />
+    <ClInclude Include="src\support\Child.h" />
+    <ClInclude Include="src\support\Browser.h" />
+    <ClInclude Include="src\vmm\Network.h" />
+    <ClInclude Include="src\vmm\Panic.h" />
+    <ClInclude Include="src\vmm\Curtain.h" />
+    <ClInclude Include="src\vmm\Picture.h" />
+    <ClInclude Include="src\vmm\SerialLog.h" />
+    <ClInclude Include="src\support\PipeServer.h" />
+    <ClInclude Include="src\usb\Bluetooth.h" />
+    <ClInclude Include="src\vmm\Store.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="src\resources\app.rc" />
+    <!-- Language files are not compiled in: they are copied next to the executable (bin\language). -->
+    <CopyFileToFolders Include="src\resources\language\*.lng"><DestinationFolders>$(OutDir)language</DestinationFolders></CopyFileToFolders>
+  </ItemGroup>
+  <!-- The boot loader becomes a resource. -->
+  <Target Name="BuildLoader" BeforeTargets="ResourceCompile">
+    <MSBuild Projects="loader\WSBoot.vcxproj" Properties="Configuration=Release;Platform=x64;LoaderDir=$([System.IO.Path]::GetFullPath('$(IntDir)'))loader\" RemoveProperties="OutDir;IntDir" />
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

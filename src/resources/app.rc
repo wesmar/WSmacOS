@@ -1,0 +1,52 @@
+// Resources of WSmacOS.exe. UTF-8 (code page 65001), like every file included below.
+#pragma code_page(65001)
+#include <winres.h>
+#include "resource.h"
+#include "version.h"
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+// Application icon: replace icon.ico to change it (16 ... 256 px in one file).
+IDI_APP ICON "icon.ico"
+IDR_SETUP RCDATA "../setup/setup.sh"
+IDR_CLIPBOARD RCDATA "../bridges/clipboard.js"
+IDR_LOADER RCDATA "WSBoot.efi"
+IDR_APPS RCDATA "../apps/list.js"
+IDR_INSTALL RCDATA "../apps/install.sh"
+IDR_TRASH RCDATA "../apps/trash.js"
+IDR_REPORT RCDATA "../app/report.sh"
+IDR_DRIVE RCDATA "../bridges/drive.sh"
+
+1 RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION WSMACOS_VERSION
+ PRODUCTVERSION WSMACOS_VERSION
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Marek Wesołowski - wesmar"
+            VALUE "FileDescription", "WSmacOS"
+            VALUE "FileVersion", WSMACOS_VERSION_TEXT
+            VALUE "InternalName", "WSmacOS"
+            VALUE "LegalCopyright", "© 2026 Marek Wesołowski - wesmar"
+            VALUE "OriginalFilename", "WSmacOS.exe"
+            VALUE "ProductName", "WSmacOS"
+            VALUE "ProductVersion", WSMACOS_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+// English strings, built in. Other languages are separate files: language\<code>.lng next to the exe.
+#include "lang/en.rc"

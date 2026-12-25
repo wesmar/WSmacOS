@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WSBoot.efi - the boot loader. WSmacOS.vcxproj builds it first and carries it inside WSmacOS.exe.
+     Only the headers of EDK II (third_party\edk2), none of its libraries, no C runtime. -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{8D1C2B57-0F34-4C0B-9C0E-6A51B0B7E0A3}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>WSBoot</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  <PropertyGroup>
+    <RepositoryDir>$([System.IO.Path]::GetFullPath('$(ProjectDir)..'))\</RepositoryDir>
+    <OutDir Condition="'$(LoaderDir)'!=''">$(LoaderDir)</OutDir>
+    <OutDir Condition="'$(LoaderDir)'==''">$(RepositoryDir)obj\loader\</OutDir>
+    <IntDir>$(OutDir)parts\</IntDir>
+    <TargetName>WSBoot</TargetName>
+    <TargetExt>.efi</TargetExt>
+    <LinkIncremental>false</LinkIncremental>
+    <GenerateManifest>false</GenerateManifest>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <SDLCheck>false</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <Optimization>MinSpace</Optimization>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <BufferSecurityCheck>false</BufferSecurityCheck>
+      <ControlFlowGuard>false</ControlFlowGuard>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <ExceptionHandling>false</ExceptionHandling>
+      <SupportJustMyCode>false</SupportJustMyCode>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <OmitDefaultLibName>true</OmitDefaultLibName>
+      <DebugInformationFormat>None</DebugInformationFormat>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(RepositoryDir)src</AdditionalIncludeDirectories>
+      <!-- /Gs: no stack probes, their function belongs to the C runtime. -->
+      <AdditionalOptions>/utf-8 /Gw /Gs1000000 /external:I "$(RepositoryDir)third_party\edk2\Include" /external:I "$(RepositoryDir)third_party\edk2\Include\X64" /Brepro /experimental:deterministic /pathmap:$(RepositoryDir)=. %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <MASM>
+      <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+    </MASM>
+    <Link>
+      <SubSystem>EFI Application</SubSystem>
+      <EntryPointSymbol>Main</EntryPointSymbol>
+      <RandomizedBaseAddress />
+      <DataExecutionPrevention />
+      <IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries>
+      <AdditionalDependencies />
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
+      <AdditionalOptions>/Brepro /MERGE:.rdata=.text /MERGE:.pdata=.text %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="Firmware.cpp" />
+    <ClCompile Include="Tables.cpp" />
+    <ClCompile Include="Variables.cpp" />
+    <ClCompile Include="WSBoot.cpp" />
+    <MASM Include="EnterKernel.asm" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+</Project>

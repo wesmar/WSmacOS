@@ -1,0 +1,37 @@
+// WSmacOS © 2026 Marek Wesołowski - wesmar
+// What the properties of WSmacOS.dll say: whose work it is, its licence, and that anybody may replace it.
+#pragma code_page(65001)
+#include <winres.h>
+#include "../../src/resources/version.h"
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION WSMACOS_VERSION
+ PRODUCTVERSION WSMACOS_VERSION
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "Comments", "Free software. Change it, build it and put it in the place of this file: THIRD-PARTY.md says how."
+            VALUE "CompanyName", "Anees Iqbal and the authors of reims-vgpu"
+            VALUE "FileDescription", "Metal on Vulkan for WSmacOS, from reims-vgpu"
+            VALUE "FileVersion", WSMACOS_VERSION_TEXT
+            VALUE "InternalName", "reims_vgpu_c"
+            VALUE "LegalCopyright", "reims-vgpu by Anees Iqbal, changed for WSmacOS. GPL-2.0-or-later OR LGPL-3.0-or-later"
+            VALUE "OriginalFilename", "WSmacOS.dll"
+            VALUE "ProductName", "WSmacOS"
+            VALUE "ProductVersion", WSMACOS_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
