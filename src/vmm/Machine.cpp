@@ -429,6 +429,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         const bool paged = kWays[way].memory == Way::Memory::Paged;
         memory.Demand(!paged);
         if (curtain) curtain->Raise();
+        if (!paged) graphics.Prepare(memory);
         const ULONGLONG started = GetTickCount64();
         if (auto running = system.Start(); !running) {
             std::wstring why = std::move(running.error());

@@ -17,6 +17,8 @@ constexpr HDV_PCI_BAR_SELECTOR kDoorbells = HDV_PCI_BAR1;
 constexpr UINT64 kDoorbellsSize = 4ull << 20;
 constexpr std::uint64_t kQuiesceMs = 5000;
 
+using ReservedMemory = Unique<traits::NullIsInvalid<void*, [](void* place) { VirtualFree(place, 0, MEM_RELEASE); }>>;
+
 constexpr Pci::Identity kIdentity{
     .emulator = {0x7d6f3c52, 0x5247, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x01}},
     .instance = {0x7d6f3c52, 0x5247, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x02}},
@@ -28,11 +30,34 @@ constexpr Pci::Identity kIdentity{
 
 GraphicsDevice::GraphicsDevice(const Library& library) : Device(kIdentity), m_library(library) {}
 
+void GraphicsDevice::Prepare(const Pci::GuestMemory& memory) {
+    if (m_device || m_preparing.valid()) return;
+    m_preparing = std::async(std::launch::async, [this, &memory]() -> Result<> {
+        SetThreadDescription(GetCurrentThread(), L"WSmacOS card");
+        // The library reads nothing before macOS speaks to it, but it wants addresses. Started gives it the true ones.
+        std::vector<ReservedMemory> places;
+        std::vector<RvgMemoryRange> ranges;
+        for (const auto& range : memory.ranges()) {
+            places.emplace_back(VirtualAlloc(nullptr, range.size, MEM_RESERVE, PAGE_NOACCESS));
+            if (!places.back()) return {};  // Started makes it
+            ranges.push_back({range.address, range.size, places.back().get()});
+        }
+        const RvgMemoryMap map{ranges.data(), ranges.size()};
+        m_early = true;
+        return Create(&map);
+    });
+}
+
+Result<> GraphicsDevice::Prepared() { return m_preparing.valid() ? m_preparing.get() : Result<>(); }
+
 Result<> GraphicsDevice::Started() {
+    if (auto prepared = Prepared(); !prepared) return prepared;
     std::vector<RvgMemoryRange> ranges;
     if (guest().open())
         for (const auto& range : guest().ranges()) ranges.push_back({range.address, range.size, range.at});
     const RvgMemoryMap memory{ranges.data(), ranges.size()};
+    // Made for a machine that did not start; this one keeps its memory to itself. Not Release: after that the library works no more.
+    if (std::exchange(m_early, false) && !guest().open()) m_library.release(std::exchange(m_device, nullptr));
     if (!m_device) return Create(guest().open() ? &memory : nullptr);
     if (!m_reads) return {};
     if (!guest().open()) return Fail(ErrorText(Text::Get(IDS_ERR_GUEST_MEMORY), static_cast<unsigned long>(guest().error())));
@@ -91,13 +116,18 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     config.headless_mode_width = m_options.width;
     config.headless_mode_height = m_options.height;
     if (m_options.window) config.window = &window;
+    // The library's warnings, each kind once, and what it found out about the card and the films it decodes: some lines at a start
+    // for a report.
+    SetEnvironmentVariableW(L"REIMS_VGPU_LOG_DEFAULT", L"warn,reims_vgpu_vulkan::rt_platform=info,reims_vgpu::graphics::dxva=info");
+    SetEnvironmentVariableW(L"REIMS_VGPU_COMPILE_COMMAND", kCompileCommand);  // without it macOS gets an error for its heaviest shaders
     SetEnvironmentVariableW(L"REIMS_VGPU_WINDOW_TITLE", Config::kAppTitle);  // read once by the library: our name and our icon on its window
 
     if (const RvgStatus status = m_library.create(&config, &m_device); status != RVG_OK)
         return Fail(Text::Format(IDS_ERR_GRAPHICS, FromUtf8(m_library.message(status))));
     std::uint64_t size = 0;
-    if (!m_library.region(m_device, &size) || size != kRegion || !m_library.section(m_device))
-        return Fail(Text::Format(IDS_ERR_GRAPHICS, Text::Get(IDS_ERR_REGION)));
+    const void* const region = m_library.region(m_device, &size);
+    if (!region || size != kRegion || !m_library.section(m_device)) return Fail(Text::Format(IDS_ERR_GRAPHICS, Text::Get(IDS_ERR_REGION)));
+    m_region = static_cast<const std::uint8_t*>(region);
     m_reads = memory != nullptr;
     // Without the event the writes come to us as before.
     if (KernelHandle control{CreateEventW(nullptr, TRUE, FALSE, nullptr)}; control && m_library.listen(m_device, control.get()) == RVG_OK) m_controlBell = std::move(control);
@@ -105,7 +135,9 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
 }
 
 bool GraphicsDevice::Release() {
+    (void)Prepared();
     if (!m_device) return true;
+    m_dark = false;  // a last look at the display may be under way and has nobody to tell
     m_library.release(std::exchange(m_device, nullptr));
     return m_library.quiesce(kQuiesceMs);
 }
@@ -165,6 +197,7 @@ void GraphicsDevice::MemoryChanged(bool on) {
 }
 
 void GraphicsDevice::Detached() {
+    (void)Prepared();
     if (m_device) m_library.reset(m_device);  // waits for the card: nothing of its work writes to the guest any more
 }
 
@@ -172,9 +205,8 @@ void GraphicsDevice::Detached() {
 void GraphicsDevice::Look(std::uint32_t bar, std::uint64_t offset, std::uint64_t length) {
     if (!m_dark) return;
     if (length) {
-        std::uint64_t size = 0;
-        const auto* const region = static_cast<const std::uint8_t*>(m_library.region(m_device, &size));
-        if (bar != RVG_GRAPHICS_PCI_BAR_REGION || !region || offset > size || length > size - offset) return;
+        const std::uint8_t* const region = m_region;
+        if (bar != RVG_GRAPHICS_PCI_BAR_REGION || !region || offset > kRegion || length > kRegion - offset) return;
         const std::span rows(reinterpret_cast<const std::uint32_t*>(region + offset), length / sizeof(std::uint32_t));
         const std::span middle = rows.subspan(rows.size() / 20 * 9, rows.size() / 10);
         if (std::ranges::none_of(middle, [](std::uint32_t pixel) { return pixel & 0xFFFFFF; })) return;

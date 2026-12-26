@@ -228,12 +228,13 @@ private:
     std::jthread m_worker;  // last: it ends before the rest goes
 };
 
-// What the camera can do, the largest pictures first.
-std::vector<Mode> ModesOf(const std::wstring& path) {
+// What the camera can do, the largest pictures first. `hr`: whether Windows opened it.
+std::vector<Mode> ModesOf(const std::wstring& path, HRESULT& hr) {
     Opened camera;
     std::vector<Mode> modes;
     ComPtr<IMFMediaType> type;
-    if (SUCCEEDED(Open(path, nullptr, camera)))
+    hr = Open(path, nullptr, camera);
+    if (SUCCEEDED(hr))
         for (DWORD i = 0; SUCCEEDED(camera.reader->GetNativeMediaType(kStream, i, &type)); ++i) {
             const auto offer = OfferOf(*type.Get());
             if (!offer) continue;
@@ -259,6 +260,30 @@ std::wstring TextOf(IMFActivate& device, const GUID& key) {
     return copy;
 }
 
+constexpr wchar_t kConsent[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam";
+
+// What Windows' privacy settings say about cameras: for the computer, for the user, and for desktop apps.
+std::wstring Consent() {
+    std::wstring all;
+    for (const auto& [root, below] : {std::pair{HKEY_LOCAL_MACHINE, L""}, std::pair{HKEY_CURRENT_USER, L""}, std::pair{HKEY_CURRENT_USER, L"\\NonPackaged"}}) {
+        wchar_t value[32]{};
+        DWORD size = sizeof value;
+        if (RegGetValueW(root, (std::wstring(kConsent) + below).c_str(), L"Value", RRF_RT_REG_SZ, nullptr, value, &size) == ERROR_SUCCESS) all += value;
+        all += L';';
+    }
+    return all;
+}
+
+// Tells when something changes there, which every use of a camera by any program does as well.
+struct ConsentWatch {
+    explicit ConsentWatch(HKEY root) {
+        if (RegOpenKeyExW(root, kConsent, 0, KEY_NOTIFY, key.put()) == ERROR_SUCCESS) Again();
+    }
+    void Again() const { RegNotifyChangeKeyValue(key.get(), TRUE, REG_NOTIFY_CHANGE_LAST_SET, changed.get(), TRUE); }
+    const KernelHandle changed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+    RegKey key;
+};
+
 }  // namespace
 
 Webcams::Webcams(CameraFn come, CameraFn gone, LogFn log) : m_come(std::move(come)), m_gone(std::move(gone)), m_log(std::move(log)) {
@@ -278,9 +303,17 @@ Webcams::~Webcams() {
 
 void Webcams::Work() {
     if (const Media media; media) {
-        const HANDLE waits[]{m_end.get(), m_changed.get()};
-        do Look();
-        while (WaitForMultipleObjects(static_cast<DWORD>(std::size(waits)), waits, FALSE, INFINITE) == WAIT_OBJECT_0 + 1);
+        // Who reads that Windows blocks the camera allows it there, and no device comes or goes because of that.
+        const ConsentWatch consents[]{ConsentWatch(HKEY_LOCAL_MACHINE), ConsentWatch(HKEY_CURRENT_USER)};
+        const HANDLE waits[]{m_end.get(), m_changed.get(), consents[0].changed.get(), consents[1].changed.get()};
+        Look();
+        for (DWORD what = 0; (what = WaitForMultipleObjects(static_cast<DWORD>(std::size(waits)), waits, FALSE, INFINITE)) - 1 < std::size(waits) - 1;) {
+            if (what > 1) {
+                consents[what - 2].Again();
+                if (!m_refused || Consent() == m_consent) continue;
+            }
+            Look();
+        }
     }
     for (const auto& [path, camera] : m_cameras) m_gone(camera);
     m_cameras.clear();
@@ -305,14 +338,20 @@ void Webcams::Look() {
         if (gone) m_gone(known.second);
         return gone;
     });
+    m_consent = Consent();
+    bool refused = false;
     for (const auto& [path, name] : present) {
         if (path.empty() || m_cameras.contains(path)) continue;
-        std::vector<Mode> modes = ModesOf(path);
-        if (modes.empty()) continue;  // it has nothing that macOS could read
+        HRESULT hr = S_OK;
+        std::vector<Mode> modes = ModesOf(path, hr);
+        refused |= hr == E_ACCESSDENIED;
+        if (FAILED(hr) && hr != E_ACCESSDENIED && !Gone(hr) && m_log) m_log(Text::Format(IDS_LOG_CAMERA_FAILED, name, static_cast<unsigned long>(hr)));
+        if (modes.empty()) continue;  // or it has nothing that macOS could read, as the infrared one of Windows Hello
         const auto camera = std::make_shared<Camera>(std::make_unique<Webcam>(path, name, std::move(modes), m_log));
         m_cameras.emplace(path, camera);
         m_come(camera);
     }
+    if (!std::exchange(m_refused, refused) && refused && m_log) m_log(Text::Get(IDS_LOG_CAMERA_BLOCKED));
 }
 
 }  // namespace WM::Usb

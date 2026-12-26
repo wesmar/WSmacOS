@@ -199,7 +199,7 @@ void Canvas::Circle(D2D1_POINT_2F center, float radius, D2D1_COLOR_F c) {
 
 // Arabic and Persian are read from the right: without that, numbers and Latin names change places
 // within a sentence. A path stays as it is, whatever letters are in it.
-static bool FromRight(std::wstring_view text) {
+bool FromRight(std::wstring_view text) {
     if (text.size() > 2 && (text.substr(1, 2) == L":\\" || text.starts_with(L"\\\\"))) return false;
     return std::ranges::any_of(text, [](wchar_t c) { return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC); });
 }

@@ -98,6 +98,7 @@
 11038=Stoppen met delen
 11039=WSmacOS openen
 11040=macOS weergeven
+11054=macOS verbergen
 11041=Uw toepassingen
 11042=Toepassingen van macOS
 11043=Dit pictogram verbergen
@@ -172,6 +173,8 @@
 14085=Gebruikersnaam in macOS
 14086=Wachtwoord
 14087=Wachtwoord opnieuw
+14104=Automatisch inloggen
+14105=Als u het wachtwoord later in macOS wijzigt, vraagt macOS er bij elke start om.
 14088=Accepteren en installeren
 14089=De gebruikersnaam kan kleine letters zonder accenten en cijfers bevatten en begint met een letter.
 14090=Het wachtwoord moet minstens {} tekens hebben.

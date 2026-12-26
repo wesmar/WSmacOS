@@ -10,8 +10,13 @@ IFS= read -r key
 exec 3<&0  # a command in the background loses its stdin
 
 [ -x /usr/bin/osascript ] || exit  # Recovery
+# Who is at the screen; early in a start nobody is: then who logs in by itself, or the oldest account. The first one of an
+# installation has the number 501, but it may have been removed since.
+known() { [ -n "$user" ] && [ "$user" != root ] && [ "$(id -u "$user" 2> /dev/null)" -gt 500 ] 2> /dev/null; }
 user=$(stat -f %Su /dev/console)
-[ "$user" != root ] && id "$user" > /dev/null 2>&1 || user=$(id -un 501) || exit
+known || user=$(defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2> /dev/null)
+known || user=$(dscl . -list /Users UniqueID | awk '$2 > 500 && $1 !~ /^_/ { print $2, $1 }' | sort -n | awk 'NR == 1 { print $2 }')
+known || { [ -z "$key" ] || echo "macOS has no user"; exit; }
 home=$(dscl . -read "/Users/$user" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
 
 account() { KEY=$1 osascript -l JavaScript - "$user" "$kept" 2>&1 > /dev/null <<'JS'

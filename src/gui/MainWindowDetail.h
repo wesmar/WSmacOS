@@ -26,6 +26,7 @@ enum : UINT {
     WM_APP_MENUS,             // the menus are to be built again, and none is open now
     WM_APP_REPORTED,          // lParam: Result<std::wstring>*
     WM_APP_PREVIEW,           // Preview: the picture of macOS came or went
+    WM_APP_PICTURE,           // PictureWatch: the window of macOS may be seen now, or not any more
     WM_APP_UPDATE,            // wParam: whether the person asked; lParam: Result<std::wstring>*, a newer WSmacOS
     WM_APP_SCREENS_CHANGED,   // posted on a display change, once Windows has moved its windows
 };

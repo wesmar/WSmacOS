@@ -28,6 +28,8 @@ private:
     const LogFn m_log;
     const KernelHandle m_end{CreateEventW(nullptr, TRUE, FALSE, nullptr)}, m_changed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     HCMNOTIFICATION m_news = nullptr;
+    bool m_refused = false;  // Windows opened a camera to nobody at the last look, because of
+    std::wstring m_consent;  // these privacy settings
     std::map<std::wstring, std::shared_ptr<Camera>> m_cameras;  // by the path of the device
     std::jthread m_worker;
 };

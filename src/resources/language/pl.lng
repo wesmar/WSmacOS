@@ -98,6 +98,7 @@
 11038=Nie udostępniaj
 11039=Otwórz WSmacOS
 11040=Pokaż macOS
+11054=Ukryj macOS
 11041=Twoje programy
 11042=Programy macOS
 11043=Ukryj tę ikonę
@@ -172,6 +173,8 @@
 14085=Nazwa użytkownika w macOS
 14086=Hasło
 14087=Powtórz hasło
+14104=Zaloguj automatycznie
+14105=Jeśli później zmienisz hasło w macOS, macOS będzie o nie pytać przy każdym uruchomieniu.
 14088=Akceptuj i instaluj
 14089=Nazwa użytkownika może mieć małe litery bez ogonków oraz cyfry i zaczyna się literą.
 14090=Hasło musi mieć co najmniej {} znaki.

@@ -2,11 +2,43 @@
 
 When reporting a problem, **Help › Save a report for support** collects the version and everything else that helps.
 
+## 0.1.2
+
+- **No more copies of pictures on Intel graphics.** The blur of macOS reads the picture that it is drawing. Intel's driver can do that
+  in place, but the graphics library insisted on one extension that this driver does not have, so each time the whole picture was
+  copied first. A log from an Iris Xe had 29 GB of such copies in 40 minutes. On my Arc 140V they are gone, and simple drawing is up
+  to twice as fast. NVIDIA never needed them, and the older UHD 630 cannot do without them.
+- **Very large compute shaders work.** Up to 0.1.1 macOS got an error for them, because a part of the graphics library was missing in
+  my package. They are compiled in a process of their own, with at most 3 GB of memory.
+- **Missing pictures with Intel graphics.** Some programs draw a small picture with smooth edges into memory that they read
+  themselves. With graphics inside the processor that picture stayed empty.
+- **Reports say more about graphics.** What the graphics card can do, which films it decodes, the warnings of the graphics library and
+  each shader that took the driver longer than a second are in the log now, the shader as a number, not by its name.
+- **A shorter start with Intel Arc.** WSmacOS prepares the graphics card while Hyper-V makes the machine, no longer after it. With an
+  Arc 140V macOS answers about a second sooner. A GTX 1650 was ready in time before, so nothing changes there.
+- **Smoother first hours on a new computer.** Shaders are prepared once for each graphics card. That work now steps back behind macOS
+  and your programs as long as nothing waits for it, and the translation is about a quarter faster.
+- **No screen saver in a new macOS.** Apple's plays a film after 20 minutes, also when nobody can see the window. On my laptop with a
+  Core i7-9750H that took about 70 % of one core, and a quiet desktop takes about 10 %. A macOS that you already have keeps its
+  setting: System Settings › Lock Screen.
+- **The installation shows that it works** while Apple's installer copies and checks its package. The bar stood still for almost three
+  minutes there.
+- **Another user in macOS**: WSmacOS took the first user of the installation when nobody was logged in yet. When that one had been removed, the drive in Windows did not come, and commands and installations before the login failed. Now it takes whoever logs in by itself, or the oldest account.
+- **"Log in automatically"** is a choice when you install macOS, on by default. Without it, macOS asks for the password at each start. On the command line it is `--no-auto-login`.
+- **"Hide macOS"**: the button "Show macOS" changes its text while the window of macOS can be seen, and then hides it. macOS runs on. The menu of the icon does the same.
+- **The button Update appears at once.** WSmacOS now looks for a new version at every start, not only once a day. The icon next to the clock shows it with a dot, and its menu has the update as the first item.
+- **More memory for macOS when Windows needs much of its own.** macOS then got the next smaller size of the menu, for example 8 GB instead
+  of 12. Now it gets every whole gigabyte that fits, 10 or 11 in that case. The window and the icon say how much it was, not only the log.
+- **Microphone or camera off in Windows' privacy settings**: the icon tells you once, also when the window is hidden. A camera that
+  Windows blocked at the start was missing in macOS without a word. It comes by itself now as soon as you allow it.
+- **The end of WSmacOS after macOS has turned off**: in rare cases the program stopped with an error in its log at that moment. macOS
+  was off already by then.
+
 ## 0.1.1
 
-Everybody with 0.1.0 should take this version: it removes a fault that could damage the disk of macOS.
+Recommended update for 0.1.0 users: improves memory handling, startup reliability and disk write retries under heavy memory pressure.
 
-- **Writes that Hyper-V refuses are repeated.** The disk driver told macOS that they had worked. It took a machine with far too much memory for the computer to bring this about, and then macOS did not start any more.
+- **Disk write retries.** When Hyper-V temporarily refuses a write under heavy memory pressure, the disk driver now retries it instead of returning success early.
 - **Every choice of memory and processors starts.** Half of the computer's memory or more, for example 16 of 32 GB, left Windows without a graphics card for macOS. A size that does not fit at the moment is now made smaller for that start, and the log says so.
 - **A large macOS no longer harms other programs.** With a little less than half of the memory, for example 14 of 32 GB, console programs of Windows could end with the message "Insufficient quota".
 - **Starts that took half a minute or did not get anywhere.** Hyper-V sometimes refuses a device of the machine its connection and tells nobody. WSmacOS now notices and starts the machine once more, which takes a few seconds.

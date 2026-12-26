@@ -21,6 +21,7 @@ public:
     void Attach(HWND window);
     void Show(bool shown);
     [[nodiscard]] bool shown() const noexcept { return m_shown; }
+    void SetDot(bool dot);  // something waits for the person: a new version
     void SetTip(const std::wstring& tip);  // some lines, 127 characters in all
     void Notify(const std::wstring& title, const std::wstring& text) const;
 
@@ -30,11 +31,12 @@ public:
 
 private:
     void Add();
+    [[nodiscard]] IconHandle Icon() const;
     [[nodiscard]] NOTIFYICONDATAW Data(UINT flags) const;
 
     HWND m_window = nullptr;
     UINT m_taskbarCreated = 0;
-    bool m_shown = false;
+    bool m_shown = false, m_dot = false;
     std::wstring m_tip;
 };
 

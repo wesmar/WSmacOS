@@ -98,6 +98,7 @@
 11038=Ngừng chia sẻ
 11039=Mở WSmacOS
 11040=Hiện macOS
+11054=Ẩn macOS
 11041=Các ứng dụng của bạn
 11042=Các ứng dụng của macOS
 11043=Ẩn biểu tượng này
@@ -172,6 +173,8 @@
 14085=Tên người dùng trong macOS
 14086=Mật khẩu
 14087=Nhập lại mật khẩu
+14104=Tự động đăng nhập
+14105=Nếu sau này bạn đổi mật khẩu trong macOS, macOS sẽ hỏi mật khẩu mỗi lần khởi động.
 14088=Chấp nhận và cài đặt
 14089=Tên người dùng có thể gồm chữ thường không dấu và chữ số, và bắt đầu bằng một chữ cái.
 14090=Mật khẩu cần ít nhất {} ký tự.

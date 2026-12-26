@@ -98,6 +98,7 @@
 11038=Přestat sdílet
 11039=Otevřít WSmacOS
 11040=Zobrazit macOS
+11054=Skrýt macOS
 11041=Vaše aplikace
 11042=Aplikace macOS
 11043=Skrýt tuto ikonu
@@ -172,6 +173,8 @@
 14085=Uživatelské jméno v macOS
 14086=Heslo
 14087=Heslo znovu
+14104=Přihlašovat automaticky
+14105=Pokud heslo v macOS později změníte, bude se na něj macOS ptát při každém spuštění.
 14088=Přijmout a nainstalovat
 14089=Uživatelské jméno může obsahovat malá písmena bez diakritiky a číslice a začíná písmenem.
 14090=Heslo potřebuje alespoň {} znaky.

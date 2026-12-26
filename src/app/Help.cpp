@@ -26,6 +26,7 @@ std::vector<HelpRow> HelpRows() {
                 L"load macOS from Apple's servers and install it; needs nobody at the keyboard. Installing macOS means that you accept Apple's licence "
                 L"agreement. The password \"-\" is read from the standard input"),
         command(L"--full-name <name>", L"install: the full name of the user"),
+        command(L"--no-auto-login", L"install: macOS asks for the password at each start"),
         command(L"--folder <folder>", L"install: where the virtual machine is kept"),
         command(L"--disk-size <GB>", L"install: the most that macOS may use of the drive (256)"),
         command(L"--window", L"install: show the picture of the virtual machine meanwhile"),

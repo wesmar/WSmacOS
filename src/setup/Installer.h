@@ -20,6 +20,7 @@ struct Wanted {
     std::uint64_t diskBytes = 256ull << 30;
     std::uint32_t memoryMb = 8192, processors = 4;
     std::wstring user, fullName, password;  // of macOS
+    bool autoLogin = true;
     bool window = false;       // shows the picture of the machine meanwhile
     decltype(Vmm::Settings::ask) ask;  // before it is broken off because the person closed that window
     bool keepFiles = false;    // Apple's 19 GB stay for another installation

@@ -8,6 +8,8 @@ namespace WM::Vmm {
 
 // nullptr: the process has none (yet).
 HWND FindPicture(DWORD process);
+// Whether somebody can see it now: at least half of it, apart from what the caller itself has in front of it.
+bool PictureSeen(DWORD process);
 // To the front, from wherever it is; false: there is none.
 bool ShowPicture(DWORD process);
 // It goes, macOS runs on.

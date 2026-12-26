@@ -98,6 +98,7 @@
 11038=Nicht mehr freigeben
 11039=WSmacOS öffnen
 11040=macOS anzeigen
+11054=macOS ausblenden
 11041=Deine Programme
 11042=Programme von macOS
 11043=Dieses Symbol ausblenden
@@ -172,6 +173,8 @@
 14085=Benutzername in macOS
 14086=Passwort
 14087=Passwort wiederholen
+14104=Automatisch anmelden
+14105=Wenn du das Passwort später in macOS änderst, fragt macOS bei jedem Start danach.
 14088=Akzeptieren und installieren
 14089=Der Benutzername darf Kleinbuchstaben ohne Umlaute und Ziffern haben und beginnt mit einem Buchstaben.
 14090=Das Passwort braucht mindestens {} Zeichen.

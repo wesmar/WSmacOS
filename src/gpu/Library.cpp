@@ -1,6 +1,8 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "gpu/Library.h"
+#include "support/Config.h"
 #include "support/Text.h"
+#include <filesystem>
 
 namespace WM::Gpu {
 
@@ -29,8 +31,14 @@ Result<Library> Library::Load(const std::wstring& path) {
     take(library.quiesce, "rvg_quiesce_for_exit");
     take(library.speak, "rvg_window_host");
     take(library.cards, "rvg_gpus");
+    take(library.compile, "rvg_compile_helper");
     if (!missing.empty()) return Fail(Text::Format(IDS_ERR_LIBRARY_EXPORT, path, missing));
     return library;
+}
+
+int CompileShader() {
+    const auto library = Library::Load(std::filesystem::path(ModulePath()).parent_path() / Config::kGraphicsLibrary);
+    return library ? library->compile() : 1;
 }
 
 }  // namespace WM::Gpu

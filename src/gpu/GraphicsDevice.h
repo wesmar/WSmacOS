@@ -6,6 +6,7 @@
 #include "pci/Device.h"
 #include "support/Handle.h"
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -29,6 +30,10 @@ public:
     ~GraphicsDevice() override { Release(); }
 
     void Set(Options options) { m_options = std::move(options); }  // before the machine starts
+    // Opens the card on a thread of its own: that takes about as long as Windows needs for the machine, whose start waits
+    // for it at the end. Only for a machine that must give us `memory`, and only once the host has taken all devices:
+    // before that nobody else may touch COM (vmm/Machine.cpp).
+    void Prepare(const Pci::GuestMemory& memory);
     // After the host is torn down. False: the library still has work running, end the process at once.
     bool Release();
     // The picture on the display as a BMP file.
@@ -47,6 +52,7 @@ private:
     void Reset() override;
 
     Result<> Create(const RvgMemoryMap* memory);
+    Result<> Prepared();  // waits until the card is open
     // Each queue of commands has a doorbell: a place and the value written there. As a write that comes to us it
     // stops the CPU of the guest for as long as it takes to wake us; Hyper-V sets the event of the queue by itself.
     // Without an event the route goes.
@@ -63,8 +69,12 @@ private:
     const Library m_library;
     Options m_options;
     RvgGraphicsDevice* m_device = nullptr;
+    // Mapped until the last of the library's threads has ended, which may be after its device was released. So a thread
+    // of the library asks this, not the device.
+    std::atomic<const std::uint8_t*> m_region = nullptr;
     std::atomic<bool> m_dark = true;  // no picture since the start
     bool m_reads = false;  // it knows the memory of the guest
+    bool m_early = false;  // it was made before there was any, and no machine has used it
     std::atomic<bool> m_mapped = false;
     using Doorbell = std::tuple<HDV_PCI_BAR_SELECTOR, UINT64, UINT32>;
     KernelHandle m_controlBell;
@@ -72,6 +82,7 @@ private:
     std::map<Doorbell, std::uint64_t> m_routes;  // the route that has each one now
     std::optional<bool> m_forgets;
     std::atomic<std::uint64_t> m_raised = 0;
+    std::future<Result<>> m_preparing;
 };
 
 }  // namespace WM::Gpu

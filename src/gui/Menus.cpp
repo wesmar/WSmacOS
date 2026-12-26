@@ -160,6 +160,17 @@ void MenuBar::AddItem(HMENU menu, UINT id, std::wstring text, std::wstring short
     m_data.push_back(std::move(data));
 }
 
+void MenuBar::SetText(HMENU menu, UINT id, std::wstring text) {
+    MENUITEMINFOW item{sizeof item};
+    item.fMask = MIIM_FTYPE | MIIM_DATA;
+    if (!GetMenuItemInfoW(menu, id, FALSE, &item) || !item.dwItemData) return;
+    Data& data = *reinterpret_cast<Data*>(item.dwItemData);
+    data.text = std::move(text);
+    item.fMask = MIIM_FTYPE | MIIM_STRING;  // with the type, or Windows keeps the old width
+    item.dwTypeData = data.text.data();
+    SetMenuItemInfoW(menu, id, FALSE, &item);
+}
+
 HMENU MenuBar::AddSubmenu(HMENU menu, std::wstring text) {
     HMENU child = CreatePopup();
     auto data = std::make_unique<Data>(Data{std::move(text), {}, false, false, true});

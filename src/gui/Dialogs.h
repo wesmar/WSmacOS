@@ -48,6 +48,8 @@ struct DialogSpec {
     // colour, their descriptions wrapped in a column of their own at any width.
     std::vector<HelpEntry> help;
     std::vector<DialogField> fields;
+    std::wstring option, optionNote;  // a check box below the fields and a line about it, may be empty
+    bool optionOn = false;
     std::wstring ok;                  // empty = "OK" in the current language
     std::wstring cancel;              // empty = "Cancel" in the current language
     bool cancelButton = true;         // false: only OK (and the extra button)
@@ -62,6 +64,7 @@ struct DialogSpec {
 struct DialogResult {
     int button = 0;  // 0 = cancel / closed, 1 = ok, 2 = extra
     std::vector<std::wstring> values;
+    bool option = false;
 };
 
 DialogResult RunDialog(HWND owner, const DialogSpec& spec);

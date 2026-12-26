@@ -29,7 +29,8 @@ Result<> Install(const ProgressFn& progress, const LogFn& log, std::stop_token s
 // Deletes what Install has loaded, once Setup is through with it.
 void Tidy();
 
-// Checks once a day as long as it exists, when there is a network, and when Now is called. Sleeps in between.
+// Checks when it is made, then once a day as long as it exists, when there is a network, and when Now is called. Waits for events in
+// between.
 class Checks {
 public:
     // `told`, on another thread: a newer version was found, or what came of Now (`asked`).

@@ -175,7 +175,8 @@ int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm
         Vmm::Settings& settings = *prepared;
         Journal::Write(std::format(L"machine: {} MB, {} processors, card {}, {}{} shared folders, clipboard {}, drive {}, camera {}, microphone {}, card readers {}, bluetooth {}", settings.memoryMb, settings.processors, settings.card.empty() ? L"automatic" : settings.card,
                                    settings.window ? L"" : L"no window, ", settings.shared.folders.size(), settings.shared.clipboard ? L"shared" : L"not shared", settings.shared.drive ? L"on" : L"off", settings.shared.camera ? L"on" : L"off", settings.shared.microphone ? L"on" : L"off", settings.shared.cards ? L"on" : L"off", settings.shared.bluetooth ? L"on" : L"off"));
-        if (settings.wantedMb) log(Text::Format(IDS_LOG_LESS_MEMORY, settings.memoryMb / 1024, settings.wantedMb / 1024));
+        Settings::WriteDword(Vmm::kMemoryGiven, settings.memoryMb);
+        if (settings.wantedMb) console.Status(Level::Warning, Text::Format(IDS_LOG_LESS_MEMORY, settings.memoryMb / 1024, settings.wantedMb / 1024));
         settings.ask = Ask;
         settings.heard = [&](std::string_view line) { log(L"macOS: " + FromUtf8(line)); };
         settings.farewell = [](Guest::Commands::Farewell what, const std::wstring& program) { Settings::Write(Vmm::kStaysSetting, what == Guest::Commands::Farewell::Cancelled ? Vmm::kCancelled : program); };
@@ -284,6 +285,7 @@ int Install(Console& console, std::span<wchar_t*> arguments) {
         const std::wstring option = arguments[i];
         if (option == L"--window") { wanted.window = true; continue; }
         if (option == L"--keep-files") { wanted.keepFiles = true; continue; }
+        if (option == L"--no-auto-login") { wanted.autoLogin = false; continue; }
         if (i + 1 == arguments.size()) return Usage(console, std::format(L"{} is unknown or needs a value", option));
         const std::wstring value = arguments[++i];
         std::optional<std::uint32_t> number;

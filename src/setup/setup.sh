@@ -24,6 +24,12 @@ prepare() {
 	# The installer reads the 18 GB of the package where they are.
 	mkdir -p "$app/Contents/SharedSupport" && ln -s "$FILES/InstallAssistant.pkg" "$app/Contents/SharedSupport/SharedSupport.dmg"
 	echo "@stage prepare"
+	# Apple's installer writes the package to the disk and reads it back to check it, for minutes and without a word.
+	# The disk counts both; no other one is written to.
+	(while sleep 4 && kill -0 $$; do
+		ioreg -r -c IOBlockStorageDriver -k Statistics -w 0 | sed -n 's/.*"Bytes (Read)"=\([0-9]*\).*"Bytes (Write)"=\([1-9][0-9]*\).*/\1 \2/p' |
+			while read -r back there; do echo "@moved $((back + there))"; done
+	done) 2> /dev/null &
 	"$app/Contents/Resources/startosinstall" --agreetolicense --nointeraction --rebootdelay 1 --volume "/Volumes/$VOLUME" < /dev/null ||
 		fail "Apple's installer ended with an error ($?)"
 }
@@ -42,7 +48,7 @@ layouts() {
 # The new macOS: its user, so that nothing asks at the first start, and what suits a virtual Mac.
 finish() {
 	echo "@stage finish"
-	local home="/Users/$NAME" d k v b
+	local home="/Users/$NAME" d k v b mac
 	defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array "$LANGUAGE" $([ "$LANGUAGE" = en-US ] || echo en-US)
 	defaults write /Library/Preferences/.GlobalPreferences AppleLocale "$LOCALE"
 	[ -n "$ZONE" ] && systemsetup -settimezone "$ZONE" > /dev/null 2>&1
@@ -68,13 +74,19 @@ finish() {
 		LastSeenSiriProductVersion LastSeenSyncProductVersion; do defaults write "$d" $k "$v"; done
 	for k in LastPreLoginTasksPerformedBuild LastSeenBuddyBuildVersion; do defaults write "$d" $k "$b"; done
 	chown "$NAME:staff" "$d.plist" && chmod 600 "$d.plist"
-	# No sign of a missing Wi-Fi in the menu bar: this Mac has none, and its network works.
+	# Settings that belong to this Mac alone, by its number.
 	d="$home/Library/Preferences/ByHost"
-	mkdir -p "$d" && defaults write "$d/com.apple.controlcenter.$(ioreg -d2 -c IOPlatformExpertDevice | sed -n 's/.*"IOPlatformUUID" = "\(.*\)"/\1/p')" WiFi -int 8
+	mac=$(ioreg -d2 -c IOPlatformExpertDevice | sed -n 's/.*"IOPlatformUUID" = "\(.*\)"/\1/p')
+	# No sign of a missing Wi-Fi in the menu bar: this Mac has none, and its network works.
+	mkdir -p "$d" && defaults write "$d/com.apple.controlcenter.$mac" WiFi -int 8
+	# No screen saver: it plays a film in a window that nobody may see, and locks macOS behind the lock of Windows.
+	defaults write "$d/com.apple.screensaver.$mac" idleTime -int 0
 	chown -R "$NAME:staff" "$d" && chmod 700 "$d" && chmod 600 "$d"/*.plist
 	# The automatic login; sysadminctl cannot turn it on before the first login.
-	defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser "$NAME"
-	(umask 077 && echo "$LOGIN" | base64 -d > /etc/kcpassword)
+	if [ -n "$LOGIN" ]; then
+		defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser "$NAME"
+		(umask 077 && echo "$LOGIN" | base64 -d > /etc/kcpassword)
+	fi
 	# Windows decides when the screen and the computer sleep.
 	pmset -a sleep 0 displaysleep 0 disksleep 0 > /dev/null
 	touch /var/db/.AppleSetupDone

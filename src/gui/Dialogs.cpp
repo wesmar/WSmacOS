@@ -20,7 +20,7 @@ namespace WM::Ui {
 namespace {
 
 constexpr wchar_t kClass[] = L"WSmacOS.Dialog";
-constexpr int kFieldBase = 100, kBrowseBase = 200, kMonospace = 300;
+constexpr int kFieldBase = 100, kBrowseBase = 200, kMonospace = 300, kOption = 301;
 
 // A layered child (WS_EX_LAYERED, fully opaque) gets a surface of its own: DWM shows its GDI
 // pixels as they are instead of adding them to the window's Mica backdrop.
@@ -156,6 +156,11 @@ private:
             }
             m_browse.push_back(browse);
         }
+        if (!m_spec.option.empty()) {
+            m_option = CreateButton(m_hwnd, kOption, m_spec.option.c_str());
+            m_looks[m_option] = {.kind = ButtonKind::Check, .onCard = false, .checked = m_spec.optionOn};
+            DescribeButton(m_option, [this](Access::Element& e) { e.toggled = m_looks[m_option].checked; });
+        }
         constexpr DWORD kMonoStyle = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL;
         const auto monoId = reinterpret_cast<HMENU>(static_cast<INT_PTR>(kMonospace));
         // A help listing goes into a rich edit (filled by FillHelp once the font is known): colours,
@@ -230,6 +235,13 @@ private:
                              static_cast<int>(browseW), static_cast<int>(f.F(32)), SWP_NOZORDER | SWP_NOACTIVATE);
             y += f.F(32) + f.F(12);
         }
+        if (m_option) {
+            SetWindowPos(m_option, nullptr, static_cast<int>(pad), static_cast<int>(y), static_cast<int>(inner), static_cast<int>(f.F(28)), SWP_NOZORDER | SWP_NOACTIVATE);
+            y += f.F(30);
+            const float indent = f.F(30), left = pad + (FromRight(m_spec.option) ? 0 : indent);  // under the text of the box
+            m_optionRect = {left, y, left + inner - indent, y + (m_spec.optionNote.empty() ? 0 : TextHeight(f, Font::Caption, m_spec.optionNote, inner - indent))};
+            y = m_optionRect.bottom + f.F(8);
+        }
         if (m_mono) {
             const D2D1_RECT_F box{pad, y, width - pad, y + f.F(380)};
             m_monoRect = box;
@@ -292,6 +304,7 @@ private:
                     c.Fill({box.left + f.F(1), box.bottom - f.F(focused ? 2.0f : 1.0f), box.right - f.F(1), box.bottom},
                            focused ? Color::Accent : Color::InputStroke);
                 }
+                if (m_option && !m_spec.optionNote.empty()) c.Paragraph(m_spec.optionNote, m_optionRect, Font::Caption, Color::Text2);
                 if (m_mono) {
                     c.Fill(m_monoRect, Color::Control, f.F(4));
                     c.Stroke(m_monoRect, Color::ControlStroke, f.F(4));
@@ -345,7 +358,7 @@ private:
                 return;
             }
         }
-        m_result = {button, std::move(values)};
+        m_result = {button, std::move(values), m_option && m_looks[m_option].checked};
         m_done = true;
     }
 
@@ -380,6 +393,8 @@ private:
             window(100 + static_cast<int>(i), m_edits[i], m_spec.fields[i].label);
             window(200 + static_cast<int>(i), m_browse[i], {});
         }
+        window(250, m_option, {});
+        if (m_option && !m_spec.optionNote.empty()) text(5, Access::Role::Text, m_spec.optionNote, m_optionRect);
         window(300, m_mono, m_spec.heading);
         if (const auto* body = m_spec.body) {
             int id = 500;
@@ -446,6 +461,11 @@ private:
                 wchar_t current[4096]{};
                 GetWindowTextW(m_edits[i], current, 4096);
                 if (auto path = BrowseFile(m_hwnd, m_spec.fields[i].filter, current)) SetWindowTextW(m_edits[i], path->c_str());
+                return 0;
+            }
+            if (id == kOption) {
+                m_looks[m_option].checked = !m_looks[m_option].checked;
+                InvalidateRect(m_option, nullptr, FALSE);
                 return 0;
             }
             if (id == IDOK) Finish(1);
@@ -594,10 +614,10 @@ private:
     Gdi<HFONT> m_editFont, m_monoFont;
     Gdi<HBRUSH> m_fieldBrush;
     std::vector<HWND> m_edits, m_browse, m_buttons;
-    HWND m_mono = nullptr;
+    HWND m_mono = nullptr, m_option = nullptr;
     bool m_rich = false;  // m_mono is the rich edit of a help listing
     std::unordered_map<HWND, ButtonLook> m_looks;
-    D2D1_RECT_F m_headingRect{}, m_messageRect{}, m_monoRect{}, m_errorRect{}, m_noteRect{}, m_footer{};
+    D2D1_RECT_F m_headingRect{}, m_messageRect{}, m_monoRect{}, m_optionRect{}, m_errorRect{}, m_noteRect{}, m_footer{};
     std::vector<D2D1_RECT_F> m_fieldRects, m_labelRects;
     std::wstring m_error;
     DialogResult m_result;

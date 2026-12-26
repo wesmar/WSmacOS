@@ -2,6 +2,7 @@
 // WSmacOS - entry point. No arguments: graphical interface. Any argument: command line.
 #include "app/Cli.h"
 #include "app/SetupActions.h"
+#include "gpu/Library.h"
 #include "gui/MainWindow.h"
 #include "support/Common.h"
 #include "support/Config.h"
@@ -93,6 +94,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _I
     const auto starts = [&](std::wstring_view command) { return argv && argc > 3 && argv.get()[1] == command && argv.get()[2] == std::wstring_view(L"--window"); };
     if (starts(L"install-app")) files.assign(argv.get() + 3, argv.get() + argc);
     else if (starts(L"open-app")) open = argv.get()[3];
+    else if (argv && argc > 2 && argv.get()[1] == std::wstring_view(WM::Gpu::kCompileCommand)) return WM::Gpu::CompileShader();
     else if (argv && argc > 2 && argv.get()[1] == std::wstring_view(L"msi")) return WM::SetupActions::Run(argc, argv.get());
     else if (argv && argc > 1) return WM::Cli::Run(argc, argv.get());
 

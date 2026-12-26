@@ -3,6 +3,7 @@
 #include "apps/FileTypes.h"
 #include "gui/MainWindow.h"
 #include "gui/MainWindowDetail.h"
+#include "support/Config.h"
 #include <algorithm>
 #include <format>
 
@@ -150,6 +151,10 @@ void MainWindow::BuildMenus() {
 
     // The icon in the notification area: everything that does not need the window. ShowTrayMenu fills in the apps.
     m_trayMenu = m.CreatePopup();
+    if (!m_newer.empty()) {
+        m.AddItem(m_trayMenu, CmdUpdate, std::format(L"{}: {} {}…", Text::Get(IDS_BTN_UPDATE), Config::kAppTitle, m_newer));
+        m.AddSeparator(m_trayMenu);
+    }
     item(m_trayMenu, CmdShowPicture, IDS_MI_SHOW_MACOS);
     item(m_trayMenu, CmdShowWindow, IDS_MI_SHOW_WINDOW);
     m.AddSeparator(m_trayMenu);
@@ -198,6 +203,8 @@ void MainWindow::ShowTrayMenu(POINT at) {
     for (int i = 0; i < GetMenuItemCount(m_trayMenu); ++i)  // empty ones do not open
         if (const HMENU apps = GetSubMenu(m_trayMenu, i); apps == m_trayYours || apps == m_trayApples)
             EnableMenuItem(m_trayMenu, static_cast<UINT>(i), MF_BYPOSITION | (GetMenuItemCount(apps) ? MF_ENABLED : MF_GRAYED));
+    FollowPicture();  // a window that grew over it since tells nobody
+    m_menu.SetText(m_trayMenu, CmdShowPicture, Text::Get(m_pictureSeen ? IDS_MI_HIDE_MACOS : IDS_MI_SHOW_MACOS));
     m_apps.Renew();           // for the next time
     SetForegroundWindow(m_hwnd);  // or the menu would not close when the person clicks elsewhere
     m_menu.TrackContext(m_hwnd, m_trayMenu, at, true);

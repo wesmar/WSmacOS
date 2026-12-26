@@ -152,6 +152,7 @@ void Checks::Work(std::stop_token stop) const {
     NotifyNetworkConnectivityHintChange([](void* event, NL_NETWORK_CONNECTIVITY_HINT) { SetEvent(event); }, network.get(), TRUE, &notices);
     const ScopeExit end([&] { if (notices) CancelMibChangeNotify2(notices); });
     const HANDLE events[] = {m_end.get(), m_now.get(), network.get(), due.get()};
+    bool answered = false;  // since the program was opened: then it always asks, whatever another version of it found today
     for (;;) {
         const DWORD event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE);
         if (event == WAIT_OBJECT_0 || event == WAIT_FAILED) return;
@@ -161,13 +162,14 @@ void Checks::Work(std::stop_token stop) const {
             wait(kDay);
             continue;
         }
-        if (!asked && passed < kDay) {
+        if (!asked && answered && passed < kDay) {
             wait(kDay - passed);
             continue;
         }
         const std::wstring before = Known();
         auto version = Ask(stop);
         if (stop.stop_requested()) return;
+        answered = answered || version;
         wait(version ? kDay : kHour);
         if (asked || (version && *version != before)) m_told(std::move(version), asked);
     }

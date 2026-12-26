@@ -12,11 +12,11 @@ namespace {
 constexpr wchar_t kAccess[] = L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12019b;;;IU)";
 static_assert(kPipeRights == 0x12019B);
 
-// The shell of the user who is logged in, or of the first one of this Mac. In the session of that
+// The shell of the user who is logged in, or of the oldest account of this Mac. In the session of that
 // user, so that the clipboard, "open" and the keychain work as in Terminal. "sudo -i" would change the
 // text of a command: its variables would be empty and its lines one.
 constexpr wchar_t kAsUser[] =
-    LR"sh(u=$(stat -f %u /dev/console); [ "$u" -ge 500 ] || u=501; [ $# = 0 ] && exec launchctl asuser "$u" sudo -Hiu "#$u"; eval "cd ~$(id -un "$u")"; exec launchctl asuser "$u" sudo -Hu "#$u" /bin/zsh -l -c "$1")sh";
+    LR"sh(u=$(stat -f %u /dev/console); [ "$u" -ge 500 ] || u=$(dscl . -list /Users UniqueID | awk '$2 > 500 && $1 !~ /^_/ { print $2 }' | sort -n | head -1); [ $# = 0 ] && exec launchctl asuser "$u" sudo -Hiu "#$u"; eval "cd ~$(id -un "$u")"; exec launchctl asuser "$u" sudo -Hu "#$u" /bin/zsh -l -c "$1")sh";
 
 // The shell of root. Recovery has no zsh.
 constexpr wchar_t kAsRoot[] = L"s=/bin/zsh; [ -x $s ] || s=/bin/bash; SHELL=$s exec $s -l \"$@\"";

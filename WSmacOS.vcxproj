@@ -114,6 +114,7 @@
     <ClCompile Include="src\apps\MacApps.cpp" />
     <ClCompile Include="src\apps\Shortcut.cpp" />
     <ClCompile Include="src\gui\AppsPanel.cpp" />
+    <ClCompile Include="src\gui\PictureWatch.cpp" />
     <ClCompile Include="src\gui\Preview.cpp" />
     <ClCompile Include="src\gui\TrayIcon.cpp" />
     <ClCompile Include="src\setup\Identity.cpp" />
@@ -258,6 +259,7 @@
     <ClInclude Include="src\apps\MacApps.h" />
     <ClInclude Include="src\apps\Shortcut.h" />
     <ClInclude Include="src\gui\AppsPanel.h" />
+    <ClInclude Include="src\gui\PictureWatch.h" />
     <ClInclude Include="src\gui\Preview.h" />
     <ClInclude Include="src\gui\TrayIcon.h" />
     <ClInclude Include="src\setup\Identity.h" />

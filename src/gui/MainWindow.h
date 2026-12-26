@@ -10,6 +10,7 @@
 #include "gui/Accessibility.h"
 #include "gui/AppsPanel.h"
 #include "gui/Menus.h"
+#include "gui/PictureWatch.h"
 #include "gui/Preview.h"
 #include "setup/Update.h"
 #include "gui/Theme.h"
@@ -80,6 +81,7 @@ private:
     void BuildAccelerators();
     void RebuildMenus();  // when none is open
     void ShowTrayMenu(POINT at);
+    [[nodiscard]] std::uint32_t MemoryNow() const;  // of the running macOS, in MB
     void UpdateTray();
     void ApplyMenuState(HMENU menu) const;
 
@@ -127,6 +129,7 @@ private:
     void SetCard(UINT command);
     void ShareFolder();
     void SetPreview(bool on);
+    void FollowPicture();  // "Show macOS" or "Hide macOS"
     void FollowPreview();  // an installation shows it always, macOS when the user wants it
     void OnFolder(UINT command);
     void SaveFolders(std::vector<Share::Wanted> folders, const std::wstring& told);
@@ -180,6 +183,8 @@ private:
     bool m_refreshing = false, m_reporting = false;
     std::uint64_t m_most = 0;      // that the disk of macOS can hold, as last seen while macOS was off
     bool m_wantsPreview = false;
+    std::wstring m_notified;       // what the icon said last
+    std::uint32_t m_memoryNow = 0;  // MB, what the status line speaks of
     std::wstring m_newer;          // the version of WSmacOS that is out, empty: none
     UINT m_errand = 0;             // the process of the machine does this (its text) instead of running macOS
     bool m_installed = false;      // in the folder; false also while the installation runs
@@ -195,6 +200,8 @@ private:
     std::jthread m_worker, m_reporter;
     Vmm::MachineProcess m_machine;  // the running machine, a process of its own
 
+    PictureWatch m_pictureWatch;
+    bool m_pictureSeen = false;  // as the button says
     Preview m_preview;
     float m_previewBottom = 0;
     AppsPanel m_apps{m_fonts, AppsHooks()};

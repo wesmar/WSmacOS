@@ -6,6 +6,7 @@ WSmacOS is its own program under its own licence. What it carries of other proje
 |---|---|---|---|
 | `WSmacOS.dll`, `ReimsGraphics.kext`, `RgfxGate.kext` | [reims-vgpu](https://github.com/steelbrain/reims-vgpu) by Anees Iqbal | GPL-2.0-or-later OR LGPL-3.0-or-later | `third_party/reims-vgpu/wsmacos.patch` |
 | Metal to Vulkan runtime inside that DLL | [metal2vulkan](https://github.com/steelbrain/metal2vulkan) by Anees Iqbal | GPL-2.0-or-later OR LGPL-3.0-or-later | `third_party/metal2vulkan/wsmacos.patch` |
+| Memory allocator inside that DLL, 3.7.3 | [mimalloc](https://github.com/microsoft/mimalloc) by Daan Leijen, Microsoft, through the Rust crate `mimalloc` | MIT | none |
 | `Graft.kext` 0.4.1 | Graft by Anees Iqbal, the folder `guest/graft` of reims-vgpu | GPL-2.0-or-later OR LGPL-3.0-or-later | none |
 | `MacHyperVSupportMonterey.kext` 1.0.1 | [MacHyperVSupport](https://github.com/acidanthera/MacHyperVSupport) by Goldfish64 | BSD-3-Clause | `third_party/MacHyperVSupport/wsmacos.patch` |
 | ACPI tables in `boot/ACPI` | [OSX-Hyper-V](https://github.com/Qonfused/OSX-Hyper-V) by Goldfish64 and Cory Bennett | BSD-3-Clause | none |
@@ -15,7 +16,7 @@ WSmacOS is its own program under its own licence. What it carries of other proje
 
 ## The exact sources
 
-This is the complete source of everything in WSmacOS 0.1.0 that is under the GPL or the LGPL, and of the driver for Hyper-V:
+This is the complete source of everything in this version of WSmacOS that is under the GPL or the LGPL, and of the driver for Hyper-V:
 
 | Project | Commit | With |
 |---|---|---|

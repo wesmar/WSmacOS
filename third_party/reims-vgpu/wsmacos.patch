@@ -1,11 +1,79 @@
 WSmacOS's changes to reims-vgpu, for https://github.com/steelbrain/reims-vgpu at
 commit b265c907b473b9a7c7d022473dd4379e6ec70ee9. Under the licence of that project.
 
+diff --git a/Cargo.lock b/Cargo.lock
+index 899bcf7cc..1242590c8 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -142,6 +142,16 @@ dependencies = [
+  "windows-link",
+ ]
+ 
++[[package]]
++name = "libmimalloc-sys"
++version = "3.7.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0c332fe7553efa50a4235f786c4d1c4f84c7d22ad125e0d5eeaaaf2bea28bbd2"
++dependencies = [
++ "cc",
++ "rustversion",
++]
++
+ [[package]]
+ name = "lock_api"
+ version = "0.4.14"
+@@ -197,6 +207,16 @@ dependencies = [
+  "windows-sys",
+ ]
+ 
++[[package]]
++name = "mimalloc"
++version = "3.7.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e946aba5f3f43cc5637f603fb533f7506a17908d3a0a23a9c034892fb6602217"
++dependencies = [
++ "libmimalloc-sys",
++ "rustversion",
++]
++
+ [[package]]
+ name = "objc2"
+ version = "0.6.4"
+@@ -401,6 +421,7 @@ version = "0.1.0"
+ dependencies = [
+  "libc",
+  "log",
++ "mimalloc",
+  "objc2",
+  "objc2-foundation",
+  "parking_lot",
+@@ -496,6 +517,12 @@ version = "0.1.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "5a2d2f3481209a6b42eec2fbb49063fb4e8d35b57023401495d4fe0f85c817f0"
+ 
++[[package]]
++name = "rustversion"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
++
+ [[package]]
+ name = "scopeguard"
+ version = "1.2.0"
 diff --git a/Cargo.toml b/Cargo.toml
-index 6eb1376c8..33040113e 100644
+index 6eb1376c8..fa7696693 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -110,6 +110,11 @@ panic = "deny"
+@@ -88,6 +88,8 @@ memchr = "2.8.3"
+ # The library's allocator on the targets that ship (reims-vgpu-c's global allocator): jemalloc,
+ # built from the crate's bundled source, with its symbols prefixed.
+ tikv-jemallocator = "0.7.0"
++# WSmacOS: the same on Windows, where jemalloc is not built with MSVC: mimalloc.
++mimalloc = { version = "3.7.3", default-features = false }
+ 
+ # Architecture 17.4. reims-vgpu-vulkan's core module adds its stricter set in core.rs.
+ [workspace.lints.rust]
+@@ -110,6 +112,11 @@ panic = "deny"
  todo = "deny"
  
  # Architecture 2.3.
@@ -17,8 +85,23 @@ index 6eb1376c8..33040113e 100644
  [profile.release]
  panic = "unwind"               # D9: objc2 exception::catch unwinds through its closure frame
  overflow-checks = false        # wrapping is explicit (D19); release is the product
+diff --git a/crates/reims-vgpu-c/Cargo.toml b/crates/reims-vgpu-c/Cargo.toml
+index 9047bc873..1f409275b 100644
+--- a/crates/reims-vgpu-c/Cargo.toml
++++ b/crates/reims-vgpu-c/Cargo.toml
+@@ -35,6 +35,10 @@ libc.workspace = true
+ # The library's global allocator on the two targets that ship (lib.rs).
+ tikv-jemallocator.workspace = true
+ 
++[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
++# WSmacOS: the library's global allocator on Windows (lib.rs).
++mimalloc.workspace = true
++
+ [target.'cfg(target_os = "macos")'.dependencies]
+ # `exception::catch` around every call of a host function (`ffi::host_call`, `ffi/catch/macos.rs`).
+ objc2.workspace = true
 diff --git a/crates/reims-vgpu-c/include/reims_vgpu.h b/crates/reims-vgpu-c/include/reims_vgpu.h
-index 70c17ead3..bf0b74a34 100644
+index 70c17ead3..199ea7c4a 100644
 --- a/crates/reims-vgpu-c/include/reims_vgpu.h
 +++ b/crates/reims-vgpu-c/include/reims_vgpu.h
 @@ -74,6 +74,14 @@
@@ -97,7 +180,7 @@ index 70c17ead3..bf0b74a34 100644
  // Writes the library's counts on stderr now, as a device's reset and the process's exit do:
  // `reims-vgpu: degradation counts: <code> <n>, ...`, every degradation counted since the process
  // began, and after it `reims-vgpu: counts: <code> <n>, ...`, every measure of its work, where any
-@@ -1183,6 +1225,21 @@ bool rvg_quiesce_for_exit(uint64_t timeout_ms);
+@@ -1183,6 +1225,29 @@ bool rvg_quiesce_for_exit(uint64_t timeout_ms);
  // back: never.
  void rvg_write_counts(void);
  
@@ -116,11 +199,19 @@ index 70c17ead3..bf0b74a34 100644
 +// `text` is NULL, and `capacity` 0, or points to `capacity` writable bytes.
 +size_t rvg_gpus(char *text, size_t capacity);
 +
++// WSmacOS's local change: the main of the helper process that compiles a kernel too heavy for the
++// host's process, for a host that is its own helper and ships no `reims-vgpu-compile`. The host names
++// an argument of its own in the environment variable REIMS_VGPU_COMPILE_COMMAND before it creates a
++// device; the library then starts the host's executable with that argument and the device's UUID, and
++// that process calls this before it reads its standard input or writes to its standard output, and
++// exits with the code this answers. Calls back: never.
++int32_t rvg_compile_helper(void);
++
  // The device's region: its first byte, page-aligned, and, through `size` where it is not NULL,
  // its size, a power of two. The host maps it into the guest as BAR 2, once; it is memory of the
  // host's process (on Linux a shared mapping of a memfd of the library's, on macOS private
 diff --git a/crates/reims-vgpu-c/src/graphics.rs b/crates/reims-vgpu-c/src/graphics.rs
-index 72663503f..8fdffb846 100644
+index 72663503f..1223c2bed 100644
 --- a/crates/reims-vgpu-c/src/graphics.rs
 +++ b/crates/reims-vgpu-c/src/graphics.rs
 @@ -14,7 +14,6 @@ use reims_vgpu::{
@@ -181,7 +272,7 @@ index 72663503f..8fdffb846 100644
              })
          });
          route
-@@ -994,6 +993,41 @@ pub extern "C" fn rvg_write_counts() {
+@@ -994,6 +993,52 @@ pub extern "C" fn rvg_write_counts() {
      })
  }
  
@@ -220,10 +311,21 @@ index 72663503f..8fdffb846 100644
 +    })
 +}
 +
++/// WSmacOS's local change: the main of the helper process that compiles a kernel too heavy for the
++/// host's process, for a host that is its own helper and ships no `reims-vgpu-compile`. The host names
++/// an argument of its own in the environment variable REIMS_VGPU_COMPILE_COMMAND before it creates a
++/// device; the library then starts the host's executable with that argument and the device's UUID, and
++/// that process calls this before it reads its standard input or writes to its standard output, and
++/// exits with the code this answers. Calls back: never.
++#[unsafe(no_mangle)]
++pub extern "C" fn rvg_compile_helper() -> i32 {
++    ffi::export(|| i32::from(reims_vgpu_vulkan::rt_platform::stage::helper_code()))
++}
++
  /// The device's region: its first byte, page-aligned, and, through `size` where it is not NULL,
  /// its size, a power of two. The host maps it into the guest as BAR 2, once; it is memory of the
  /// host's process (on Linux a shared mapping of a memfd of the library's, on macOS private
-@@ -1016,6 +1050,25 @@ pub unsafe extern "C" fn rvg_graphics_device_region(
+@@ -1016,6 +1061,25 @@ pub unsafe extern "C" fn rvg_graphics_device_region(
      })
  }
  
@@ -249,7 +351,7 @@ index 72663503f..8fdffb846 100644
  /// The device's scanouts, those of displays 1 and up on a device whose displays have a connected
  /// state (RvgGraphicsDeviceConfig's `connected_displays`): their first byte, page-aligned, right
  /// past the region's last (rvg_graphics_device_region), and, through `size` where it is not NULL,
-@@ -1281,6 +1334,39 @@ pub unsafe extern "C" fn rvg_graphics_device_reset(device: *mut RvgGraphicsDevic
+@@ -1281,6 +1345,39 @@ pub unsafe extern "C" fn rvg_graphics_device_reset(device: *mut RvgGraphicsDevic
      })
  }
  
@@ -289,6 +391,23 @@ index 72663503f..8fdffb846 100644
  /// Asks the guest to shut down: 1 where the guest's driver took the wire's STOP_REQUEST since the
  /// device's last reset, which our kexts do, and the device then posts the request to the
  /// guest once, at display 0's next refresh after the driver's start; 0, with nothing posted, where
+diff --git a/crates/reims-vgpu-c/src/lib.rs b/crates/reims-vgpu-c/src/lib.rs
+index 44b85bf2f..44ad565f6 100644
+--- a/crates/reims-vgpu-c/src/lib.rs
++++ b/crates/reims-vgpu-c/src/lib.rs
+@@ -57,6 +57,12 @@ pub use status::RvgStatus;
+ #[global_allocator]
+ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+ 
++/// WSmacOS: on x86-64 Windows the library's allocator is mimalloc, for the reason above: without it
++/// every Rust allocation of the library, the translator's among them, is the process heap's.
++#[cfg(all(windows, target_arch = "x86_64"))]
++#[global_allocator]
++static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
++
+ /// The platform every handle is made on: the platform over metal2vulkan-runtime (architecture 2.2)
+ /// (`reims_vgpu::DefaultPlatform`).
+ #[cfg(not(test))]
 diff --git a/crates/reims-vgpu-c/src/window.rs b/crates/reims-vgpu-c/src/window.rs
 index 9b6e71041..4e59419db 100644
 --- a/crates/reims-vgpu-c/src/window.rs
@@ -3932,10 +4051,21 @@ index 0e88146e4..2f8212f6f 100644
      // SAFETY: the function is `D3DCompile` (d3dcompiler.h).
      let compile = unsafe { std::mem::transmute::<NonNull<c_void>, D3dCompile>(compile) };
 diff --git a/crates/reims-vgpu-vulkan/src/core/logging.rs b/crates/reims-vgpu-vulkan/src/core/logging.rs
-index 69fb0f757..26ef267bb 100644
+index 69fb0f757..ceaecda79 100644
 --- a/crates/reims-vgpu-vulkan/src/core/logging.rs
 +++ b/crates/reims-vgpu-vulkan/src/core/logging.rs
-@@ -221,11 +221,29 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
+@@ -58,6 +58,10 @@ use crate::core::sync::Mutex;
+ /// The environment variable that turns the stderr logger on, and holds its filter.
+ pub const ENV_VAR: &str = "REIMS_VGPU_LOG";
+ 
++/// The variable of a program that hosts the library and keeps its stderr, WSmacOS: the filter where
++/// a user sets no [`ENV_VAR`]. The lines still end after [`MOST_BYTES`].
++const HOST_VAR: &str = "REIMS_VGPU_LOG_DEFAULT";
++
+ /// A host's receiver of lines: a line's level, target and message, on the thread that writes
+ /// the line.
+ pub type Hook = Box<dyn Fn(Level, &str, &str) + Send + Sync>;
+@@ -221,11 +225,29 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
  
  /// Writes `lines`, whole lines with their newlines, one or several, on stderr, each after their
  /// time ([`LineTime::now`]) and a space ([`timed`]), in one write, so they never interleave with
@@ -3967,6 +4097,18 @@ index 69fb0f757..26ef267bb 100644
  /// `lines`, each after `time` and a space: a block of several lines, which one write puts on
  /// stderr, gets the time on each, so every line starts with it.
  fn timed(time: LineTime, lines: &str) -> String {
+@@ -459,7 +481,10 @@ impl Logger {
+ 
+     fn env(&self) -> Option<&Filter> {
+         self.env
+-            .get_or_init(|| std::env::var(ENV_VAR).ok().map(|spec| Filter::parse(&spec)))
++            .get_or_init(|| {
++                let spec = std::env::var(ENV_VAR).or_else(|_| std::env::var(HOST_VAR));
++                spec.ok().map(|spec| Filter::parse(&spec))
++            })
+             .as_ref()
+     }
+ 
 diff --git a/crates/reims-vgpu-vulkan/src/core/memory/map.rs b/crates/reims-vgpu-vulkan/src/core/memory/map.rs
 index 45bb7d811..cf99bf824 100644
 --- a/crates/reims-vgpu-vulkan/src/core/memory/map.rs
@@ -4466,7 +4608,7 @@ index d832da613..e0b8a5683 100644
              };
              (buffer.new_texture_over_surface_plane(on, &desc, at)).expect("never a raise")
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-index 556a94a37..c4d2e6da2 100644
+index 556a94a37..3e9369042 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 @@ -1208,6 +1208,68 @@ pub fn device_lines() -> Result<Vec<String>, rt::Error> {
@@ -4630,7 +4772,53 @@ index 556a94a37..c4d2e6da2 100644
          .collect();
      let Some(at) = crate::device_choice::chosen(&seen) else {
          return Err(Unopened::NoDevice(if below.is_empty() {
-@@ -3642,4 +3724,28 @@ mod tests {
+@@ -1452,7 +1534,8 @@ pub fn open(page_size: u64, host_memory_limit: Option<u64>) -> Result<RtObj<RtDe
+ /// nothing of it.
+ struct RtForms<'a> {
+     /// rt's floor answers (`PhysicalDevice::check`), each by its field's name: among them
+-    /// `feedback_loop`, the attachment feedback loop, `tile_image_color_read`, coherent
++    /// `feedback_loop`, the attachment feedback loop, `loop_dynamic`, its enable as dynamic state
++    /// (without it each pipeline takes the loop's create flag), `tile_image_color_read`, coherent
+     /// tile-image colour reads, under which a fragment function's read of its own colour
+     /// attachment reads its tile image in place (rt's `UndefinedFetchInHelpers` note),
+     /// `unified_layouts`, under which every image's home is the general layout,
+@@ -1460,7 +1543,7 @@ struct RtForms<'a> {
+     /// graphics pipeline libraries, and `raster_order`, under which a device without the
+     /// feedback loop orders a subpass's reads of its own colours as input attachments within a
+     /// draw.
+-    floor: [(&'static str, bool); 14],
++    floor: [(&'static str, bool); 15],
+     /// The translator's profile's `limits().max_compute_shared_memory_size`.
+     max_compute_shared_memory_size: u32,
+     /// The profile's `push_window()`.
+@@ -1499,6 +1582,7 @@ impl<'a> RtForms<'a> {
+                 texel_offset_operand,
+                 attachment_reads,
+                 feedback_loop,
++                loop_dynamic,
+                 tile_image_color_read,
+                 unified_layouts,
+                 pipeline_libraries,
+@@ -2872,6 +2956,7 @@ mod tests {
+                 ("texel_offset_operand", false),
+                 ("attachment_reads", true),
+                 ("feedback_loop", false),
++                ("loop_dynamic", false),
+                 ("tile_image_color_read", false),
+                 ("unified_layouts", true),
+                 ("pipeline_libraries", false),
+@@ -2889,8 +2974,8 @@ mod tests {
+              buffer_int64_atomics true, shared_int64_atomics false, float64 true, \
+              maximal_reconvergence false, subgroup_uniform_control_flow true, \
+              texel_offset_operand false, attachment_reads true, feedback_loop false, \
+-             tile_image_color_read false, unified_layouts true, pipeline_libraries false, \
+-             raster_order true; profile: max_compute_shared_memory_size 65536, push_window 256, \
++             loop_dynamic false, tile_image_color_read false, unified_layouts true, \
++             pipeline_libraries false, raster_order true; profile: max_compute_shared_memory_size 65536, push_window 256, \
+              subgroups [32, 64]; unified_memory false; driver_bugs [PipelineLibraries]"
+         );
+     }
+@@ -3642,4 +3727,28 @@ mod tests {
          let bgra8 = device.pixel_format_info(80);
          assert_eq!(bgra8.name.as_deref(), Some("MTLPixelFormatBGRA8Unorm"));
      }
@@ -4762,6 +4950,104 @@ index 5bb1dda08..d29223bd5 100644
          let mapping = block.contents.expect("a Shared block's mapping").as_ptr();
          let first = HostPtr::from_ptr(mapping.wrapping_add(0x8000));
          // SAFETY: the block's mapping lives while the test holds the block.
+diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/render_pipeline.rs b/crates/reims-vgpu-vulkan/src/rt_platform/render_pipeline.rs
+index 427dcfe9e..86e47c036 100644
+--- a/crates/reims-vgpu-vulkan/src/rt_platform/render_pipeline.rs
++++ b/crates/reims-vgpu-vulkan/src/rt_platform/render_pipeline.rs
+@@ -1358,10 +1358,11 @@ mod tests {
+     /// twice on a device without the attachment feedback loop, once against each form of its
+     /// render pass object, both in the one make rt counts as one finished pipeline. rt enables the
+     /// loop's extensions where, and only where, the device takes the loop
+-    /// (`rt::floor::ATTACHMENT_READ_EXTENSIONS`).
++    /// (`rt::floor::ATTACHMENT_READ_EXTENSIONS`), whose dynamic state a device may lack.
+     fn pipelines_a_finish_makes(device: &rt::Device) -> u64 {
+         let enabled = device.extensions();
+         let looped = (rt::floor::ATTACHMENT_READ_EXTENSIONS.iter())
++            .filter(|&&name| name != c"VK_EXT_attachment_feedback_loop_dynamic_state")
+             .all(|&name| enabled.iter().any(|on| on.as_c_str() == name));
+         match looped {
+             true => 1,
+diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs b/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs
+index e150d9e5d..e3feb5235 100644
+--- a/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs
++++ b/crates/reims-vgpu-vulkan/src/rt_platform/stage.rs
+@@ -89,6 +89,11 @@ use crate::os::compile_helper::{
+ /// The helper's program, beside the process's executable, with the OS's executable suffix.
+ pub(crate) const HELPER: &str = "reims-vgpu-compile";
+ 
++/// WSmacOS's local change: the variable in which a host that is its own helper names the argument
++/// that makes its executable one. The host then runs [`helper_code`] (`rvg_compile_helper` of the C
++/// API) and ends with what it answers.
++const HOST_COMMAND: &str = "REIMS_VGPU_COMPILE_COMMAND";
++
+ /// The guard of the host's helpers' seats ([`Seats::guard`]), beside which the seats' lock files
+ /// lie, in the library's cache directory (`crate::os::cache_directory`).
+ const LOCK: &str = "compile-helper.lock";
+@@ -195,15 +200,19 @@ pub(crate) fn fills(device: rt::Device, uuid: [u8; 16]) -> StageFills<StageKey>
+ }
+ 
+ /// What runs the helper of a device whose `deviceUUID` is `uuid`: the program [`HELPER`] beside
+-/// the process's executable, given the UUID in hex, at the host's caps, taking one of the host's
++/// the process's executable, or that executable with the argument [`HOST_COMMAND`] names, given
++/// the UUID in hex, at the host's caps, taking one of the host's
+ /// seats, whose guard is [`LOCK`] in the library's cache directory, which it makes where it is
+ /// missing.
+ ///
+ /// Err: why there is no helper to run, as said.
+ fn helper_run(uuid: [u8; 16]) -> Result<HelperRun, String> {
+     let exe = std::env::current_exe().map_err(|e| format!("the process's executable: {e}"))?;
+-    let name = format!("{HELPER}{}", std::env::consts::EXE_SUFFIX);
+-    let program = exe.with_file_name(name);
++    let command = std::env::var_os(HOST_COMMAND);
++    let program = match command {
++        Some(_) => exe,
++        None => exe.with_file_name(format!("{HELPER}{}", std::env::consts::EXE_SUFFIX)),
++    };
+     if !program.is_file() {
+         return Err(format!("{} is not there", program.display()));
+     }
+@@ -211,7 +220,7 @@ fn helper_run(uuid: [u8; 16]) -> Result<HelperRun, String> {
+     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+     Ok(HelperRun {
+         program,
+-        args: vec![OsString::from(hex(&uuid))],
++        args: command.into_iter().chain([OsString::from(hex(&uuid))]).collect(),
+         envs: Vec::new(),
+         limits: Limits::of_host(),
+         seats: Seats::of_host(dir.join(LOCK)),
+@@ -268,6 +277,11 @@ fn device_uuid(instance: &rt::Instance, physical: &rt::PhysicalDevice) -> [u8; 1
+ /// served none (`os::compile_helper::SERVED_NONE`); the library's fill then ends failed
+ /// ([`fill_end`]).
+ pub fn helper_main() -> ExitCode {
++    ExitCode::from(helper_code())
++}
++
++/// [`helper_main`] for a host that is its own helper ([`HOST_COMMAND`]): the code to exit with.
++pub fn helper_code() -> u8 {
+     let no_core_files = crate::os::compile_helper::no_core_files();
+     let hook: crate::core::logging::Hook = Box::new(|level, target, message| {
+         let line = crate::core::logging::stderr_line(level, target, message);
+@@ -280,17 +294,17 @@ pub fn helper_main() -> ExitCode {
+             "the stage helper's core-file limit stays as it was: {e}"
+         );
+     }
+-    let arg = std::env::args_os().nth(1);
++    let arg = std::env::args_os().skip(1).last();
+     let served = if arg.as_deref() == Some(OsStr::new(super::device::LIST_DEVICES)) {
+         list_devices()
+     } else {
+         serve_helper(arg.as_deref())
+     };
+     match served {
+-        Ok(()) => ExitCode::SUCCESS,
++        Ok(()) => 0,
+         Err(why) => {
+             log::error!(target: super::TARGET, "the stage helper served no fill: {why}");
+-            ExitCode::from(SERVED_NONE)
++            SERVED_NONE
+         }
+     }
+ }
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/swapchain.rs b/crates/reims-vgpu-vulkan/src/rt_platform/swapchain.rs
 index 5d3099a89..2d3418c30 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/swapchain.rs
@@ -5501,7 +5787,7 @@ index bf4ce20a1..e776312f2 100644
  }
  
 diff --git a/crates/reims-vgpu/src/graphics.rs b/crates/reims-vgpu/src/graphics.rs
-index 5a12a2070..9094c4b30 100644
+index 5a12a2070..2ea7c3d92 100644
 --- a/crates/reims-vgpu/src/graphics.rs
 +++ b/crates/reims-vgpu/src/graphics.rs
 @@ -208,6 +208,8 @@ mod device_info;
@@ -5513,7 +5799,15 @@ index 5a12a2070..9094c4b30 100644
  mod every;
  mod fault_walk;
  #[cfg(any(target_os = "linux", windows, test))]
-@@ -297,12 +299,13 @@ pub type ScanoutWrittenFn = Arc<dyn Fn(u32, Option<(u64, u64)>) -> bool + Send +
+@@ -216,6 +218,7 @@ mod guest_drivers;
+ #[cfg(any(target_os = "linux", windows))]
+ mod nvidia;
+ mod present;
++mod quiet;
+ mod read;
+ mod rt_window;
+ mod sink;
+@@ -297,12 +300,13 @@ pub type ScanoutWrittenFn = Arc<dyn Fn(u32, Option<(u64, u64)>) -> bool + Send +
  
  /// Whether the device offers `DOORBELL_ASKS`, on which it routes its queues' plain doorbells to
  /// the host ([`GraphicsCallbacks::route_doorbell`]): where the host gives the route function, on
@@ -5529,7 +5823,7 @@ index 5a12a2070..9094c4b30 100644
  }
  
  /// A graphics device's callbacks. `raise_interrupt` is called on the thread that posts the event
-@@ -668,8 +671,7 @@ fn pool_source<P: ApiPlatform>(
+@@ -668,8 +672,7 @@ fn pool_source<P: ApiPlatform>(
  /// Why the device offers the guest no Shared pool, of a device whose host gave it addresses for
  /// one (`given`, [`GraphicsConfig::pool`]) and whose GPU's memory heaps took a range of them
  /// (`ranged`, [`pool_range`]); `None` where it offers one. The device writes it once, at its
@@ -5539,7 +5833,7 @@ index 5a12a2070..9094c4b30 100644
  /// machine that is neither a PC machine (an x86 target whose PCI host answers `pci-hole64-end`)
  /// nor vmapple, on a vmapple machine whose room is 0, and on a PC machine where no whole GiB of
  /// addresses lies from the end of the PCI host's 64-bit window to the top quarter of the guest's
-@@ -943,8 +945,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -943,8 +946,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
              // The one line of a device with no pool, whatever kept it from one.
              if let Some(why) = no_pool(config.pool.is_some(), shared_pool.is_some()) {
                  log::warn!(
@@ -5549,7 +5843,7 @@ index 5a12a2070..9094c4b30 100644
                  );
              }
              // `Managed` resources are one copy where the platform answers that the GPU shares the
-@@ -995,8 +996,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -995,8 +997,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
              // those a host does not always offer.
              let when = |offered: bool, bits: u64| if offered { bits } else { 0 };
              let view_imports = platform.view_imports();
@@ -5559,7 +5853,7 @@ index 5a12a2070..9094c4b30 100644
                  | RGFX_FEATURE_ICB_SLOTS_IN_PAGES
                  | RGFX_FEATURE_READ_ONLY_PAGES
                  | RGFX_FEATURE_UNCHANGING_PAGES
-@@ -1010,6 +1010,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1010,6 +1011,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
                      view_imports.is_some() && !platform.imports_write_pages(),
                      u64::from(RGFX_FEATURE_IMPORT_ADDRESSES_LATER),
                  );
@@ -5573,7 +5867,7 @@ index 5a12a2070..9094c4b30 100644
              let features = u64::from(RGFX_FEATURE_CB_SUBMITTED)
                  | u64::from(RGFX_FEATURE_QUIET_SCHEDULED)
                  | u64::from(RGFX_FEATURE_SURFACE_ORDER)
-@@ -1056,7 +1063,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1056,7 +1064,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
                  )
                  | when(meshes, u64::from(RGFX_FEATURE_MESH_PIPELINES))
                  // A `Managed` buffer at its CPU copy's address ([`managed_at_copy`]).
@@ -5582,7 +5876,7 @@ index 5a12a2070..9094c4b30 100644
                  | when(
                      pool_ledger.is_some(),
                      RGFX_FEATURE_POOL | RGFX_FEATURE_POOL_ADDRESSES,
-@@ -1078,14 +1085,14 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1078,14 +1086,14 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
              // (**measured** on a MacBook Pro's UHD 630, docs/graphics-kext/design.md, Decided
              // 14): its textures over the surfaces the GPU draws and the CPU never locks (the
              // compositor's) lie in its own memory rather than over the guest's pages. A platform
@@ -5600,7 +5894,7 @@ index 5a12a2070..9094c4b30 100644
              } else {
                  0
              };
-@@ -1248,8 +1255,9 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1248,8 +1256,9 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
                      let mut decoders =
                          (video.guest_decoder_list()).unwrap_or_else(|| vt_decoders(&caps));
                      decoders.extend(video.guest_av1().map(|_| av1::vt_decoder()));
@@ -5611,7 +5905,7 @@ index 5a12a2070..9094c4b30 100644
                      vt = paravirt::Host::with_backend(decoders, Arc::new(backend), runtime);
                      if !encoders.is_empty() {
                          let backend = vt::VtEncoderBackend::new(
-@@ -1613,6 +1621,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1613,6 +1622,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
          }
      }
  
@@ -5625,7 +5919,7 @@ index 5a12a2070..9094c4b30 100644
      /// The region's first byte: BAR 2's memory, which the host maps into the guest, write-back.
      /// It stays mapped until the device and its window's GPU work have ended.
      pub fn region_base(&self) -> *mut u8 {
-@@ -1962,6 +1977,20 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1962,6 +1978,20 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
          entry::run(|| self.device.reset());
      }
  
@@ -5646,7 +5940,64 @@ index 5a12a2070..9094c4b30 100644
      /// Where the guest last put display `display`'s cursor's hot spot, in the display's pixels,
      /// each axis kept to 0 to 65535: (0, 0) before it moved it, after a reset, and for a display at
      /// or past the device's count. The host reads it at its `cursor_move`
-@@ -7418,7 +7447,10 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
+@@ -5941,6 +5971,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+     ) {
+         entry::run(|| {
+             let creating = Creating::of(&job, ticket);
++            let what = job.what().to_owned();
+             let again = if remade { None } else { job.again() };
+             let (compiled, fill) = stage::making(|| compile_refusing::<P>(&self.device, job));
+             match (fill, again) {
+@@ -5958,7 +5989,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+                     if remade && compiled.is_refused() {
+                         reims_vgpu_vulkan::answer::count_kind(compile::HELD_CREATE_REFUSED);
+                     }
+-                    self.settle(compiled, creating, &poster)
++                    self.settle(compiled, creating, &poster, what)
+                 }
+             }
+         });
+@@ -6001,6 +6032,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+             return;
+         }
+         let what = again.what().to_owned();
++        let text = what.clone();
+         let me = Arc::clone(self);
+         let settle = move || {
+             if end == FillEnd::Filled && me.pending.live(creating.ticket) {
+@@ -6012,7 +6044,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+                     if end != FillEnd::Filled {
+                         reims_vgpu_vulkan::answer::count_kind(compile::HELD_CREATE_REFUSED);
+                     }
+-                    me.settle(first, creating, &poster);
++                    me.settle(first, creating, &poster, text);
+                 });
+             }
+         };
+@@ -6027,11 +6059,13 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+     /// current thread ([`Self::post_reply`]) so ring 0 unblocks immediately, then submitting
+     /// [`Self::store_made`] (driver `finish` + table insert) as a lower-priority [`CompileKind::Finish`]
+     /// job so synchronous pipeline replies never wait behind unreferenced `vkCreate*Pipelines` work.
++    /// `what` is the create's description, which a slow finish names (`compile::slow_line`).
+     fn settle(
+         self: &Arc<Self>,
+         compiled: CompiledPipeline<P>,
+         creating: Creating,
+         poster: &CompletionPoster,
++        what: String,
+     ) {
+         self.post_reply(&compiled, creating, poster);
+         if compiled.is_refused() || !self.pending.live(creating.ticket) {
+@@ -6043,7 +6077,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+         let me = Arc::clone(self);
+         let store: crate::graphics::compile::CompileJob =
+             Box::new(move || entry::run(|| me.store_made(compiled, creating)));
+-        if let Err(store) = self.pool.submit(of, store) {
++        if let Err(store) = self.pool.submit_described(of, what, store) {
+             store();
+         }
+     }
+@@ -7418,7 +7452,10 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
  
  /// The decoders and encoders VideoToolbox's paravirtual path lists to a guest of `arch`, of the
  /// host's `decoders` and `encoders`: an arm64 guest's every one, as its hardware video takes this
@@ -5658,7 +6009,7 @@ index 5a12a2070..9094c4b30 100644
  /// hardware video stays AppleGVA's. Where the service is open, x86-64 macOS 26.7.2's VideoToolbox
  /// picks a listed paravirtual decoder or encoder of a codec over AppleGVA's (H.264 and HEVC
  /// sessions, their encodes and HEIC's tiles all went to it), drops AppleGVA's H.264 decoder and
-@@ -7430,11 +7462,13 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
+@@ -7430,11 +7467,13 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
  /// "VideoToolbox's paravirtual path on x86-64 guests").
  fn vt_lists(
      arch: GuestArch,
@@ -5672,7 +6023,7 @@ index 5a12a2070..9094c4b30 100644
          GuestArch::X86_64 => (Vec::new(), Vec::new()),
      }
  }
-@@ -8388,13 +8422,16 @@ fn scanout_sink<P: ApiPlatform>(
+@@ -8388,13 +8427,16 @@ fn scanout_sink<P: ApiPlatform>(
  }
  
  /// `SURFACE_CACHE_EVERY` where the platform caches every surface in the per-shape form (`shapes`,
@@ -5696,7 +6047,7 @@ index 5a12a2070..9094c4b30 100644
          RGFX_FEATURE_SURFACE_CACHE_EVERY
      } else {
          0
-@@ -8402,17 +8439,17 @@ fn cache_every(shapes: bool, pool: bool) -> u64 {
+@@ -8402,17 +8444,17 @@ fn cache_every(shapes: bool, pool: bool) -> u64 {
  }
  
  /// `MANAGED_AT_COPY` where the GPU shares the CPU's memory (`unified`), the platform keeps a pin
@@ -5725,6 +6076,84 @@ index 5a12a2070..9094c4b30 100644
          RGFX_FEATURE_MANAGED_AT_COPY
      } else {
          0
+diff --git a/crates/reims-vgpu/src/graphics/compile.rs b/crates/reims-vgpu/src/graphics/compile.rs
+index 84e38c1bf..a83900b12 100644
+--- a/crates/reims-vgpu/src/graphics/compile.rs
++++ b/crates/reims-vgpu/src/graphics/compile.rs
+@@ -222,6 +222,8 @@ use reims_vgpu_vulkan::exit_gate;
+ use reims_vgpu_vulkan::rt_platform;
+ use zerocopy::FromBytes;
+ 
++use crate::graphics::quiet::Quiet;
++
+ /// The fewest and most driver threads of a device's pool, which has one thread more
+ /// ([`driver_threads`]).
+ const MIN_THREADS: usize = 2;
+@@ -565,6 +567,8 @@ struct PoolState {
+     /// or create asked for it ([`CompilePool::prioritize`]): the finish one of them queues for an
+     /// asked id is asked for too.
+     compiling: Vec<(u64, bool)>,
++    /// WSmacOS: the finishes running that nobody has asked for, at a low priority on Windows.
++    quiet: Quiet,
+     /// The pool is gone (or stopped): the threads end once nothing waits.
+     closed: bool,
+     /// Each compile taken, in the order taken (tests only): a thread runs a compile only after it
+@@ -730,6 +734,9 @@ impl PoolState {
+         } else {
+             n.compiles += 1;
+         }
++        if kind == CompileKind::Finish && !queued.promoted {
++            self.quiet.begin(queued.of.obj_id);
++        }
+         if kind.limited() {
+             n.limited += 1;
+             if queued.of.creates_compute() {
+@@ -748,6 +755,7 @@ impl PoolState {
+     /// waited while it ran.
+     fn ended(&mut self, of: CompileOf) {
+         let (context, kind) = (of.context(), of.kind);
++        self.quiet.end();
+         if kind == CompileKind::Pipeline
+             && let Some(at) = self.compiling.iter().position(|&(id, _)| id == of.obj_id)
+         {
+@@ -1021,6 +1029,7 @@ impl CompilePool {
+         for (id, asked) in &mut state.compiling {
+             *asked |= ids.contains(id);
+         }
++        state.quiet.asked(ids);
+         // One held back for the host's memory may go now.
+         let beside = state.computes > 0;
+         drop(state);
+@@ -1260,8 +1269,28 @@ fn run(shared: &Shared, queued: Queued) {
+         made.map_or_else(String::new, |made| format!("; {made}")),
+         parts.unwrap_or_default(),
+     );
++    let took = ended.saturating_duration_since(started);
++    if pipeline.is_some() && took >= SLOW && SLOW_LINES.fetch_add(1, Ordering::Relaxed) < MOST_SLOW {
++        reims_vgpu_vulkan::core::logging::write_stderr(&slow_line(&text, took));
++    }
+     drop(taken);
+-    reims_vgpu_vulkan::os::make_ended(ended.saturating_duration_since(started));
++    reims_vgpu_vulkan::os::make_ended(took);
++}
++
++/// WSmacOS: from this time on a pipeline's compile is written on stderr with its functions'
++/// names, whatever the log's level: a user's log then says what the driver of a card that we do
++/// not own is slow with.
++const SLOW: Duration = Duration::from_secs(1);
++
++/// The lines a process writes of its slow compiles.
++const MOST_SLOW: usize = 60;
++
++/// The slow compiles so far.
++static SLOW_LINES: AtomicUsize = AtomicUsize::new(0);
++
++/// The line of a slow compile, `text` ([`in_flight_text`]).
++fn slow_line(text: &str, took: Duration) -> String {
++    format!("reims-vgpu: slow compile, {:.1} s: {text}\n", took.as_secs_f64())
+ }
+ 
+ /// Logs, where the compile lines are on ([`made_line_on`]), a command buffer's wait on its lane
 diff --git a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs b/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
 index 14cc3acf6..a43ca96da 100644
 --- a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
@@ -6695,6 +7124,153 @@ index ef4d9fc9c..1c54a6a1c 100644
  /// Copies the rows a 4:4:4 picture's `read` holds, luma, Cb and Cr, into `planes` of `surface`
  /// as [`copy_planes`] does: the luma as it lies, and Cb and Cr interleaved into the chroma plane,
  /// a Cb and a Cr sample of `sample` bytes for each luma sample, Cb first, as the surface's 4:4:4
+diff --git a/crates/reims-vgpu/src/graphics/quiet.rs b/crates/reims-vgpu/src/graphics/quiet.rs
+new file mode 100644
+index 000000000..3e5183f17
+--- /dev/null
++++ b/crates/reims-vgpu/src/graphics/quiet.rs
+@@ -0,0 +1,141 @@
++//! WSmacOS: the priority on Windows of a compile that nobody waits for ([`Quiet`]).
++//!
++//! A pipeline's finish spends its time in the driver's compiler, after the create's reply, on up to
++//! all of the pool's threads but one ([`super::compile`], "Threads left for other work"). Intel's
++//! Windows driver for an Iris Xe took 11.6 s for one compute pipeline and 45 s for twelve (read, a
++//! user's log). WSmacOS runs its process one class above normal, base priority 10, as its devices
++//! answer the guest's processors, which are threads of Windows of base priority 9, and the user's
++//! programs have 8. So that work went before the guest and before every program of Windows.
++//!
++//! So a finish taken from the queue runs two steps below its process's class, at 8, behind the guest
++//! and beside the programs of Windows, and at the class's own priority from the moment a command
++//! buffer or a create asks for its pipeline ([`Quiet::asked`]): what the guest waits for is never
++//! slower than before. With a processor free the steps change nothing. The other kinds of compile
++//! keep their priority: a process waits for a library and for a create's reply, and a command
++//! buffer's walk for what its pre-pass began.
++//!
++//! Every call is made under the pool's lock, so a thread is raised only while it runs the finish it
++//! was entered with. On other systems nothing changes.
++
++use reims_vgpu_vulkan::answer::count_measure;
++
++/// The code of the finishes begun at the low priority. No degradation.
++pub(crate) const QUIET_CODE: &str = "pipeline-finishes-quiet";
++
++/// The code of those raised as somebody asked for them while they ran. No degradation.
++pub(crate) const QUIET_ASKED_CODE: &str = "pipeline-finishes-quiet-asked";
++
++/// The finishes running at the low priority: each pipeline's id with its thread's.
++#[derive(Default)]
++pub(crate) struct Quiet(Vec<(u64, u32)>);
++
++impl Quiet {
++    /// The calling thread begins the finish of the pipeline `id`, for which nobody has asked.
++    pub(crate) fn begin(&mut self, id: u64) {
++        let thread = os::this_thread();
++        if os::set_low(thread, true) {
++            self.0.push((id, thread));
++            count_measure(QUIET_CODE);
++        }
++    }
++
++    /// Somebody waits for the pipelines `ids`.
++    pub(crate) fn asked(&mut self, ids: &[u64]) {
++        self.0.retain(|&(id, thread)| {
++            let asked = ids.contains(&id);
++            if asked {
++                os::set_low(thread, false);
++                count_measure(QUIET_ASKED_CODE);
++            }
++            !asked
++        });
++    }
++
++    /// The calling thread's compile ended: its next one begins at the usual priority.
++    pub(crate) fn end(&mut self) {
++        let this = os::this_thread();
++        if let Some(at) = self.0.iter().position(|&(_, thread)| thread == this) {
++            self.0.swap_remove(at);
++            os::set_low(this, false);
++        }
++    }
++}
++
++#[cfg(windows)]
++mod os {
++    use windows_sys::Win32::Foundation::CloseHandle;
++    use windows_sys::Win32::System::Threading::{
++        GetCurrentThreadId, OpenThread, SetThreadPriority, THREAD_PRIORITY_LOWEST,
++        THREAD_PRIORITY_NORMAL, THREAD_SET_LIMITED_INFORMATION,
++    };
++
++    /// The calling thread's id.
++    pub(super) fn this_thread() -> u32 {
++        // SAFETY: no arguments.
++        unsafe { GetCurrentThreadId() }
++    }
++
++    /// Gives `thread`, which runs, the priority two steps below its class's, or the class's back;
++    /// whether Windows took it.
++    pub(super) fn set_low(thread: u32, low: bool) -> bool {
++        let priority = if low { THREAD_PRIORITY_LOWEST } else { THREAD_PRIORITY_NORMAL };
++        // SAFETY: the id of a thread of this process, and a handle closed once, after its use.
++        unsafe {
++            let handle = OpenThread(THREAD_SET_LIMITED_INFORMATION, 0, thread);
++            if handle.is_null() {
++                return false;
++            }
++            let ok = SetThreadPriority(handle, priority);
++            CloseHandle(handle);
++            ok != 0
++        }
++    }
++}
++
++#[cfg(not(windows))]
++mod os {
++    pub(super) fn this_thread() -> u32 {
++        0
++    }
++
++    pub(super) fn set_low(_: u32, _: bool) -> bool {
++        false
++    }
++}
++
++#[cfg(all(test, windows))]
++mod tests {
++    use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
++
++    use super::*;
++
++    fn priority() -> i32 {
++        // SAFETY: the running thread's pseudo-handle.
++        unsafe { GetThreadPriority(GetCurrentThread()) }
++    }
++
++    /// A finish runs two steps lower until it ends
++    #[test]
++    fn a_finish_nobody_asked_for_runs_low_until_it_ends() {
++        let mut quiet = Quiet::default();
++        quiet.begin(7);
++        assert_eq!(priority(), -2);
++        quiet.asked(&[8]);
++        assert_eq!(priority(), -2);
++        quiet.end();
++        assert_eq!((priority(), quiet.0.len()), (0, 0));
++    }
++
++    /// Asked for from another thread, it goes on at the usual priority
++    #[test]
++    fn a_finish_asked_for_as_it_runs_is_raised() {
++        let mut quiet = Quiet::default();
++        quiet.begin(7);
++        std::thread::scope(|s| {
++            s.spawn(|| quiet.asked(&[3, 7]));
++        });
++        assert_eq!((priority(), quiet.0.len()), (0, 0));
++        quiet.end();
++        assert_eq!(priority(), 0);
++    }
++}
 diff --git a/crates/reims-vgpu/src/graphics/tests.rs b/crates/reims-vgpu/src/graphics/tests.rs
 index ae4aecec9..ecc5a163d 100644
 --- a/crates/reims-vgpu/src/graphics/tests.rs

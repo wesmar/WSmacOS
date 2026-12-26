@@ -100,6 +100,7 @@
 #define IDS_MI_FOLDER_REMOVE             11038
 #define IDS_MI_SHOW_WINDOW               11039
 #define IDS_MI_SHOW_MACOS                11040
+#define IDS_MI_HIDE_MACOS                11054
 #define IDS_MI_YOUR_APPS                 11041
 #define IDS_MI_MACOS_APPS                11042
 #define IDS_MI_TRAY_HIDE                 11043
@@ -196,6 +197,8 @@
 #define IDS_CURTAIN_DETAIL               14101
 #define IDS_CURTAIN_INSTALLING           14102
 #define IDS_CURTAIN_INSTALLING_DETAIL    14103
+#define IDS_INSTALL_LOGIN                14104
+#define IDS_INSTALL_LOGIN_NOTE           14105
 #define IDS_ERR_ALREADY                  12009
 #define IDS_ERR_GUEST_MEMORY             12010
 #define IDS_ERR_VM_PAUSE                 12011

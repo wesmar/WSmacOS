@@ -98,6 +98,7 @@
 11038=Paylaşımı durdur
 11039=WSmacOS’i aç
 11040=macOS’i göster
+11054=macOS’i gizle
 11041=Uygulamalarınız
 11042=macOS uygulamaları
 11043=Bu simgeyi gizle
@@ -172,6 +173,8 @@
 14085=macOS’te kullanıcı adı
 14086=Parola
 14087=Parola yeniden
+14104=Otomatik olarak oturum aç
+14105=Parolayı daha sonra macOS içinde değiştirirseniz macOS her başlangıçta parolayı sorar.
 14088=Kabul et ve yükle
 14089=Kullanıcı adı aksansız küçük harf ve rakam içerebilir ve bir harfle başlar.
 14090=Parola en az {} karakter olmalıdır.

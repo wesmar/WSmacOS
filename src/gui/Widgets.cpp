@@ -165,6 +165,7 @@ void DrawButton(const DRAWITEMSTRUCT& dis, const Fonts& f, const ButtonLook& loo
         case ButtonKind::Icon:
             if (hot || pressed) c.Fill(r, pressed ? Color::ControlPressed : Color::Hover, radius);
             break;
+        case ButtonKind::Check: break;  // its box alone
         default:
             if (!disabled && look.glowColor) {
                 const D2D1_COLOR_F& gl = *look.glowColor;
@@ -197,6 +198,19 @@ void DrawButton(const DRAWITEMSTRUCT& dis, const Fonts& f, const ButtonLook& loo
             }
         } else if (look.kind == ButtonKind::Icon) {
             c.Text(std::wstring(1, look.icon), r, Font::Icon, fg, Align::Center);
+        } else if (look.kind == ButtonKind::Check) {
+            const bool fromRight = FromRight(text);
+            const float side = f.F(18), top = std::floor((r.top + r.bottom - side) / 2), left = fromRight ? r.right - f.F(2) - side : r.left + f.F(2);
+            const D2D1_RECT_F box{left, top, left + side, top + side};
+            if (look.checked) {
+                c.Fill(box, disabled ? Color::ControlDisabled : pressed ? Color::AccentPressed : hot ? Color::AccentHot : Color::Accent, radius);
+                c.Text(std::wstring(1, Icon::Check), box, Font::IconSmall, disabled ? fg : Color::OnAccent, Align::Center);
+            } else {
+                c.Fill(box, disabled ? Color::ControlDisabled : pressed ? Color::ControlPressed : hot ? Color::ControlHot : Color::Control, radius);
+                c.Stroke(box, Color::InputStroke, radius);
+            }
+            if (fromRight) c.Text(text, {r.left, r.top, box.left - f.F(10), r.bottom}, Font::Body, fg, Align::Right);
+            else c.Text(text, {box.right + f.F(10), r.top, r.right, r.bottom}, Font::Body, fg);
         } else {
             // Icon + label, centred as one group.
             const float iconW = look.icon ? f.F(14) + f.F(8) : 0;

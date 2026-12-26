@@ -183,6 +183,7 @@ private:
 };
 
 // Text width without a render target (layout and menus measure before painting).
+[[nodiscard]] bool FromRight(std::wstring_view text);  // Arabic and Persian
 float TextWidth(const Fonts& fonts, Font font, std::wstring_view text);
 float TextHeight(const Fonts& fonts, Font font, std::wstring_view text, float width);  // wrapped
 

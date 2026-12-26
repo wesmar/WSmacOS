@@ -26,6 +26,7 @@ public:
     HMENU CreatePopup();  // context menus, owned by the bar as well
     // `column` starts a new column (long lists such as the languages).
     void AddItem(HMENU menu, UINT id, std::wstring text, std::wstring shortcut = {}, bool radio = false, bool column = false);
+    void SetText(HMENU menu, UINT id, std::wstring text);
     HMENU AddSubmenu(HMENU menu, std::wstring text);
     // blank: an empty row as high as an item (evens up the columns of a long menu);
     // column: it starts a new column.

@@ -3,7 +3,11 @@
 #include "resources/resource.h"
 #include <CommCtrl.h>
 #include <windowsx.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace WM::Ui {
 namespace {
@@ -13,6 +17,40 @@ constexpr UINT kIcon = 1;
 template <std::size_t N>
 void Copy(wchar_t (&field)[N], const std::wstring& text) {
     wcsncpy_s(field, text.c_str(), _TRUNCATE);
+}
+
+// The icon with an orange dot in its corner, cut out of the picture so that it is seen on every taskbar. As in WSA-Next.
+IconHandle WithDot(HICON base) {
+    ICONINFO info{};
+    if (!GetIconInfo(base, &info)) return {};
+    const Gdi<HBITMAP> color(info.hbmColor), mask(info.hbmMask);
+    BITMAP picture{};
+    if (!color || !GetObjectW(color.get(), sizeof picture, &picture) || picture.bmBitsPixel != 32) return {};
+    const int w = picture.bmWidth, h = picture.bmHeight;
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    BITMAPINFO format{};
+    format.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+    const HDC screen = GetDC(nullptr);
+    const bool read = GetDIBits(screen, color.get(), 0, static_cast<UINT>(h), pixels.data(), &format, DIB_RGB_COLORS) == h;
+    ReleaseDC(nullptr, screen);
+    if (!read) return {};
+    const float radius = static_cast<float>(w) * 0.21f, ring = radius + std::max(1.0f, static_cast<float>(w) * 0.07f);
+    const float left = static_cast<float>(w) - radius - 0.5f, top = static_cast<float>(h) - radius - 0.5f;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float away = std::hypot(static_cast<float>(x) + 0.5f - left, static_cast<float>(y) + 0.5f - top);
+            if (away >= ring + 0.5f) continue;
+            std::uint32_t& pixel = pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)];
+            const float dot = std::clamp(radius + 0.5f - away, 0.0f, 1.0f);
+            const float under = static_cast<float>(pixel >> 24) / 255.0f * (1.0f - std::clamp(ring + 0.5f - away, 0.0f, 1.0f)) * (1.0f - dot), all = dot + under;
+            const auto mixed = [&](float orange, int shift) {
+                return all > 0 ? static_cast<std::uint32_t>(std::lround((orange * dot + static_cast<float>(pixel >> shift & 0xFF) * under) / all)) << shift : 0u;
+            };
+            pixel = static_cast<std::uint32_t>(std::lround(all * 255.0f)) << 24 | mixed(0xF7, 16) | mixed(0x63, 8) | mixed(0x0C, 0);
+        }
+    const Gdi<HBITMAP> dotted(CreateBitmap(w, h, 1, 32, pixels.data()));
+    ICONINFO made{TRUE, 0, 0, mask.get(), dotted.get()};
+    return dotted ? IconHandle(CreateIconIndirect(&made)) : IconHandle();
 }
 
 }  // namespace
@@ -42,13 +80,27 @@ void TrayIcon::Show(bool shown) {
 void TrayIcon::Add() {
     auto data = Data(NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
     data.uCallbackMessage = kMessage;
-    IconHandle icon;
-    LoadIconMetric(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP), LIM_SMALL, icon.put());
+    const IconHandle icon = Icon();
     data.hIcon = icon.get();
     Copy(data.szTip, m_tip);
     Shell_NotifyIconW(NIM_ADD, &data);
     data.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &data);
+}
+
+IconHandle TrayIcon::Icon() const {
+    IconHandle icon;
+    LoadIconMetric(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP), LIM_SMALL, icon.put());
+    if (IconHandle dotted = m_dot && icon ? WithDot(icon.get()) : IconHandle()) return dotted;
+    return icon;
+}
+
+void TrayIcon::SetDot(bool dot) {
+    if (std::exchange(m_dot, dot) == dot || !m_shown) return;
+    auto data = Data(NIF_ICON);
+    const IconHandle icon = Icon();
+    data.hIcon = icon.get();
+    Shell_NotifyIconW(NIM_MODIFY, &data);
 }
 
 void TrayIcon::SetTip(const std::wstring& tip) {

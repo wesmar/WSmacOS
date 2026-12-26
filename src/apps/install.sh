@@ -11,7 +11,7 @@
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=en_US.UTF-8
 name=$1 bytes=$2
 user=$(stat -f %u /dev/console)
-[ "$user" -ge 500 ] || user=501
+[ "$user" -ge 500 ] || user=$(dscl . -list /Users UniqueID | awk '$2 > 500 && $1 !~ /^_/ { print $2 }' | sort -n | head -1)  # the oldest account
 home=$(eval echo "~$(id -un "$user")")
 box=$(mktemp -d /private/var/tmp/WSmacOS.XXXXXX) || exit 1
 mounted=

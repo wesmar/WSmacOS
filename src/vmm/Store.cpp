@@ -66,7 +66,9 @@ std::uint32_t FittingMemoryMb(std::uint32_t wanted) {
     MEMORYSTATUSEX memory{sizeof memory};
     GlobalMemoryStatusEx(&memory);
     const std::uint64_t free = memory.ullAvailPhys >> 20;
-    return std::min(wanted, Offered(kMemorySizesGb, (std::max(free, kSpared) - kSpared) / 1024) * 1024);
+    // Whole gigabytes, not only the sizes of the menu: with 14 GB free macOS gets 11 of the 12 it should have, not 8.
+    const std::uint64_t fits = std::max<std::uint64_t>((std::max(free, kSpared) - kSpared) / 1024, kMemorySizesGb[0]) * 1024;
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(wanted, fits));
 }
 
 std::uint32_t DefaultProcessors() {

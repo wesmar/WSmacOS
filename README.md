@@ -16,7 +16,7 @@ WSmacOS loads macOS from Apple's servers, installs it without a question and sta
 Your desktop then has Finder, Safari, Terminal and Xcode's command line tools beside your Windows programs.
 
 > [!IMPORTANT]
-> **0.1.0 is a first test version.** I have run it on two computers so far: one with an Intel Core Ultra 7 258V and Arc 140V,
+> **WSmacOS is young.** I test it on two computers: one with an Intel Core Ultra 7 258V and Arc 140V,
 > one with a Core i7-9750H and GeForce GTX 1650. If yours is different, you may be the first to try it there, and
 > [a report](#when-something-does-not-work) helps either way.
 
@@ -42,13 +42,13 @@ The [film on kvc.pl](https://kvc.pl/wsmacos) has all 60 pictures a second, this 
    on a Mac, in System Settings.
 
 **Your user in macOS.** The name and the password are your choice, none come with WSmacOS. This user is the administrator of
-macOS, and macOS logs in with it by itself. You change the password in macOS, in **System Settings › Users & Groups**. At the
-next start macOS then shows its login window, where you type the new one, and **Automatically log in as** on the same page of
-the settings brings the automatic login back.
+macOS, and macOS logs in with it by itself, unless you untick **Log in automatically** there. You change the password in
+macOS, in **System Settings › Users & Groups**. At the next start macOS then shows its login window, where you type the new
+one, and **Automatically log in as** on the same page of the settings brings the automatic login back.
 
 For that login macOS keeps the password in the file `/etc/kcpassword`, hardly scrambled. This is Apple's own way. In macOS only
 the administrator can read the file, but the disk of macOS is not encrypted: whoever can open `macos.vhdx` on your computer can
-read it as well. So take a password that you use nowhere else.
+read it as well. So take a password that you use nowhere else, or do without the automatic login: then there is no such file.
 
 ```mermaid
 %%{init: {"flowchart": {"curve": "basis"}} }%%
@@ -82,7 +82,8 @@ WSmacOS.exe shell sw_vers
 | Graphics | a card whose driver has Vulkan 1.3 |
 
 I built and measured WSmacOS on Windows 11 Pro with an Intel Core Ultra 7 258V and Arc 140V, and on Windows 11 Home with a
-Core i7-9750H, Intel UHD 630 and GeForce GTX 1650, where it chose the GeForce by itself. AMD processors have started macOS in
+Core i7-9750H, Intel UHD 630 and GeForce GTX 1650, where it chose the GeForce by itself. A user runs it on a
+Core i5-1135G7 with Iris Xe ([#2](https://github.com/wesmar/WSmacOS/issues/2)). AMD processors have started macOS in
 an emulator only, Zen 1 to Zen 5. A real AMD processor, AMD graphics cards and Windows 10 are meant to work and are
 **not proven yet** - reports are welcome.
 
@@ -117,10 +118,12 @@ architectures. An ARM64 version would be a port of its own and needs people with
 - **Memory and processors** choose themselves, about half of what the computer has, and less memory on a day when Windows
   has little left. You can set both
 - **An icon in the notification area** while macOS runs, with all of this in its menu
-- **Updates of WSmacOS** - it looks once a day whether there is a new version and installs it when you press **Update**.
+- **Hide macOS** - its window goes away and macOS runs on, until you press **Show macOS**
+- **Updates of WSmacOS** - it looks at every start and once a day whether there is a new version, and installs it when you press **Update**.
   You can turn that off in the menu **Help**
 - **Commands** - `WSmacOS.exe shell` runs a program of macOS in the terminal of Windows, as `wsl` does for Linux
-- **Sleep** - when Windows goes to sleep, macOS waits, and goes on with the right time when Windows is back
+- **Sleep and hibernation** - when Windows goes to sleep or hibernates, macOS waits, and goes on with the right time when
+  Windows is back. After 46 minutes of hibernation with macOS running, its network and the drive were there at once
 - **A clean end** - closing the window asks macOS to turn off, unsaved work is asked about, and Windows waits for it when
   it shuts down itself. When a program of macOS does not end, you see which one
 - **21 languages**, light and dark. A language is one text file in the folder `language`, so a better word for yours is
@@ -138,6 +141,8 @@ architectures. An ARM64 version would be a port of its own and needs people with
 
 Files through the clipboard, more than one display, hardware video for Chrome and Firefox, AV1.
 FileVault cannot be turned on. iCloud, iMessage and the App Store depend on Apple and are not promised.
+
+Homebrew's installer stops on every Mac without Apple Silicon, so it does here. [MacPorts](https://www.macports.org) works.
 
 ## What I measured
 

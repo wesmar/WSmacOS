@@ -1240,6 +1240,14 @@ void rvg_write_counts(void);
 // `text` is NULL, and `capacity` 0, or points to `capacity` writable bytes.
 size_t rvg_gpus(char *text, size_t capacity);
 
+// WSmacOS's local change: the main of the helper process that compiles a kernel too heavy for the
+// host's process, for a host that is its own helper and ships no `reims-vgpu-compile`. The host names
+// an argument of its own in the environment variable REIMS_VGPU_COMPILE_COMMAND before it creates a
+// device; the library then starts the host's executable with that argument and the device's UUID, and
+// that process calls this before it reads its standard input or writes to its standard output, and
+// exits with the code this answers. Calls back: never.
+int32_t rvg_compile_helper(void);
+
 // The device's region: its first byte, page-aligned, and, through `size` where it is not NULL,
 // its size, a power of two. The host maps it into the guest as BAR 2, once; it is memory of the
 // host's process (on Linux a shared mapping of a memfd of the library's, on macOS private

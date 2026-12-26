@@ -26,6 +26,7 @@ inline constexpr wchar_t kMachineSetting[] = L"Machine";
 // The program in macOS that did not end when macOS was asked to turn off, so that it stays on; empty: none, kCancelled:
 // somebody chose Cancel. A setting of the user: Settings::Watch tells when it changes.
 inline constexpr wchar_t kStaysSetting[] = L"MachineStays", kCancelled[] = L"*";
+inline constexpr wchar_t kMemoryGiven[] = L"MemoryGiven";  // MB, by the process of the machine at its start
 
 // The right to run the machine of this user, or to change what it is made of: one program at a time has it,
 // and false says that another one does. It is asked who has the mutex, not whether it exists: a program that was killed

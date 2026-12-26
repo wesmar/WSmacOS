@@ -32,9 +32,16 @@ struct Library {
     decltype(&rvg_quiesce_for_exit) quiesce = nullptr;
     decltype(&rvg_window_host) speak = nullptr;  // ours as well: we speak with the person, not the library
     decltype(&rvg_gpus) cards = nullptr;  // ours
+    decltype(&rvg_compile_helper) compile = nullptr;  // ours: this program as the library's helper, see main.cpp
 
     // `path` has to be a full path. The library stays loaded: its threads outlive the device.
     static Result<Library> Load(const std::wstring& path);
 };
+
+// A shader that is too heavy for the process of the machine is compiled in one of its own, which the
+// library starts, limits to 3 GB and 10 minutes, and ends with this process. That one is WSmacOS.exe too,
+// with this command and nothing else before it: its input and output belong to the library.
+inline constexpr wchar_t kCompileCommand[] = L"compile-shader";
+int CompileShader();
 
 }  // namespace WM::Gpu

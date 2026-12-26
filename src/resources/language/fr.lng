@@ -98,6 +98,7 @@
 11038=Ne plus partager
 11039=Ouvrir WSmacOS
 11040=Afficher macOS
+11054=Masquer macOS
 11041=Vos applications
 11042=Applications de macOS
 11043=Masquer cette icône
@@ -172,6 +173,8 @@
 14085=Nom d’utilisateur dans macOS
 14086=Mot de passe
 14087=Mot de passe, encore
+14104=Ouvrir la session automatiquement
+14105=Si vous changez plus tard le mot de passe dans macOS, macOS le demandera à chaque démarrage.
 14088=Accepter et installer
 14089=Le nom d’utilisateur peut contenir des minuscules sans accent et des chiffres, et commence par une lettre.
 14090=Le mot de passe doit avoir au moins {} caractères.

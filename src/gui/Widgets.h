@@ -15,7 +15,7 @@ namespace WM::Ui {
 // ---------------------------------------------------------------------------
 // Buttons (BS_OWNERDRAW, drawn from the parent's WM_DRAWITEM)
 // ---------------------------------------------------------------------------
-enum class ButtonKind { Standard, Accent, Combo, Expander, Icon };
+enum class ButtonKind { Standard, Accent, Combo, Expander, Icon, Check };
 
 struct ButtonLook {
     ButtonKind kind = ButtonKind::Standard;
@@ -26,6 +26,7 @@ struct ButtonLook {
     std::optional<D2D1_COLOR_F> iconColor;  // override icon colour when enabled
     std::optional<D2D1_COLOR_F> glowColor;  // active glow tint + border when enabled
     std::optional<D2D1_COLOR_F> iconHotColor;  // icon colour under the mouse, pressed or focused
+    bool checked = false;    // Check
 };
 
 // Shared selection treatment for the apps panel and device picker.

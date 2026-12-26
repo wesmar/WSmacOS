@@ -3,7 +3,7 @@ commit 2d78d33a4aeacb7a25ba39c3d42dea265a008d6a. Under the licence of that proje
 
 diff
 --- a/crates/metal2vulkan/src/cache/mod.rs	2026-12-23 21:19:32.760693300 +0100
-+++ b/crates/metal2vulkan/src/cache/mod.rs	2026-12-25 03:16:21.273501600 +0100
++++ b/crates/metal2vulkan/src/cache/mod.rs	2026-12-26 09:07:57.502870000 +0100
 @@ -60,7 +60,7 @@
  /// unchanged version, and its bless records the version. Independent of the crate's version and of
  /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
@@ -911,8 +911,28 @@ diff
      pub plane_copy_out_bytes: u64,
 diff
 --- a/crates/metal2vulkan-runtime/src/device.rs	2026-12-23 21:19:29.435232600 +0100
-+++ b/crates/metal2vulkan-runtime/src/device.rs	2026-12-25 02:03:43.445177400 +0100
-@@ -316,6 +316,10 @@
++++ b/crates/metal2vulkan-runtime/src/device.rs	2026-12-26 06:51:37.789156700 +0100
+@@ -290,12 +290,15 @@
+     pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
+     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
+     /// a draw reads an attachment of its pass with the image in the feedback layout, and sets the
+-    /// loop's enable, which every render pipeline takes as dynamic state, to the colour aspect
+-    /// where it reads one through the loop (`crate::render_encoder`).
++    /// loop's enable ([`loop_enable`](Self::loop_enable)), which every render pipeline takes as
++    /// dynamic state, to the colour aspect where it reads one through the loop
++    /// (`crate::render_encoder`).
+     pub(crate) feedback_loop: bool,
+     /// `VK_EXT_attachment_feedback_loop_dynamic_state`'s command, where device creation enabled the
+-    /// attachment feedback loop ([`feedback_loop`](Self::feedback_loop)): each draw sets the loop's
+-    /// enable through it where it changes (`crate::command::Building::loop_needed`).
++    /// extension (`floor::Capabilities::loop_dynamic`): each draw sets the loop's
++    /// enable through it where it changes (`crate::command::Building::loop_needed`). None on a
++    /// device with the loop ([`feedback_loop`](Self::feedback_loop)) and without the extension,
++    /// whose render pipelines each take the loop's create flag ([`loop_flag`](Self::loop_flag)).
+     pub(crate) loop_enable: Option<ash::ext::attachment_feedback_loop_dynamic_state::Device>,
+     /// Device creation enabled the tile image's colour read (`floor::Capabilities::
+     /// tile_image_color_read`): every render content is lowered under
+@@ -316,6 +319,10 @@
      /// The driver drops a drawless colour resolve of a loaded attachment
      /// (`floor::DriverBug::DrawlessResolve`).
      pub(crate) drawless_resolve: bool,
@@ -923,7 +943,7 @@ diff
      /// The driver-bug row `floor::DriverBug::RasterOrderWrites` applies to the device's driver
      /// (`floor::Capabilities::driver_bugs`): such a read misses what a pipeline without the order's
      /// flag wrote ([`misses_unflagged`](Self::misses_unflagged)).
-@@ -867,6 +871,10 @@
+@@ -867,6 +874,10 @@
      /// For the device tests: exercise the drawless colour resolve row on any driver.
      #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
      pub(crate) drawless_resolve: bool,
@@ -934,7 +954,29 @@ diff
      /// For the device tests: the view of a device that reports its features otherwise, taking
      /// some away. The floor's check decides on them as this leaves them (`floor::check_without`),
      /// so device creation enables none that is taken away, and the translator's description and
-@@ -1376,6 +1384,11 @@
+@@ -1069,9 +1080,11 @@
+         if capabilities.feedback_loop {
+             features = features
+                 .push_next(&mut feedback_loop)
+-                .push_next(&mut feedback_loop_dynamic)
+                 .push_next(&mut local_read);
+         }
++        if capabilities.loop_dynamic {
++            features = features.push_next(&mut feedback_loop_dynamic);
++        }
+         if capabilities.tile_image_color_read {
+             features = features.push_next(&mut tile_image);
+         }
+@@ -1261,7 +1274,7 @@
+         let mesh = (capabilities.extensions)
+             .contains(&ash::ext::mesh_shader::NAME)
+             .then(|| ash::ext::mesh_shader::Device::new(vk_instance, &device));
+-        let loop_enable = (capabilities.feedback_loop).then(|| {
++        let loop_enable = (capabilities.loop_dynamic).then(|| {
+             ash::ext::attachment_feedback_loop_dynamic_state::Device::new(vk_instance, &device)
+         });
+         let sample_locations = (capabilities.extensions)
+@@ -1376,6 +1389,11 @@
              .contains(&DriverBug::DrawlessResolve);
          #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
          let drawless_resolve = drawless_resolve || options.drawless_resolve;
@@ -946,7 +988,7 @@ diff
          let core = Arc::new(Core {
              instance,
              physical: raw,
-@@ -1399,6 +1412,7 @@
+@@ -1399,6 +1417,7 @@
              raster_order: capabilities.raster_order,
              separate_input_stores,
              drawless_resolve,
@@ -954,6 +996,23 @@ diff
              raster_order_writes: (capabilities.driver_bugs).contains(&DriverBug::RasterOrderWrites),
              render_passes,
              capture_replay: match capabilities.buffer_device_address_capture_replay {
+@@ -2608,6 +2627,16 @@
+         !lowers || self.extended_textures.load(Ordering::Relaxed)
+     }
+ 
++    /// The create flag of every render pipeline of a content's: the colour feedback loop's on a
++    /// device with the loop ([`feedback_loop`](Self::feedback_loop)) and without its dynamic state
++    /// ([`loop_enable`](Self::loop_enable)), none elsewhere.
++    pub(crate) fn loop_flag(&self) -> vk::PipelineCreateFlags {
++        match self.feedback_loop && self.loop_enable.is_none() {
++            true => vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT,
++            false => vk::PipelineCreateFlags::empty(),
++        }
++    }
++
+     /// The home layout of an image whose use's own layout is `wanted`: the general layout where
+     /// device creation enabled unified image layouts ([`unified_layouts`](Self::unified_layouts)),
+     /// in which every use of the image is as fast as in its own (Vulkan's `unifiedImageLayouts`);
 diff
 --- a/crates/metal2vulkan-runtime/src/driver_bugs.rs	2026-12-23 21:19:29.437530600 +0100
 +++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs	2026-12-25 02:54:24.782338500 +0100
@@ -1019,8 +1078,21 @@ diff
  /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's
 diff
 --- a/crates/metal2vulkan-runtime/src/floor.rs	2026-12-23 21:19:29.447752200 +0100
-+++ b/crates/metal2vulkan-runtime/src/floor.rs	2026-12-25 03:16:30.747247400 +0100
-@@ -1255,12 +1255,17 @@
++++ b/crates/metal2vulkan-runtime/src/floor.rs	2026-12-26 07:14:23.438804900 +0100
+@@ -162,8 +162,10 @@
+ /// through the loop, none for any other, and `VK_KHR_dynamic_rendering_local_read`, through which
+ /// a by-region barrier inside the rendering orders a read through the loop at the fragment's own
+ /// pixel after the draws before it. Device creation enables the three, with their features, where
+-/// the device lists the three and reports the three features, and none of them otherwise. A
+-/// device without them, one with the loop's two alone included, reads attachments through a copy
++/// the device lists the three and reports the three features. A device without the dynamic state
++/// alone (Intel's driver for Windows) takes the other two, and its render pipelines the loop's
++/// create flag instead (`Capabilities::loop_dynamic`). A device without one of those two, one with
++/// the loop's two alone included, enables none of them, reads attachments through a copy
+ /// of the image, and renders every pass through a render pass object
+ /// (`Capabilities::feedback_loop`).
+ pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[
+@@ -1255,12 +1257,17 @@
  
  /// What the translator's description of the device states as enabled: each feature of
  /// `capabilities` device creation enables ([`ENABLED`]) that the translator names, and each
@@ -1040,7 +1112,7 @@ diff
              enables.features.insert(name);
          }
      }
-@@ -1367,10 +1372,10 @@
+@@ -1367,10 +1374,10 @@
      /// with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fails on every other device of it.
      /// Measured on a UHD Graphics 630 at 101.2140.
      CaptureReplay,
@@ -1054,7 +1126,7 @@ diff
      /// The contents of a multisample texture with a stencil are refused there
      /// ([`Limit::TextureContentsSamples`](crate::Limit::TextureContentsSamples)), as their samples
      /// pass through such a copy.
-@@ -1401,6 +1406,21 @@
+@@ -1401,6 +1408,21 @@
      /// draws nothing. The encoder resolves such colours by `vkCmdResolveImage`
      /// where both images support the transfer in the attachment format.
      DrawlessResolve,
@@ -1076,7 +1148,84 @@ diff
  }
  
  /// No Metal counterpart: one item of the floor that a device lacks.
-@@ -2235,7 +2255,11 @@
+@@ -1554,17 +1576,23 @@
+     /// fragment's pixel can use an input attachment and other reads use a copy of the image.
+     /// Kept for the consumers that report it; the runtime reads it nowhere.
+     pub attachment_reads: bool,
+-    /// The device lists the three of [`ATTACHMENT_READ_EXTENSIONS`] and reports their three
+-    /// features (`attachmentFeedbackLoopLayout`, `attachmentFeedbackLoopDynamicState` and
++    /// The device lists the loop's layout and the local reads of [`ATTACHMENT_READ_EXTENSIONS`]
++    /// and reports their two features (`attachmentFeedbackLoopLayout` and
+     /// `dynamicRenderingLocalRead`), which device creation then enables: a draw reads an
+     /// attachment through the attachment feedback loop, the feedback layout its image moves to,
+-    /// and sets the loop's enable, which every render pipeline takes as dynamic state, to the
+-    /// colour aspect where it reads an attachment through the loop and to none elsewhere; a read
++    /// where its pipeline has the loop ([`loop_dynamic`](Self::loop_dynamic)); a read
+     /// at its fragments' own pixels after draws Metal orders before it waits on one by-region
+-    /// barrier inside the rendering, which local reads allow. Without all three, every pass
++    /// barrier inside the rendering, which local reads allow. Without both, every pass
+     /// renders through a render pass object and draws can read through input attachments or
+     /// a copy of the image.
+     pub feedback_loop: bool,
++    /// [`feedback_loop`](Self::feedback_loop) holds and the device lists the loop's dynamic state
++    /// and reports `attachmentFeedbackLoopDynamicState`, which device creation then enables: every
++    /// render pipeline takes the loop's enable as dynamic state, and a draw sets it to the colour
++    /// aspect where it reads an attachment through the loop and to none elsewhere. Where the loop
++    /// holds without it, every render pipeline is made with the colour loop's create flag
++    /// (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) and no draw sets anything.
++    pub loop_dynamic: bool,
+     /// The device reports `bufferDeviceAddressCaptureReplay`, and its driver is not one of
+     /// [`DriverBug::CaptureReplay`]: device creation enables the feature, every allocation of the
+     /// pool and its buffer are made with the capture-replay flags, and a block of the pool can be
+@@ -1663,6 +1691,7 @@
+             dual_source_blend,
+             attachment_reads,
+             feedback_loop,
++            loop_dynamic,
+             buffer_device_address_capture_replay,
+             tile_image_color_read,
+             unified_layouts,
+@@ -1691,6 +1720,7 @@
+             .field("dual_source_blend", dual_source_blend)
+             .field("attachment_reads", attachment_reads)
+             .field("feedback_loop", feedback_loop)
++            .field("loop_dynamic", loop_dynamic)
+             .field(
+                 "buffer_device_address_capture_replay",
+                 buffer_device_address_capture_replay,
+@@ -2117,12 +2147,20 @@
+     // The floor's limits hold the sampled-texture array's second elements
+     // (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads attachments.
+     let attachment_reads = true;
+-    let feedback_loop = ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| listed(name))
+-        && (ATTACHMENT_READS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
++    let dynamic = ash::ext::attachment_feedback_loop_dynamic_state::NAME;
++    let mut loop_dynamic = listed(dynamic)
++        && (reported.feedback_loop_dynamic).attachment_feedback_loop_dynamic_state == vk::TRUE;
++    let feedback_loop = (ATTACHMENT_READ_EXTENSIONS.iter())
++        .all(|&name| name == dynamic || listed(name))
++        && reported.feedback_loop.attachment_feedback_loop_layout == vk::TRUE
++        && reported.local_read.dynamic_rendering_local_read == vk::TRUE;
++    loop_dynamic &= feedback_loop;
+     if feedback_loop {
+         for feature in ATTACHMENT_READS {
+-            *(feature.field)(&mut features) = vk::TRUE;
++            *(feature.field)(&mut features) = *(feature.field)(&mut reported);
+         }
++        let enable = &mut features.feedback_loop_dynamic;
++        enable.attachment_feedback_loop_dynamic_state = loop_dynamic.into();
+     }
+     let tile_image_color_read = feedback_loop
+         && TILE_IMAGE_EXTENSIONS.iter().all(|&name| listed(name))
+@@ -2223,6 +2261,7 @@
+         dual_source_blend: features.core.dual_src_blend == vk::TRUE,
+         attachment_reads,
+         feedback_loop,
++        loop_dynamic,
+         buffer_device_address_capture_replay: capture_replay,
+         tile_image_color_read,
+         unified_layouts,
+@@ -2235,9 +2274,16 @@
              .chain(
                  OPTIONAL_EXTENSIONS
                      .iter()
@@ -1086,12 +1235,27 @@ diff
 +                        extension != ash::ext::shader_stencil_export::NAME
 +                            || !device.driver_bugs.contains(&DriverBug::RasterIndexes)
 +                    }),
++            )
++            .chain(
++                (ATTACHMENT_READ_EXTENSIONS.iter())
++                    .filter(|&&name| feedback_loop && (loop_dynamic || name != dynamic)),
              )
-             .chain(ATTACHMENT_READ_EXTENSIONS.iter().filter(|_| feedback_loop))
+-            .chain(ATTACHMENT_READ_EXTENSIONS.iter().filter(|_| feedback_loop))
              .chain(RASTER_ORDER_EXTENSIONS.iter().filter(|_| raster_order))
+             .chain(BORDER_SWIZZLE_EXTENSIONS.iter().filter(|_| border_swizzle))
+             .chain(BARYCENTRIC_EXTENSIONS.iter().filter(|_| barycentric))
 diff
 --- a/crates/metal2vulkan-runtime/src/pass.rs	2026-12-23 21:19:29.457977300 +0100
-+++ b/crates/metal2vulkan-runtime/src/pass.rs	2026-12-25 02:03:43.466642300 +0100
++++ b/crates/metal2vulkan-runtime/src/pass.rs	2026-12-26 08:23:35.526403600 +0100
+@@ -264,7 +264,7 @@
+     /// a texture of any usage, and so does the runtime into a colour texture whose format the
+     /// device's optimal image renders, into one in place over a buffer whose format the device's
+     /// linear tiling renders, and into one in place over a buffer of the runtime's own memory
+-    /// whose linear image does not render, through the texture's resolve image, which the pass's
++    /// whose linear image does not render, or over one in host memory's import, through the texture's resolve image, which the pass's
+     /// end copies into the buffer (a copy Metal does not make, [`Metrics::resolve_copies`]); into
+     /// one made without `RenderTarget` usage whose image has no attachment usage and that has no
+     /// resolve image, such as a texture in place over a dma-buf's import, it is
 @@ -634,6 +634,8 @@
      pub(crate) copy: Option<ResolveCopy>,
      /// Where it resolves into a marked plane in a pass that mixes it ([`mixes_linear`]): the
@@ -1209,9 +1373,82 @@ diff
          // (VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857).
          let mut samples = vk::SampleCountFlags::empty();
 diff
+--- a/crates/metal2vulkan-runtime/src/render.rs	2026-12-23 21:19:29.474165700 +0100
++++ b/crates/metal2vulkan-runtime/src/render.rs	2026-12-26 07:14:29.072146200 +0100
+@@ -3721,6 +3721,7 @@
+         let core = &self.core;
+         let mut linked = vk::PipelineLibraryCreateInfoKHR::default().libraries(libraries);
+         let mut info = vk::GraphicsPipelineCreateInfo::default()
++            .flags(core.loop_flag())
+             .push_next(&mut linked)
+             .layout(self.layout(inputs));
+         if let (Some(pass), _) = self.form(inputs) {
+@@ -3890,9 +3891,10 @@
+                         | vk::DynamicState::PRIMITIVE_RESTART_ENABLE
+                 ))
+         };
+-        // Where device creation enabled the attachment feedback loop, its enable: each draw sets
+-        // the colour aspect where it reads an attachment through the loop, none elsewhere
+-        // (`crate::render_encoder`), so a pipeline takes no create flag of the loop's.
++        // Where device creation enabled the attachment feedback loop's dynamic state, its enable:
++        // each draw sets the colour aspect where it reads an attachment through the loop, none
++        // elsewhere (`crate::render_encoder`), so a pipeline takes no create flag of the loop's.
++        // A device with the loop and without that state takes the flag (`Core::loop_flag`).
+         let states: Vec<vk::DynamicState> = (DYNAMIC.iter().copied().filter(assembled))
+             .chain(
+                 fixed
+@@ -3900,7 +3902,7 @@
+                     .then_some(vk::DynamicState::RASTERIZER_DISCARD_ENABLE),
+             )
+             .chain(
+-                core.feedback_loop
++                (core.loop_enable.is_some())
+                     .then_some(vk::DynamicState::ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT),
+             )
+             .chain(
+@@ -3947,6 +3949,7 @@
+             None => info.push_next(&mut rendering),
+         };
+         let mut info = info
++            .flags(core.loop_flag())
+             .stages(&stages)
+             .viewport_state(&viewport)
+             .rasterization_state(&rasterization)
+@@ -3987,7 +3990,8 @@
+             });
+         }
+         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
+-        let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
++        let flags = info.flags | vk::PipelineCreateFlags::LIBRARY_KHR;
++        let info = info.flags(flags).push_next(&mut library);
+         created_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+             let info = info.push_next(feedback);
+             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
+diff
 --- a/crates/metal2vulkan-runtime/src/render_encoder.rs	2026-12-23 21:19:29.477085200 +0100
-+++ b/crates/metal2vulkan-runtime/src/render_encoder.rs	2026-12-25 02:03:43.469137100 +0100
-@@ -8336,6 +8336,10 @@
++++ b/crates/metal2vulkan-runtime/src/render_encoder.rs	2026-12-26 06:51:28.885681600 +0100
+@@ -60,8 +60,9 @@
+ //! that layout; the pass's second barrier moves the whole image home. While it is there, every
+ //! draw of the pass reads the image's textures through their elements in that layout
+ //! (`crate::arrays`). Every render pipeline takes the loop's enable as dynamic state
+-//! (`VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT`) and no create flag of the loop's, so
+-//! no draw makes a pipeline for the loop. Each draw sets it
++//! (`VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT`) and no create flag of the loop's, or
++//! on a device without that state (Intel's driver for Windows) the colour loop's create flag, so
++//! no draw makes a pipeline for the loop. Each draw sets the state
+ //! (`vkCmdSetAttachmentFeedbackLoopEnableEXT`) to the colour aspect where it reads an attachment
+ //! through the loop (a texture that reaches the attachment, a texture whose image the pass moved,
+ //! read through its element in the feedback layout, or a colour the fragment function fetches
+@@ -6385,7 +6386,7 @@
+                 decided: looped,
+                 named,
+             });
+-            if core.feedback_loop {
++            if core.loop_enable.is_some() {
+                 let held = building.loop_held();
+                 let bits = held.map(vk::ImageAspectFlags::as_raw);
+                 assert_eq!(
+@@ -8336,6 +8337,10 @@
                  .filter(|s| s.copy_out)
                  .map(|s| s.barrier(s.layout, out(s))),
          );
@@ -1222,7 +1459,7 @@ diff
          let device = &core.device;
          if self.begun {
              // SAFETY: the command buffer is inside the pass's rendering, which nothing else
-@@ -8398,15 +8402,16 @@
+@@ -8398,15 +8403,16 @@
          for s in self.pass.stand_ins().filter(|s| s.copy_out) {
              // SAFETY: the command buffer records outside any rendering and keeps the plane's
              // texture, which holds the stand-in, until it retires; the stand-in is in the
@@ -1242,7 +1479,7 @@ diff
                      &[s.region(self.pass.reach, false)],
                  )
              };
-@@ -8414,6 +8419,15 @@
+@@ -8414,6 +8420,15 @@
              building.wrote_memory();
              building.owe_pass();
          }
@@ -1260,8 +1497,8 @@ diff
          // planes as attachments, each channel the device's conversion of its `float` to the
 diff
 --- a/crates/metal2vulkan-runtime/src/tests/device.rs	2026-12-23 21:19:29.534810700 +0100
-+++ b/crates/metal2vulkan-runtime/src/tests/device.rs	2026-12-25 03:09:05.728764300 +0100
-@@ -703,7 +703,13 @@
++++ b/crates/metal2vulkan-runtime/src/tests/device.rs	2026-12-26 07:12:35.493724200 +0100
+@@ -703,11 +703,20 @@
              floor::OPTIONAL_EXTENSIONS
                  .iter()
                  .copied()
@@ -1274,11 +1511,20 @@ diff
 +                    name != export || !physical.check().expect("the floor").driver_bugs.contains(&row)
 +                }),
          );
-         // The attachment reads' extensions, where device creation took them.
+-        // The attachment reads' extensions, where device creation took them.
++        // The attachment reads' extensions, where device creation took them: the dynamic state's
++        // only where the device has it.
          if device.core().feedback_loop {
+-            expected.extend(floor::ATTACHMENT_READ_EXTENSIONS);
++            let dynamic = ash::ext::attachment_feedback_loop_dynamic_state::NAME;
++            let taken = |&&name: &&&std::ffi::CStr| name != dynamic || device.core().loop_enable.is_some();
++            expected.extend(floor::ATTACHMENT_READ_EXTENSIONS.iter().filter(taken));
+         }
+         if device.core().raster_order {
+             expected.extend(floor::RASTER_ORDER_EXTENSIONS);
 diff
 --- a/crates/metal2vulkan-runtime/src/tests/draw.rs	2026-12-23 21:19:29.541057300 +0100
-+++ b/crates/metal2vulkan-runtime/src/tests/draw.rs	2026-12-25 02:54:24.789426200 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/draw.rs	2026-12-26 07:12:35.497475600 +0100
 @@ -155,6 +155,7 @@
          VisibilityResultMode, Winding,
      };
@@ -1317,6 +1563,40 @@ diff
      /// The state of `d` on `device`, its main pipelines not made yet.
      pub(crate) fn unfinished(
          name: &str,
+@@ -4490,7 +4514,11 @@
+             };
+             let unlooped = |events: Vec<LoopEvent>| -> Vec<LoopEvent> {
+                 match looped {
+-                    true => events,
++                    true if device.core().loop_enable.is_some() => events,
++                    // The loop without its dynamic state: no draw sets anything.
++                    true => (events.into_iter())
++                        .filter(|event| !matches!(event, LoopEvent::Set(_)))
++                        .collect(),
+                     false => (events.into_iter())
+                         .filter(|event| matches!(event, LoopEvent::Draw { .. }))
+                         .map(|_| drew(false))
+@@ -4725,7 +4753,7 @@
+             encoder.end_encoding();
+             assert_eq!(
+                 sets(&command_buffer),
+-                if looped {
++                if device.core().loop_enable.is_some() {
+                     vec![none, unread]
+                 } else {
+                     vec![unread]
+@@ -4773,9 +4801,10 @@
+                         .unwrap_or_else(|| panic!("{name}: no draw through the loop: {events:?}"));
+                     let set = (events[..at].iter().rev())
+                         .find(|event| matches!(event, LoopEvent::Set(_)));
++                    let colour = LoopEvent::Set(vk::ImageAspectFlags::COLOR.as_raw());
+                     assert_eq!(
+                         set,
+-                        Some(&LoopEvent::Set(vk::ImageAspectFlags::COLOR.as_raw())),
++                        (device.core().loop_enable.is_some()).then_some(&colour),
+                         "{name}: the enable the reading draw draws with: {events:?}"
+                     );
+                 }
 diff
 --- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs	2026-12-23 21:19:29.541698300 +0100
 +++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs	2026-12-25 02:54:24.789426200 +0100
@@ -1418,6 +1698,47 @@ diff
          // device made by the runtime could have.
          let Ok(with) =
 diff
+--- a/crates/metal2vulkan-runtime/src/tests/floor.rs	2026-12-23 21:19:29.551976000 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/floor.rs	2026-12-26 07:12:35.500039700 +0100
+@@ -2136,11 +2136,22 @@
+         .attachment_feedback_loop_dynamic_state = vk::FALSE;
+     assert_eq!(
+         answer(&device),
+-        (true, false, 0, 0),
+-        "the three extensions listed, the dynamic state's feature unreported: the copy"
++        (true, true, 2, 2),
++        "the three extensions listed, the dynamic state's feature unreported: the loop by the \
++         pipelines' create flag"
+     );
+     let mut device = at_the_floor();
+     layout(&mut device);
++    local_read(&mut device);
++    assert_eq!(
++        answer(&device),
++        (true, true, 2, 2),
++        "the layout and local reads without the dynamic state: the loop by the pipelines' create \
++         flag"
++    );
++    assert!(!decide(&device).unwrap_or_else(|below| panic!("{below}")).loop_dynamic);
++    let mut device = at_the_floor();
++    layout(&mut device);
+     dynamic(&mut device);
+     local_read(&mut device);
+     device.features.local_read.dynamic_rendering_local_read = vk::FALSE;
+diff
+--- a/crates/metal2vulkan-runtime/src/tests/held_loop_reads.rs	2026-12-23 21:19:29.567398100 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/held_loop_reads.rs	2026-12-26 07:12:35.498024000 +0100
+@@ -168,7 +168,8 @@
+                     decided,
+                     named: decided,
+                 };
+-                let set = |aspects| looped.then_some(LoopEvent::Set(aspects));
++                let dynamic = device.core().loop_enable.is_some();
++                let set = |aspects| dynamic.then_some(LoopEvent::Set(aspects));
+                 let none = vk::ImageAspectFlags::NONE.as_raw();
+                 let colour = vk::ImageAspectFlags::COLOR.as_raw();
+                 let want: Vec<LoopEvent> = match through_slot {
+diff
 --- a/crates/metal2vulkan-runtime/src/tests/in_place_reads.rs	2026-12-23 21:19:29.577061900 +0100
 +++ b/crates/metal2vulkan-runtime/src/tests/in_place_reads.rs	2026-12-25 02:54:24.789426200 +0100
 @@ -824,6 +824,9 @@
@@ -1432,9 +1753,12 @@ diff
                  let queue = device.new_command_queue(4).unwrap();
 diff
 --- a/crates/metal2vulkan-runtime/src/tests/labels.rs	2026-12-23 21:19:29.583688600 +0100
-+++ b/crates/metal2vulkan-runtime/src/tests/labels.rs	2026-12-25 02:04:12.525664300 +0100
-@@ -1173,6 +1173,9 @@
++++ b/crates/metal2vulkan-runtime/src/tests/labels.rs	2026-12-26 08:23:10.190261700 +0100
+@@ -1171,8 +1171,12 @@
+     ResolveDrawlessStays = "resolve_drawless_stays",
+     ResolveOneAspect = "resolve_one_aspect",
      ResolveOver = "resolve_over",
++    ResolveOverHost = "resolve_over_host",
      ResolveOverRow = "resolve_over_row",
      ResolveOverView = "resolve_over_view",
 +    ResolveOverViewRow = "resolve_over_view_row",
@@ -1500,8 +1824,129 @@ diff
              let quarter = |x: u32, y: u32| match x < DRAWN && y < DRAWN {
 diff
 --- a/crates/metal2vulkan-runtime/src/tests/resolve.rs	2026-12-23 21:19:29.668230100 +0100
-+++ b/crates/metal2vulkan-runtime/src/tests/resolve.rs	2026-12-25 02:06:58.836365900 +0100
-@@ -1537,7 +1537,7 @@
++++ b/crates/metal2vulkan-runtime/src/tests/resolve.rs	2026-12-26 08:23:35.526403600 +0100
+@@ -766,6 +766,120 @@
+         run(name, &command_buffer);
+     }
+ 
++    /// The pass of a guest whose memory the device imports, which Metal resolves: 300 x 300, a
++    /// 4-sample `BGRA8Unorm_sRGB` colour beside a 4-sample `Depth32Float_Stencil8` depth and
++    /// stencil, every load `Load`, the colour resolved into a one-sample `BGRA8Unorm_sRGB` texture
++    /// of `ShaderRead` usage over a buffer in host memory's import, its rows 1,280 bytes apart. In
++    /// place there, its linear image has no attachment usage, so the pass resolves into the
++    /// texture's resolve image and copies its texels into the import. The host reads the clear
++    /// there within one code, and every byte past a row's texels as it wrote it; a blit that reads
++    /// the texture in a later command buffer answers the same bytes.
++    #[test]
++    fn every_device_resolves_a_loaded_pass_into_a_shader_read_texture_over_host_memory() {
++        use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
++        const WALK: u32 = 300;
++        const ROW: u64 = WALK as u64 * 4;
++        const PITCH: u64 = 1_280;
++        each_device(Label::ResolveOverHost, |name, _, device| {
++            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
++                println!("resolve_over_host: {name}: imports no host memory; skipped");
++                return;
++            };
++            let format = PixelFormat::BGRA8UnormSRGB;
++            let color = four_of(name, &device, format, WALK)
++                .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
++            let Ok(depth) = four_of(name, &device, PixelFormat::Depth32FloatStencil8, WALK) else {
++                println!("{name}: no 4-sample Depth32Float_Stencil8");
++                return;
++            };
++            let len = (PITCH * u64::from(WALK)).next_multiple_of(alignment);
++            let (pointer, mapping) = host_memory(len, alignment);
++            // SAFETY: the test's allocation, which no command uses yet.
++            unsafe { pointer.as_ptr().write_bytes(0xee, len as usize) };
++            let (release, released) = releasing();
++            // SAFETY: the memory is the test's, allocated until it frees it after the import's
++            // release.
++            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
++                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
++            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
++            let index = IndexClass::Texture.range().start;
++            (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
++            let mut td = TextureDescriptor::new(TextureType::Type2D, format, WALK, WALK);
++            td.usage = TextureUsage::SHADER_READ;
++            let over = (buffer.new_texture(&td, Some(index), 0, PITCH))
++                .unwrap_or_else(|error| panic!("{name}: a texture over host memory: {error}"));
++            let in_place = over.copied_over().is_none();
++            let attached = |load: LoadAction| {
++                let mut p = pass(&color, None);
++                p.color_attachments[0].load_action = load;
++                p.depth_attachment.texture = Some(depth.clone());
++                p.depth_attachment.load_action = load;
++                p.depth_attachment.store_action = StoreAction::Store;
++                p.stencil_attachment.texture = Some(depth.clone());
++                p.stencil_attachment.load_action = load;
++                p.stencil_attachment.store_action = StoreAction::Store;
++                p
++            };
++            let mut first = attached(LoadAction::Clear);
++            first.color_attachments[0].clear_color = CLEAR;
++            first.color_attachments[0].store_action = StoreAction::Store;
++            let mut walk = attached(LoadAction::Load);
++            walk.color_attachments[0].store_action = StoreAction::MultisampleResolve;
++            walk.color_attachments[0].resolve_texture = Some(over.clone());
++            let before = device.counters().metrics();
++            passes(name, &device, &[&first, &walk]);
++            let after = device.counters().metrics();
++            assert_eq!(after.resolves - before.resolves, 1, "{name}: one resolve");
++            assert_eq!(
++                after.resolve_copies - before.resolve_copies,
++                u64::from(in_place),
++                "{name}: in place {in_place}: the copy out of its resolve image"
++            );
++            // SAFETY: the test's allocation, which no command writes any more.
++            let bytes = unsafe { std::slice::from_raw_parts(pointer.as_ptr(), len as usize) };
++            let mut texels = Vec::new();
++            for row in bytes.chunks(PITCH as usize).take(WALK as usize) {
++                let (row, past) = row.split_at(ROW as usize);
++                texels.extend_from_slice(row);
++                assert!(
++                    past.iter().all(|&byte| byte == 0xee),
++                    "{name}: the bytes past a row's texels as the host wrote them"
++                );
++            }
++            cleared(name, &texels);
++            let out_len = ROW * u64::from(WALK);
++            let out_block = (device.take_block(MemoryClass::Shared, out_len))
++                .unwrap_or_else(|error| panic!("{name}: {error}"));
++            let out = (device.new_buffer(out_block.id, 0, out_len, None)).expect("a buffer");
++            let queue = device.new_command_queue(1).expect("a queue");
++            let command_buffer = queue.command_buffer().expect("a command buffer");
++            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
++            let layout = BufferLayout {
++                offset: 0,
++                bytes_per_row: ROW,
++                bytes_per_image: 0,
++            };
++            (encoder.copy_from_texture_to_buffer(
++                &over,
++                TexturePlace::default(),
++                [WALK, WALK, 1],
++                &out,
++                layout,
++            ))
++            .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
++            encoder.end_encoding();
++            run(name, &command_buffer);
++            let contents = out.contents().expect("Shared");
++            // SAFETY: the buffer's bytes, which no command writes any more.
++            let read = unsafe { std::slice::from_raw_parts(contents.as_ptr(), out_len as usize) };
++            assert!(read == texels, "{name}: a blit reads what the host does");
++            println!("resolve_over_host: {name}: in place {in_place}");
++            drop((walk, first, queue, command_buffer, over, out, out_block, buffer, import));
++            wait_until(&device, "the release", || released.load(std::sync::atomic::Ordering::SeqCst));
++            free(mapping);
++        });
++    }
++
+     /// The options of a device that takes the driver-bug row `DriverBug::DrawlessResolve`.
+     fn drawless_row() -> crate::DeviceOptions {
+         crate::DeviceOptions {
+@@ -1537,7 +1651,7 @@
      /// image fits. A separate resolve must use the view's format as a direct one does.
      #[test]
      fn every_device_resolves_into_an_srgb_view_over_a_linear_buffer() {
@@ -1510,7 +1955,7 @@ diff
              const SIZE: u32 = 600;
              let format = PixelFormat::BGRA8Unorm;
              let srgb = PixelFormat::BGRA8UnormSRGB;
-@@ -1571,6 +1571,8 @@
+@@ -1571,6 +1685,8 @@
                  .image_usage()
                  .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
              let in_place = over.copied_over().is_none();
@@ -1519,7 +1964,7 @@ diff
              println!("{name}: pitch {pitch}, in place {in_place}, separate resolve {separate}");
              let view = over
                  .new_texture_view(srgb, td.texture_type, 0..1, 0..1, Some(index + 1))
-@@ -1610,10 +1612,11 @@
+@@ -1610,10 +1726,11 @@
                          unsafe { std::slice::from_raw_parts(sentinel.as_ptr(), 256) },
                          &[0xee; 256]
                      );
@@ -1535,7 +1980,7 @@ diff
                  }
              }
              assert_eq!(
-@@ -1624,13 +1627,114 @@
+@@ -1624,13 +1741,114 @@
                  let before = counters.metrics().image_view_creates.count;
                  let (a, _) = over.resolve_attachment(0, 0, 1).expect("linear attachment");
                  let (b, _) = view.resolve_attachment(0, 0, 1).expect("sRGB attachment");
@@ -1556,8 +2001,8 @@ diff
 +            resolve_view_format: true,
 +            ..Default::default()
 +        }
-     }
- 
++    }
++
 +    /// Four samples of `BGRA8Unorm_sRGB` cleared to [`CLEAR`] resolve into an sRGB view of a
 +    /// `BGRA8Unorm` 2D array as the sRGB codes of the clear: into one level and slice, in a texture
 +    /// at home in each layout its usage gives, and into two slices at once, in that place alone,
@@ -1646,8 +2091,8 @@ diff
 +        };
 +        each_device(Label::ResolveViewPlaces, body);
 +        each_device_with(Label::ResolveViewPlacesRow, view_format_row, body);
-+    }
-+
+     }
+ 
 +
      /// The module's resolve depth plane, read of a 3D resolve texture alone, as Metal with its
      /// validation layer off reads it (probe `resolve_depth_planes.m` in the conformance crate):
@@ -1776,7 +2221,7 @@ diff
              released: Mutex::new(None),
 diff
 --- a/crates/metal2vulkan-runtime/src/texture.rs	2026-12-23 21:19:29.746714000 +0100
-+++ b/crates/metal2vulkan-runtime/src/texture.rs	2026-12-25 02:10:34.795560000 +0100
++++ b/crates/metal2vulkan-runtime/src/texture.rs	2026-12-26 08:23:35.505532100 +0100
 @@ -145,6 +145,11 @@
      pub storage_mode: StorageMode,
      /// `swizzle`: each channel's source as shaders read it.
@@ -1932,8 +2377,19 @@ diff
              first: vk::ImageLayout::UNDEFINED,
              // No move home until the consumer acquires it.
              homed: AtomicBool::new(true),
-@@ -3324,7 +3352,7 @@
-         let resolving = (own && !resolved && plan.resolves).then(|| {
+@@ -3318,13 +3346,14 @@
+                 shadow: Mutex::new(None),
+             })
+         });
+-        // In place in the runtime's own memory with no attachment usage, where the plan's optimal
+-        // image takes it, a pass resolves into such an image and copies it into the bytes.
+-        let own = laid_over && matches!(laid, Some(Laid::Own));
+-        let resolving = (own && !resolved && plan.resolves).then(|| {
++        // In place in the runtime's own memory or in host memory's import with no attachment usage,
++        // where the plan's optimal image takes it, a pass resolves into such an image and copies it
++        // into the bytes, through the buffer of the memory, the import's as any other command's.
++        let copied_into = laid_over && matches!(laid, Some(Laid::Own | Laid::HostMemory));
++        let resolving = (copied_into && !resolved && plan.resolves).then(|| {
              Box::new(Resolving {
                  made: (d, shape, plan.resolved()),
 -                image: Mutex::new(None),
@@ -1941,7 +2397,7 @@ diff
              })
          });
          // A heap's texture's image is placed among its heap's resources, linked with those whose
-@@ -3369,7 +3397,7 @@
+@@ -3369,7 +3398,7 @@
              usage: made_usage,
              view_formats: plan.view_formats.clone(),
              cube: plan.cube,
@@ -1950,7 +2406,7 @@ diff
              first,
              imported,
              // Unmoved, it owes the uploads no move (`crate::alias`).
-@@ -4565,6 +4593,27 @@
+@@ -4565,6 +4594,27 @@
      memory_types: u32,
      /// The fd the block holds of its dma-buf ([`dma_buf_fd`]).
      dma_buf: Option<i32>,
@@ -1978,7 +2434,7 @@ diff
  }
  
  impl Ground {
-@@ -4592,6 +4641,19 @@
+@@ -4592,6 +4642,19 @@
              bytes: memory.bytes(),
              memory_types: 1 << memory_type,
              dma_buf: dma_buf_fd(block),
@@ -1998,7 +2454,7 @@ diff
          }
      }
  
-@@ -4616,6 +4678,10 @@
+@@ -4616,6 +4679,10 @@
              bytes: len,
              memory_types,
              dma_buf: None,
@@ -2009,7 +2465,7 @@ diff
          })
      }
  }
-@@ -4894,7 +4960,8 @@
+@@ -4894,7 +4961,8 @@
  }
  
  /// The bytes from its first texel that a render target over a buffer may reach in place: its own
@@ -2019,7 +2475,7 @@ diff
  /// or a resolve of an attachment may read and write back any byte of the subresource bound for it
  /// (Vulkan's load and store operations), the bytes of its rows that are not texels among them, so
  /// the attachment's backing must fit within both the texture's own rows and the buffer.
-@@ -6321,7 +6388,7 @@
+@@ -6321,7 +6389,7 @@
          usage,
          view_formats: Vec::new(),
          cube: false,
@@ -2028,7 +2484,7 @@ diff
          first: vk::ImageLayout::UNDEFINED,
          homed: AtomicBool::new(false),
          released: Mutex::new(None),
-@@ -6409,6 +6476,7 @@
+@@ -6409,6 +6477,7 @@
          at,
          bytes_per_row,
          reach,
@@ -2036,7 +2492,7 @@ diff
          ..
      } = bind
      else {
-@@ -6421,7 +6489,9 @@
+@@ -6421,7 +6490,9 @@
      };
      // SAFETY: the caller's contract.
      let layout = unsafe { device.get_image_subresource_layout(image, color) };
@@ -2047,7 +2503,7 @@ diff
          && requirements.memory_type_bits & memory_types != 0
          && at
              .checked_add(requirements.size)
-@@ -6819,6 +6889,57 @@
+@@ -6819,6 +6890,57 @@
      }
  }
  
@@ -2105,7 +2561,7 @@ diff
  /// The explicit `DRM_FORMAT_MOD_LINEAR` image `image`'s own import of the dma-buf `fd` names, of
  /// the dma-buf import's `len` bytes, dedicated to the image, with the block's import's allocate
  /// flags ([`memory::payload_flags`]), in one of `memory_types` where the fd's query and the image
-@@ -6978,7 +7099,7 @@
+@@ -6978,7 +7100,7 @@
      laid: Laid,
  ) -> OverBind {
      let at = ground.at + offset;
@@ -2114,7 +2570,7 @@ diff
      let reach = render_reach(rows, ground.length - offset);
      let dma_buf = (ground.dma_buf).filter(|_| matches!(laid, Laid::DmaBuf { explicit: true }));
      OverBind {
-@@ -6993,6 +7114,13 @@
+@@ -6993,6 +7115,13 @@
              reach: (usage.contains(TextureUsage::RENDER_TARGET) || plan.linear_resolves)
                  .then_some(reach),
              dma_buf,
@@ -2128,7 +2584,7 @@ diff
          },
          acquired: (laid.handle()).map(|_| (ground.buffer, ground.base + at)),
          span: dma_buf.map(|_| reach),
-@@ -7062,6 +7190,11 @@
+@@ -7062,6 +7191,11 @@
          bytes_per_row: u64,
          reach: Option<u64>,
          dma_buf: Option<i32>,
@@ -2140,7 +2596,7 @@ diff
      },
      /// `offset` in `heap`, whose block of `block_len` bytes and of the memory class `class` lies
      /// at `base` in the allocation `memory`.
-@@ -7105,9 +7238,16 @@
+@@ -7105,9 +7239,16 @@
      }
  }
  
@@ -2158,7 +2614,7 @@ diff
  /// `dedicated`: the device requires an allocation of its own for the image.
  ///
  /// Err: [`Gap::HeapTexture`] where the image requires an allocation of its own or does not take
-@@ -7128,7 +7268,9 @@
+@@ -7128,7 +7269,9 @@
      let granularity = core.granularity.max(1);
      Ok(SizeAndAlign {
          size: requirements.size.next_multiple_of(granularity),
@@ -2169,7 +2625,7 @@ diff
      })
  }
  
-@@ -7278,7 +7420,12 @@
+@@ -7278,7 +7421,12 @@
              }?;
              (Backing::OverImport(memory), memory, 0)
          } else if let Bind::InPlace {
@@ -2183,7 +2639,7 @@ diff
          } = bind
          {
              let own = dedicated.requires_dedicated_allocation != vk::FALSE;
-@@ -7286,7 +7433,18 @@
+@@ -7286,7 +7434,18 @@
              if let Some(cause) = unsafe { unfit(device, image, &requirements, own, bind) } {
                  return Err(Unmade::Unfit(cause));
              }
@@ -2203,7 +2659,20 @@ diff
          } else if let Bind::Heap {
              memory,
              class,
-@@ -10277,7 +10435,8 @@
+@@ -10192,9 +10351,9 @@
+     /// a buffer of the runtime's own memory included (`Plan::linear_resolves`). A texture in place
+     /// over a buffer of the runtime's own memory whose linear image takes none (its linear tiling
+     /// does not render its format, or its attachment backing exceeds its own rows or its buffer),
+-    /// where its plan's optimal image does, resolves into its resolve image (`Resolved`, made at
+-    /// its first resolve), as do its renderable views, with the copy the pass's end
+-    /// makes of it into the buffer's bytes, a copy Metal does not make.
++    /// or over one in host memory's import, where its plan's optimal image does, resolves into its
++    /// resolve image (`Resolved`, made at its first resolve), as do its renderable views, with the
++    /// copy the pass's end makes of it into the buffer's bytes, a copy Metal does not make.
+     ///
+     /// Err: [`Gap::RenderPass`] of [`RenderPassKind::ResolveUsage`] for a texture whose image has
+     /// none and that has no resolve image: a depth or stencil texture made without `RenderTarget`
+@@ -10277,7 +10436,8 @@
      /// mixes the plane with another attachment renders or resolves into in the plane's place
      /// (`crate::pass`), made at the first such pass in that format (counted in
      /// [`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins) and its bytes), kept with the
@@ -2213,7 +2682,7 @@ diff
      ///
      /// Err: what a 2D Private render target of the texture's pixel format and that size refuses
      /// as [`Device::new_texture`] makes it; [`Gap::RenderPass`] of [`RenderPassKind::TextureType`]
-@@ -10285,16 +10444,21 @@
+@@ -10285,16 +10445,21 @@
      /// [`Error::Vulkan`] where its image or view cannot be made.
      fn stand_in(&self, a: &Attachment) -> Result<(vk::ImageView, vk::Image), Error> {
          let object = self.object();
@@ -2242,7 +2711,7 @@ diff
          d.usage = TextureUsage::RENDER_TARGET;
          d.storage_mode = StorageMode::Private;
          let (shape, usage) = own_checks(&d)?;
-@@ -10320,6 +10484,8 @@
+@@ -10320,6 +10485,8 @@
          let mut stand_in = StandIn {
              core: Arc::clone(core),
              format: plan.format,
@@ -2251,7 +2720,7 @@ diff
              image,
              backing,
              bytes,
-@@ -10330,11 +10496,10 @@
+@@ -10330,11 +10497,10 @@
              base_mip_level: 0,
              level_count: 1,
              base_array_layer: 0,
@@ -2265,7 +2734,7 @@ diff
          // attachment usage that a render target's plan gives it; a refusal frees it as
          // `stand_in` drops.
          stand_in.view = unsafe { image_view(core, image, kind, a.format, identity, range, None) }?;
-@@ -10343,6 +10508,15 @@
+@@ -10343,6 +10509,15 @@
          Ok(kept)
      }
  
@@ -2281,7 +2750,7 @@ diff
      /// `level` and the `layers` slices from `slice` of the texture, or a 3D texture's depth plane
      /// `plane`, as a render pass attachment, as [`attachment`] views them, whatever its usage: the
      /// caller checked that its image has the attachment usage.
-@@ -10474,7 +10648,7 @@
+@@ -10474,7 +10649,7 @@
              format,
              word,
              samples: vk::SampleCountFlags::from_raw(d.sample_count),
@@ -2290,7 +2759,7 @@ diff
              view_usage: usage.unwrap_or(image.usage),
          })
      }
-@@ -12396,8 +12570,8 @@
+@@ -12396,8 +12571,8 @@
      /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
      /// times a texel's, unrounded, at the largest of Metal's alignment of 16, the device's
      /// texel-buffer offset alignment for the format
@@ -2301,7 +2770,7 @@ diff
      ///
      /// Err: as [`Buffer::new_texture`] of the descriptor, but for the index and the buffer's
      /// layout.
-@@ -12409,7 +12583,7 @@
+@@ -12409,7 +12584,7 @@
          let texel = u64::from(form.bytes);
          Ok(SizeAndAlign {
              size: u64::from(d.width) * texel,
@@ -2310,7 +2779,7 @@ diff
          })
      }
  
-@@ -12863,7 +13037,10 @@
+@@ -12863,7 +13038,10 @@
              usage: made.usage,
              view_formats: made.view_formats,
              cube: false,

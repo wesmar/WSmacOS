@@ -87,7 +87,11 @@ void MainWindow::OnLine(Vmm::MachineProcess::Line line) {
         SetStatus(Level::Info, std::move(line.text), false);
         return;
     }
+    const bool blocked = line.text == Text::Get(IDS_LOG_MICROPHONE_BLOCKED) || line.text == Text::Get(IDS_LOG_CAMERA_BLOCKED);
     if (line.level == Level::Error) SetStatus(line.level, line.text);
+    else if (blocked) SetStatus(Level::Warning, line.text);
+    // Each of these once as long as nobody opens the window: a program of macOS may try the microphone every second.
+    if ((line.level == Level::Error || blocked) && !IsWindowVisible(m_hwnd) && std::exchange(m_notified, line.text) != line.text) m_tray.Notify(Config::kAppTitle, line.text);
     if (m_installed && line.text == Text::Get(IDS_LOG_ANSWERS)) m_apps.OnAnswers();
     Log(line.level, std::move(line.text));
 }
@@ -164,9 +168,23 @@ void MainWindow::UpdateControls() {
         }
         InvalidateRect(button, nullptr, FALSE);
     }
+    FollowPicture();
     FollowPreview();
     if (focused && Can(next)) SetFocus(GetDlgItem(m_hwnd, static_cast<int>(next)));
     InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void MainWindow::FollowPicture() {
+    const DWORD process = Running() ? m_machine.id() : 0;
+    m_pictureWatch.Follow(process);
+    m_pictureSeen = process && Vmm::PictureSeen(process);
+    const HWND button = GetDlgItem(m_hwnd, CmdShowPicture);
+    const std::wstring text = Text::Get(m_pictureSeen ? IDS_MI_HIDE_MACOS : IDS_MI_SHOW_MACOS);
+    wchar_t now[128]{};
+    if (std::wstring_view(now, static_cast<std::size_t>(GetWindowTextW(button, now, static_cast<int>(std::size(now))))) == text) return;
+    m_looks[CmdShowPicture].kind = m_pictureSeen ? ButtonKind::Standard : ButtonKind::Accent;
+    SetWindowTextW(button, text.c_str());
+    InvalidateRect(button, nullptr, FALSE);
 }
 
 void MainWindow::FollowPreview() {
@@ -185,14 +203,22 @@ void MainWindow::SetStatus(Level level, std::wstring text, bool announce) {
 }
 
 void MainWindow::StatusFromState() {
+    m_memoryNow = MemoryNow();
     if (m_errand) SetStatus(Level::Info, Text::Get(m_errand));
     else if (Installing()) SetStatus(Level::Info, Text::Get(IDS_STATUS_INSTALLING));
+    else if (m_machine.running() && m_memoryNow < m_store.memoryMb()) SetStatus(Level::Warning, Text::Format(IDS_LOG_LESS_MEMORY, m_memoryNow / 1024, m_store.memoryMb() / 1024));
     else if (m_machine.running()) SetStatus(Level::Success, Text::Get(IDS_STATUS_RUNNING));
     else if (!Able()) SetStatus(Level::Error, Text::Get(IDS_STATUS_UNABLE));
     else if (!Can(CmdStart) && !Can(CmdInstall)) SetStatus(Level::Warning, Text::Get(IDS_STATUS_PARTS));
     else SetStatus(Level::Info, Text::Get(m_installed ? IDS_STATUS_READY : IDS_STATUS_ABSENT));
     Animate();
     UpdateTray();
+}
+
+// Less than what was chosen, on a day when Windows needs much of it.
+std::uint32_t MainWindow::MemoryNow() const {
+    const DWORD given = Settings::ReadDword(Vmm::kMemoryGiven, 0);
+    return m_machine.running() && !Installing() && given ? std::min<std::uint32_t>(given, m_store.memoryMb()) : m_store.memoryMb();
 }
 
 // Nobody pays for a movement that nobody sees.
@@ -228,6 +254,7 @@ std::wstring MainWindow::MachineText() const {
 // Notification area
 // ---------------------------------------------------------------------------
 void MainWindow::Reveal() {
+    m_notified.clear();
     ShowWindow(m_hwnd, IsIconic(m_hwnd) ? SW_RESTORE : SW_SHOW);
     SetForegroundWindow(m_hwnd);
 }
@@ -247,8 +274,10 @@ void MainWindow::UpdateTray() {
     std::wstring tip = std::wstring(Config::kAppTitle) + L"\n";
     if (Installing() || m_errand) tip += Text::Get(m_errand ? m_errand : IDS_TRAY_INSTALLING) + (m_percent ? std::format(L": {}%", *m_percent) : std::wstring());
     else tip += Text::Get(m_machine.running() ? IDS_TRAY_RUNNING : m_installed ? IDS_TRAY_OFF : IDS_STATUS_ABSENT);
-    if (m_machine.running() && !m_errand) tip += L"\n" + Text::Format(IDS_MACHINE_SIZE, m_store.memoryMb() / 1024, m_store.processors());
+    if (m_machine.running() && !m_errand) tip += L"\n" + Text::Format(IDS_MACHINE_SIZE, MemoryNow() / 1024, m_store.processors());
+    if (!m_newer.empty()) tip += L"\n" + Text::Format(IDS_UPDATE_FOUND, m_newer);
     m_tray.SetTip(tip);
+    m_tray.SetDot(!m_newer.empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -281,8 +310,9 @@ void MainWindow::OnCommand(UINT id) {
         else StopMachine(true);
         break;
     case CmdShowWindow: Reveal(); break;
-    case CmdShowPicture:
-        if (!Vmm::ShowPicture(m_machine.id())) SetStatus(Level::Info, Text::Get(IDS_STATUS_BLIND));
+    case CmdShowPicture:  // what its text says
+        if (m_pictureSeen && Vmm::HidePicture(m_machine.id())) Log(Level::Info, Text::Get(IDS_LOG_KEEPS));
+        else if (!Vmm::ShowPicture(m_machine.id())) SetStatus(Level::Info, Text::Get(IDS_STATUS_BLIND));
         break;
     case CmdTray:
         m_tray.Show(!m_tray.shown());
@@ -385,6 +415,9 @@ void MainWindow::InstallSystem() {
                    {.label = Text::Get(IDS_INSTALL_USER), .value = Setup::UserName(person), .cue = {}},
                    {.label = Text::Get(IDS_INSTALL_PASSWORD), .value = {}, .cue = {}, .secret = true},
                    {.label = Text::Get(IDS_INSTALL_REPEAT), .value = {}, .cue = {}, .secret = true}};
+    spec.option = Text::Get(IDS_INSTALL_LOGIN);
+    spec.optionNote = Text::Get(IDS_INSTALL_LOGIN_NOTE);
+    spec.optionOn = true;
     spec.ok = Text::Get(IDS_INSTALL_AGREE);
     spec.width = 520;
     spec.validate = [](const std::vector<std::wstring>& values) -> std::optional<std::wstring> {
@@ -395,7 +428,9 @@ void MainWindow::InstallSystem() {
     };
     const DialogResult answer = RunDialog(m_hwnd, spec);
     if (answer.button != 1) return;
-    if (Launch({L"install", L"--user", answer.values[1], L"--full-name", answer.values[0], L"--password", L"-"}, ToUtf8(answer.values[2]) + "\n"))
+    std::vector<std::wstring> arguments{L"install", L"--user", answer.values[1], L"--full-name", answer.values[0], L"--password", L"-"};
+    if (!answer.option) arguments.push_back(L"--no-auto-login");
+    if (Launch(std::move(arguments), ToUtf8(answer.values[2]) + "\n"))
         Log(Level::Info, Text::Get(IDS_STATUS_INSTALLING));
 }
 
@@ -423,6 +458,7 @@ void MainWindow::MoveSystem() {
 }
 
 void MainWindow::UpdateProgram() {
+    if (!IsWindowVisible(m_hwnd)) Reveal();  // chosen in the menu of the icon
     if (!Setup::Update::CanInstall()) return OpenInBrowser(Setup::Update::Page().c_str());
     if (m_machine.running()) return SetStatus(Level::Warning, Text::Get(IDS_UPDATE_RUNNING));
     if (Confirm(m_hwnd, Text::Format(IDS_UPDATE_HEADING, m_newer), Text::Get(IDS_UPDATE_MESSAGE), Text::Get(IDS_BTN_UPDATE))) Launch({L"update", L"--yes"}, {});
@@ -430,6 +466,8 @@ void MainWindow::UpdateProgram() {
 
 void MainWindow::OnUpdate(const Result<std::wstring>& version, bool asked) {
     if (version && std::exchange(m_newer, *version) != *version) {
+        RebuildMenus();
+        UpdateTray();
         Layout();
         m_access.ChildrenChanged();
     }
@@ -464,7 +502,11 @@ void MainWindow::StopMachine(bool leave) {
     spec.ok = Text::Get(installing ? IDS_BTN_BREAK : IDS_BTN_STOP);
     if (!installing) spec.extra = Text::Get(IDS_BTN_CUT);
     const int answer = RunDialog(m_hwnd, spec).button;
-    if (!answer || !m_machine.running()) return;
+    if (!answer) return;
+    if (!m_machine.running()) {  // macOS was faster than the answer
+        if (leave) DestroyWindow(m_hwnd);
+        return;
+    }
     m_leaving = leave;
     const bool cut = installing || answer == 2;
     m_machine.Stop(cut);

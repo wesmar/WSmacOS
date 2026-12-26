@@ -117,7 +117,7 @@ std::string Script(const Wanted& wanted, const Files& files) {
     const InputSources keyboard = KeyboardLayouts();
     return "FILES=" + Quoted(kShared + files.setup.filename().wstring()) + "DISK=" + Quoted(std::to_wstring(wanted.diskBytes)) + "NAME=" + Quoted(wanted.user) +
            "FULLNAME=" + Quoted(wanted.fullName.empty() ? wanted.user : wanted.fullName) + "PASSWORD=" + Quoted(wanted.password) +
-           "LOGIN=" + Base64(LoginPassword(wanted.password)) + "\nKEYBOARD=" + std::to_string(KeyboardShape()) + "\nLANGUAGE=" + Quoted(language) +
+           "LOGIN=" + (wanted.autoLogin ? Base64(LoginPassword(wanted.password)) : std::string()) + "\nKEYBOARD=" + std::to_string(KeyboardShape()) + "\nLANGUAGE=" + Quoted(language) +
            "LOCALE=" + Quoted(locale) + "ZONE=" + Quoted(TimeZone()) + "LAYOUTS=" + Quoted(keyboard.enabled) + "LAYOUT=" + Quoted(keyboard.selected) + EmbeddedText(IDR_SETUP);
 }
 
@@ -147,7 +147,10 @@ public:
         } else if (const auto percent = value("Preparing: ")) {
             const double part = std::atof(std::string(*percent).c_str()) / 100;
             if (part >= 1) m_prepared = true;
-            Tell(Stage::Prepare, part);
+            TellPrepared(part);
+        } else if (const auto moved = value("@moved ")) {
+            // The package comes to the disk and is read back; in bytes that is 2.3 packages with Tahoe.
+            if (m_package) TellPrepared(std::min(std::strtod(std::string(*moved).c_str(), nullptr) / 2.3 / static_cast<double>(m_package), 0.99));
         } else if (value("@done")) {
             m_done = true;
             Tell(Stage::Finish, 1);
@@ -157,15 +160,25 @@ public:
         } else Say(L"macOS: " + FromUtf8(line));
         return false;
     }
+    void SetPackage(std::uint64_t bytes) noexcept { m_package = bytes; }
     // The disk for macOS has its installer now, and Recovery is of no more use.
     [[nodiscard]] bool prepared() const noexcept { return m_prepared; }
     [[nodiscard]] bool done() const noexcept { return m_done; }
     [[nodiscard]] const std::wstring& failure() const noexcept { return m_failure; }
 
 private:
+    // Two measures of the same work, Apple's and that of the disk: what is further counts.
+    void TellPrepared(double part) {
+        if (m_stage != Stage::Prepare || part < m_part) return;
+        m_part = part;
+        Tell(Stage::Prepare, part);
+    }
+
     const ProgressFn& m_progress;
     const LogFn& m_log;
     Stage m_stage = Stage::Disks;
+    std::uint64_t m_package = 0;  // bytes
+    double m_part = 0;
     int m_longest = 0;
     std::atomic<bool> m_prepared = false, m_done = false;  // the machine asks from another thread
     std::wstring m_failure;
@@ -251,6 +264,7 @@ Result<> Install(const Wanted& wanted, const Vmm::Requests& requests, const Prog
     const auto identity = Identity::Of(files.identity);
     if (!identity) return Fail(identity.error());
     if (auto loaded = Load(files, reporter, ending.token()); !loaded) return loaded;
+    reporter.SetPackage(std::filesystem::file_size(files.setup / Config::kInstallerPackage, error));
     if (auto made = MakeDisks(wanted, files, reporter); !made) return made;
     BootDisk start({wanted.folder, files.newDisk, wanted.memoryMb, wanted.processors}, *identity);
     if (auto made = start.MakeForInstallation(files.setup / Config::kRecoveryImage); !made) return made;

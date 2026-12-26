@@ -98,6 +98,7 @@
 11038=Parar de compartilhar
 11039=Abrir o WSmacOS
 11040=Mostrar o macOS
+11054=Ocultar o macOS
 11041=Seus aplicativos
 11042=Aplicativos do macOS
 11043=Ocultar este ícone
@@ -172,6 +173,8 @@
 14085=Nome de usuário no macOS
 14086=Senha
 14087=Repita a senha
+14104=Fazer login automaticamente
+14105=Se você alterar a senha no macOS mais tarde, o macOS vai pedi-la a cada inicialização.
 14088=Aceitar e instalar
 14089=O nome de usuário pode ter letras minúsculas sem acento e números, e começa com uma letra.
 14090=A senha precisa de pelo menos {} caracteres.

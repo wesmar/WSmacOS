@@ -34,6 +34,8 @@ float MainWindow::ButtonWidth() const {
         GetWindowTextW(GetDlgItem(m_hwnd, static_cast<int>(id)), text, static_cast<int>(std::size(text)));
         widest = std::max(widest, TextWidth(m_fonts, Font::Body, text) + m_fonts.F(22 + 30));
     }
+    for (const UINT text : {IDS_MI_SHOW_MACOS, IDS_MI_HIDE_MACOS})  // one button, and nothing moves when it changes
+        widest = std::max(widest, TextWidth(m_fonts, Font::Body, Text::Get(text)) + m_fonts.F(22 + 30));
     return std::ceil(widest);
 }
 

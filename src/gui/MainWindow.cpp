@@ -153,6 +153,7 @@ void MainWindow::OnCreate() {
     m_tray.Attach(m_hwnd);
     m_tray.Show(Settings::ReadDword(kTraySetting, 1) != 0);
     m_preview.Attach(m_hwnd, WM_APP_PREVIEW);
+    m_pictureWatch.Attach(m_hwnd, WM_APP_PICTURE);
     m_wantsPreview = Settings::ReadDword(kPreviewSetting, 0) != 0;
     Setup::Update::Tidy();
     m_newer = Setup::Update::Known();
@@ -353,6 +354,8 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         if (FindMachine()) {  // started from the command line
             UpdateControls();
             StatusFromState();
+        } else if (m_memoryNow != MemoryNow()) {  // the machine wrote it a moment after its start
+            StatusFromState();
         }
         OnStays();
         return 0;
@@ -364,6 +367,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             Layout();
             m_access.ChildrenChanged();
         }
+        return 0;
+    case WM_APP_PICTURE:
+        FollowPicture();
         return 0;
     case WM_APP_OFFERED:
         TakeOffer();

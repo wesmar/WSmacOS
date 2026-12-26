@@ -48,6 +48,7 @@ Results with macOS Tahoe 26 (recovery) on the same machine, 2026-12-23:
 | Pointer in the library's window | our device takes places and buttons in one register read; moving and clicking work live in our window **[measured]** |
 | Sound: our virtio sound device with Apple's own driver, played by WASAPI | 48 kHz stereo, clean; Safari plays films, which it refuses without a sound device **[measured]** |
 | Copies the GPU library makes per desktop picture on Arc 140V | 1.7 MB, 90 MB before our three patches **[measured]** |
+| Pictures copied because a program reads what it draws, a session of the desktop on Arc 140V | none; 0.5 to 8.5 GB before (section "Reading the picture that is being drawn") **[measured]** |
 | `commit` of a Metal command buffer, its doorbell an event that Hyper-V sets by itself | 5-14 us, and 35-50 us after 8 ms of rest; 31-35 and 140-165 us when the write came to our process **[measured]** |
 | Moving desktop | 58-60 pictures/s; the chip takes 13-16 W, 4.4 W idle **[measured]** |
 | Films decoded by the card inside macOS: H.264, HEVC, and VP9 in Safari (section "Films") | bit-exact **[measured]** |
@@ -72,6 +73,11 @@ Rules learned, all **[measured]**:
 - Instance GUIDs of our devices differ in Data2 and Data3: Hyper-V makes the logical device number from them and refuses a second device otherwise (0xC0350005).
 - The machine goes first at the end, then the device host, then the devices.
 
+- The card is made on a thread of its own while Hyper-V makes the machine (`GraphicsDevice::Prepare`). Vulkan needs about a
+  second for its device, and that used to come after the second Hyper-V needs. The library wants the addresses of the guest's
+  memory, which exist only when the machine runs, so it gets reserved ones first and the real ones through its own call for
+  moved memory. On a Core Ultra 7 258V with Arc 140V macOS answers after 6.7 to 8.0 s instead of 7.6 to 9.1. On a Core i7-9750H with
+  GTX 1650 it is 12.4 to 14.3 s either way **[measured]**.
 - A guest restart always ends an HCS machine. With `StopOnReset` the exit event says `StoppedOnReset`, and the host
   starts a new machine with the same disks, state file and devices.
 - Each of these machines needs a network endpoint of its own: the old one stays attached to the machine that ended
@@ -237,6 +243,12 @@ Rules learned, all **[measured]**:
 - `BaseSystem.dmg` is one HFS+ volume in 2348 zlib pieces. Windows takes the kernel out of it (0.6 s) and the kernel gets
   the whole image in memory, as from Apple's own loader. A loader that reads it through the firmware
   unpacks a piece anew for every small read and needs 75 to 120 s for the same.
+- Apple's installer writes its package to the disk and reads all of it back to check it, without a word: 170 s at one place of
+  the bar. The disk driver of macOS counts both, together 2.3 times the package, and the script tells that number every 4 s.
+- The screen saver is off for the new user. It plays a film after 20 minutes, in a window that may be hidden: on a Core i7-9750H
+  `vmmem`, `WSmacOS.exe`, `System` and `dwm` together take 66 to 80 % of one core then, and 9 to 11 % at a quiet desktop.
+  It also locks macOS, and the lock screen plays the same film; the lock of Windows stands before both. The animated wallpaper needs
+  no such care: it comes to rest by itself, and a still picture in its place saved nothing.
 - The script never formats a disk that already has something on it.
 - Recovery and the second part run from the same system, down to the files in `/`. The arguments of the kernel tell
   which one it is: only the installer names its disk image there. Every wait in the script ends with a message.
@@ -360,7 +372,9 @@ the GPU into the texture macOS's surface lies on, so the CPU touches none of it.
 | 21 H.264 and 29 HEVC checks, to 4K, against software decoders, MD5 of every picture | all equal **[measured]** |
 | The same pictures read by a second device from the shared textures | all equal **[measured]** |
 | HEVC with 16-sample coding blocks | equal to the encoder's own hashes; ffmpeg's software decode is the one that differs **[measured]** |
-| NVIDIA, AMD, two films at once, uneven HEVC tiles | **[open]** |
+| 49 films, six at once, each picture against the one from a run alone | Arc 140V and GTX 1650: all equal. UHD 630 (31.0.101.2127): all but one pair, a VP9 film of 8 bits beside one of 10 bits. Its video engine stalls and the second film has wrong pictures, also when two programs play them, so it is the driver **[measured]**. Whether a site ever sends 10 bits to a macOS without an HDR display is **[open]** |
+| A Windows whose Direct3D offers no HEVC, as on some laptops | macOS finds no decoder in the card and decodes itself, all pictures equal: 300 a second at 720p, 37 at 4K, with 4 processors **[measured]** |
+| AMD, uneven HEVC tiles | **[open]** |
 
 VP9, YouTube's format, has no way through the graphics driver of an x86-64 Mac. It goes through VideoToolbox's
 paravirtual service instead, which our guest driver publishes and opens to WebKit's processes only: whoever is refused
@@ -373,6 +387,70 @@ contiguous view of scattered guest pages.
 | Safari's web process, 1080p / 4K at 60 pictures/s | 8.8 / 9.8 % of a core; 31-35 / 115-120 % with its software decoder **[measured]** |
 | Chrome, Firefox, AV1, the NVIDIA path of the row copy | **[open]** |
 
+### Reading the picture that is being drawn
+
+The blur of macOS reads the pixels under it from the texture it draws into. Vulkan calls that an attachment feedback loop.
+metal2vulkan asked for three extensions together: the layout of such a texture, local reads, and a dynamic state that turns
+the loop on for one draw. Without all three it copied the texture before each read. NVIDIA's driver has the three. Intel's
+driver for Arc (32.0.101.8991) has the first two and not the dynamic state, so every read cost a whole copy.
+
+Without the dynamic state every render pipeline now takes the loop as a flag when it is made
+(`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`), and nothing is set at a draw. The flag alone costs nothing on
+Arc 140V, in every layout of the texture (50 blended layers: 586 to 588 pictures/s with it and without it).
+
+| Arc 140V, medians of 6 runs, 1920x1080 | Copies | Loop by flag |
+|---|---|---|
+| Clear and one full screen triangle | 8,900 pictures/s | 18,400 |
+| 20,000 small triangles | 11,300 pictures/s | 18,400 |
+| 2,000 draw calls | 3,400 pictures/s | 4,000 |
+| 50 blended full screen layers | 330 pictures/s | 380 |
+
+All **[measured]**. The runs have to last seconds: in a test of 80 ms the copies looked faster, because they had already
+raised the clock of the card. UHD 630 has none of the three and keeps the copies. Iris Xe gets the same driver as Arc, but
+nobody has measured it there yet **[open]**.
+
+### Shaders the first time
+
+A program of macOS brings its shaders as AIR, the library translates them to SPIR-V, and the driver of the card compiles
+that. Both are kept in `%LOCALAPPDATA%\reims-vgpu` (128 MB at most), so it is the work of the first session on a computer. The
+translations are made from Apple's shaders, so they cannot come with the program.
+
+- The library answers macOS after the translation and lets the driver finish the pipeline later, on up to 5 threads of a
+  computer with 8 processors. The first log from somebody else, a Core i5-1135G7 with Iris Xe, had **11.6 s for one compute
+  pipeline and 45 s for twelve** in Intel's driver, 20 minutes after the start, when nobody waited for them.
+- Those threads belong to a process one class above normal, because our devices answer the processors of macOS: 10,
+  where macOS has 9 and the programs of Windows have 8. So the driver's compiler went before both. Now a pipeline that
+  nobody waits for is finished at 8, and at 10 from the moment a command buffer asks for it. A timer of 1 ms in macOS, with
+  5 such threads, 3 busy ones of Windows and 4 busy processors of macOS on a Core Ultra 7 258V: at worst 4 to 26 ms late
+  before, 3.2 ms now. With a free processor there is no difference **[measured]**.
+- **How long the driver compiles depends on the loops, and the loops stay as Apple asked.** AIR carries Metal's `#pragma unroll` as
+  a hint of the loop, and the translator hands it on as `Unroll`, which Intel's compiler obeys whatever the size. We translated
+  8,897 kernels from 114 libraries of macOS 26.7 and compiled the 420 largest on an Arc 140V without a Mac:
+  `MPSRNNLSTMRecursionchar00_44_1`, with 79 such loops, took 34.9 s, and 3.1 s when the driver chose itself. That looked like a
+  gain until we measured how the result runs. Such loops nearly always walk a small local array (3,778 of 4,539 in the 175
+  largest cases), which the driver keeps in registers only once the loop is written out. Left to the driver, a kernel with 4x4
+  blocks in such an array took 1,051 ms instead of 122 on a UHD 630, up to 7 % more on the Arc, and the same on a GTX 1650.
+  A compilation happens once and is kept on the disk, the slower kernel would run for ever, so the hint is handed on
+  **[measured]**.
+- **The heaviest compute shaders get a process of their own.** A driver's compiler can take gigabytes for one of them, so the
+  library compiles a kernel of more than 39,014 instructions, all calls written out, in a helper: 3 GB, 10 minutes, gone when its
+  parent is gone. In its own project that is a second program. Here it is `WSmacOS.exe compile-shader`, because one program is
+  one file to sign and to update. Up to 0.1.1 the helper was missing and macOS got an error for such a kernel. Of the 8,897
+  kernels above exactly one is that heavy, so it concerns programs with large shaders of their own.
+- What stays slow on Arc 140V: the encoder of ASTC textures in Apple's framework for spatial pictures (10 to 16 s for a
+  function), and one fragment shader of Core Animation, 578 KB of SPIR-V, 6 s, which nobody waits for. Which pipeline took 11.6 s
+  on the Iris Xe is unknown **[open]**: the log did not say. Since 0.1.2 it has every one above a second, not by its name, which
+  belongs to the user's programs, but as a hash of its library and name, the same on every computer.
+- **A skipped pass leaves only something missing on the screen.** On graphics with memory shared with the processor, a texture
+  that macOS lays over its own memory stays there. The library refused to resolve a multisampled picture into such a texture and
+  skipped the whole pass, so one picture of 300 x 300 stayed empty in every session on Intel. The resolve now goes through a copy
+  there. Proven with 10 forms of such a texture on Arc 140V, UHD 630 and GTX 1650 **[measured]**. After each session with a new
+  card the log is searched for refused drawing, because macOS itself reports nothing.
+- On Windows every allocation of the library went to the heap of Windows; its authors use jemalloc on Linux and macOS for that
+  reason. With mimalloc, 739 functions of Apple's own Metal libraries are translated in 650 ms instead of 835 on one
+  processor, and in 185 instead of 255 on four **[measured, the same processor each time]**. Beyond that the profile of the
+  translator is flat: its hottest function takes 3 %.
+
 ### One program, many computers
 
 Nothing is decided by a vendor's name. The program asks the machine and steps down when the answer is no:
@@ -383,9 +461,10 @@ Nothing is decided by a vendor's name. The program asks the machine and steps do
 | Films | NVDEC on NVIDIA, else Direct3D 11, per codec and size, on the card Vulkan runs on (by LUID) | the guest's processor |
 | Picture of a film | drawn into the surface by the GPU | copied by the CPU |
 | Processors | threads one step above the usual priority of Windows | the priority that Windows chooses |
-| Sound | the default Windows output, followed when it changes | a silent clock, so that films still play **[open]** |
+| Sound | the default Windows output, followed when it changes | a silent clock, so that films still play, also when the sound service of Windows stops in the middle **[measured]** |
 | Microphone | the default Windows input, followed when it changes | silence at the right speed **[measured]** |
-| Memory of macOS | what the settings say | less, when Windows has less than that and 3 GB free |
+| Cameras | those of Windows, as they come and go | none while Windows' privacy settings refuse them; they come as soon as these allow it, told by an event of the registry **[measured]** |
+| Memory of macOS | what the settings say | the whole gigabytes that leave Windows 3 GB free, 4 at least |
 | Kind of that memory | in one go or pinned, as long as Windows can hold its size in place, pinned twice its size, and 2 GB more **[measured]** | page by page |
 
 Which card that is, the window says before macOS is installed. The answer comes from the graphics library itself
@@ -540,7 +619,8 @@ at the login, so a right password may be refused for a while; Windows' side trie
 clocks stand still meanwhile, so no command of the kernel counts as hung. Pausing takes no measurable time and going on 16 ms,
 with all our devices attached **[measured]**. The time of the day is late by the length of the sleep then; Apple's guest
 agent sets it through `date` in the same second. In a real sleep of 80 s on the Core Ultra 7, with Modern Standby, the network
-and the drive letter were there again at once **[measured]**.
+and the drive letter were there again at once **[measured]**. So were they on the i7-9750H after 46 minutes, in which Windows
+had gone from sleep into hibernation: the memory of the machine went to the disk and came back **[measured]**.
 
 ### Logs, for computers that are not here
 

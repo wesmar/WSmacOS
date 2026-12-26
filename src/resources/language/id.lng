@@ -98,6 +98,7 @@
 11038=Berhenti berbagi
 11039=Buka WSmacOS
 11040=Tampilkan macOS
+11054=Sembunyikan macOS
 11041=Aplikasi Anda
 11042=Aplikasi macOS
 11043=Sembunyikan ikon ini
@@ -172,6 +173,8 @@
 14085=Nama pengguna di macOS
 14086=Kata Sandi
 14087=Ulangi kata sandi
+14104=Masuk secara otomatis
+14105=Jika nanti Anda mengubah kata sandi di macOS, macOS akan memintanya setiap kali dimulai.
 14088=Setuju dan instal
 14089=Nama pengguna dapat berisi huruf kecil dan angka, dan diawali dengan huruf.
 14090=Kata sandi harus terdiri dari minimal {} karakter.
