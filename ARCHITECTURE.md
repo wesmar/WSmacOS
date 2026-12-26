@@ -101,9 +101,9 @@ Rules learned, all **[measured]**:
   26300 does not take the priority together with `AllowOvercommit=false` (memory in one go), 28000 does. Pinned memory
   (`PinBackingPages`, `BackingPageSize=Large`) goes together with it on both. Six GB on the i7-9750H: 2.1 s in one go,
   5.2 s pinned, 22.7 s page by page; twelve on the Core Ultra 7: 2 to 2.7 s in each way **[measured]**.
-- Memory in one go or pinned costs Windows twice its size of what it can hold in place (`ResidentAvailablePages`): once for
-  the machine and once for the view of it that our devices have. A machine of 8 GB takes 16.6 GB of that, page by page
-  8.4 **[measured]**. Every read and write of any program needs a little of it. With 14 of 32 GB pinned, nothing was
+- Pinned memory costs Windows twice its size of what it can hold in place (`ResidentAvailablePages`): once for the machine
+  and once for the view of it that our devices have. A machine of 8 GB takes 16.6 GB of that, page by page 8.4. Memory in
+  one go counts once: 6 GB on the i7-9750H took 6.4 **[measured]**. Every read and write of any program needs a little of it. With 14 of 32 GB pinned, nothing was
   left: console programs ended with "Insufficient quota" (0x5AD) in the second in which macOS started. So `Vmm::Run`
   asks Windows how much there is, and leaves 2 GB or takes the memory page by page.
 - `vti=9` among the arguments of the kernel is Apple's own switch for virtual machines: locks are waited for 256 s, not 32.
@@ -386,7 +386,7 @@ Nothing is decided by a vendor's name. The program asks the machine and steps do
 | Sound | the default Windows output, followed when it changes | a silent clock, so that films still play **[open]** |
 | Microphone | the default Windows input, followed when it changes | silence at the right speed **[measured]** |
 | Memory of macOS | what the settings say | less, when Windows has less than that and 3 GB free |
-| Kind of that memory | in one go or pinned, as long as Windows can hold twice its size in place and 2 GB more **[measured]** | page by page |
+| Kind of that memory | in one go or pinned, as long as Windows can hold its size in place, pinned twice its size, and 2 GB more **[measured]** | page by page |
 
 Which card that is, the window says before macOS is installed. The answer comes from the graphics library itself
 (`rvg_gpus`, our export): the same check and the same choice as when macOS starts, not a second list of requirements that
