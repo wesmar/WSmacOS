@@ -39,7 +39,7 @@ std::vector<HelpRow> HelpRows() {
         command(L"update [--yes]", L"whether there is a newer WSmacOS; --yes: load it and start its Setup, which replaces this program and opens it again. macOS stays as it is"),
 
         heading(L"macOS"),
-        command(L"start [--no-window] [--recovery]", L"start the macOS that is installed; without its window for work with \"shell\" alone; or its Recovery"),
+        command(L"start [--no-window] [--recovery]", L"start the macOS that is installed; with its window hidden until \"Show macOS\", for work with \"shell\"; or its Recovery"),
         command(L"stop [--now]", L"ask macOS to turn off: programs with unsaved work ask first; --now cuts the power of the machine. Returns when it is off"),
         command(L"shell [--root] [command]", L"run a command of macOS here, or a shell to type in, as the user of macOS or as root; its exit code is that of the "
                                              L"command"),

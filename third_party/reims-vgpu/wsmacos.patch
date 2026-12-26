@@ -597,10 +597,56 @@ index 2bcf59f0a..c5783b9eb 100644
  
  // `SURFACE_HOLD_LOWERED`: the host lowered a cached surface's hold word that a lock waited on
 diff --git a/crates/reims-vgpu-graphics/src/device.rs b/crates/reims-vgpu-graphics/src/device.rs
-index cebb93adc..40e19df39 100644
+index cebb93adc..cd1bfe598 100644
 --- a/crates/reims-vgpu-graphics/src/device.rs
 +++ b/crates/reims-vgpu-graphics/src/device.rs
-@@ -2776,6 +2776,13 @@ impl Device {
+@@ -1550,6 +1550,11 @@ struct Pointer {
+     /// Each display's cursor as the guest's last `MOVE_CURSOR` of it left it: shown, hidden, or
+     /// `None` before the guest moved it ([`Shared::cursor_hidden_for`]).
+     shown: [Option<bool>; RGFX_DISPLAYS_MAX as usize],
++    /// Since when, on the device's clock, the guest has shown its cursor on some display it sees,
++    /// while it does.
++    shown_since: Option<u64>,
++    /// The longest it showed it in a row before, in nanoseconds ([`Shared::cursor_longest_shown`]).
++    longest_shown: u64,
+     /// Each display's cursor image, its size and hot spot, as its last `SET_CURSOR` gave them.
+     shapes: [Option<CursorShape>; RGFX_DISPLAYS_MAX as usize],
+     /// Each display whose last `MOVE_CURSOR` that showed its cursor showed only the part of the
+@@ -1801,6 +1806,9 @@ impl Pointer {
+             shown,
+             shapes: _,
+             over_edge,
++            // A guest that was saved was up ([`Shared::cursor_longest_shown`]).
++            shown_since: _,
++            longest_shown: _,
+             // Counted from the load, where the displays' cursors are hidden.
+             hidden_since: _,
+             places,
+@@ -1869,6 +1877,7 @@ impl Pointer {
+         if !shown.contains(&Some(true)) && shown.contains(&Some(false)) {
+             pointer.hidden_since = Some(now);
+         }
++        pointer.longest_shown = u64::MAX;
+         pointer
+     }
+ 
+@@ -2061,6 +2070,15 @@ impl PointerLink {
+         self.shared.upgrade()?.cursor_hidden_for()
+     }
+ 
++    /// The longest, in nanoseconds, the guest has shown its cursor in a row since its start, now
++    /// included: a guest whose desktop is not up yet shows it for moments alone. The most there is
++    /// for a guest that was restored, and 0 once the device has ended (WSmacOS's change).
++    pub fn cursor_longest_shown(&self) -> u64 {
++        self.shared
++            .upgrade()
++            .map_or(0, |shared| shared.cursor_longest_shown())
++    }
++
+     /// The host's pointing device moved by (`dx`, `dy`) of its counts, turned its wheel `wheel`
+     /// notches up, and holds the `RGFX_POINTER_BUTTON_*` `buttons` after it: where the guest took
+     /// [`RGFX_FEATURE_POINTER_MOTION`], it is sent `POINTER_MOTION` ([`RgfxPointerMotion`]).
+@@ -2776,6 +2794,13 @@ impl Device {
          Some(Device { shared })
      }
  
@@ -614,7 +660,7 @@ index cebb93adc..40e19df39 100644
      /// The region's first byte, which the host maps into the guest as BAR 2.
      pub fn region_base(&self) -> *mut u8 {
          self.shared.region.base()
-@@ -3186,8 +3193,8 @@ impl Device {
+@@ -3186,8 +3211,8 @@ impl Device {
      }
  
      /// Sets how long [`Self::quiesce`] waits for the device's work under way, in place of 5 s: for
@@ -625,6 +671,39 @@ index cebb93adc..40e19df39 100644
      pub(crate) fn set_quiesce_within(&self, within: Duration) {
          *self.shared.quiesce_within.lock() = within;
      }
+@@ -4669,10 +4694,15 @@ impl Shared {
+             .iter()
+             .all(|shown| *shown != Some(true));
+         if !hidden {
++            pointer.shown_since.get_or_insert_with(now_ns);
+             pointer.hidden_since = None;
+             pointer.place = HiddenPlace::default();
+         } else if pointer.hidden_since.is_none() {
+-            pointer.hidden_since = Some(now_ns());
++            let now = now_ns();
++            let shown = pointer.shown_since.take();
++            let shown = shown.map_or(0, |since| now.saturating_sub(since));
++            pointer.longest_shown = pointer.longest_shown.max(shown);
++            pointer.hidden_since = Some(now);
+             pointer.place = HiddenPlace::default();
+         } else if hidden_move && moved {
+             pointer.place.followed = true;
+@@ -4755,6 +4785,15 @@ impl Shared {
+         Some(now_ns().saturating_sub(since))
+     }
+ 
++    /// [`PointerLink::cursor_longest_shown`].
++    pub(crate) fn cursor_longest_shown(&self) -> u64 {
++        let epoch = self.epoch.load(Ordering::Acquire);
++        let mut pointer = self.pointer.lock();
++        let pointer = pointer.at(epoch);
++        let now = pointer.shown_since.map(|since| now_ns().saturating_sub(since));
++        pointer.longest_shown.max(now.unwrap_or(0))
++    }
++
+     /// [`PointerLink::motion`]: the motion joins the last owed `POINTER_MOTION` where that holds
+     /// the same buttons, else is owed after it, and the owed go out in order. Whether the guest
+     /// takes it.
 diff --git a/crates/reims-vgpu-graphics/src/device/tests.rs b/crates/reims-vgpu-graphics/src/device/tests.rs
 index 1c5645671..6a4ac76be 100644
 --- a/crates/reims-vgpu-graphics/src/device/tests.rs
@@ -766,6 +845,43 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_quiesce_after_a_reset_while_a_queue_s_route_waits_stops_the_device() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
+diff --git a/crates/reims-vgpu-graphics/src/device/tests/motion.rs b/crates/reims-vgpu-graphics/src/device/tests/motion.rs
+index 628144213..6652e4279 100644
+--- a/crates/reims-vgpu-graphics/src/device/tests/motion.rs
++++ b/crates/reims-vgpu-graphics/src/device/tests/motion.rs
+@@ -138,6 +138,32 @@ fn the_cursor_is_hidden_once_every_display_it_sees_hides_it() {
+     assert!(again < hidden, "counted from the new hide: {again} ns");
+ }
+ 
++/// The longest the guest showed its cursor in a row is known while it shows it and after: a
++/// starting guest's moments of it stay moments, however many
++#[test]
++fn the_longest_show_of_the_cursor_is_kept() {
++    let mut rig = motion_rig(1);
++    take_and_start(&rig, RGFX_FEATURE_POINTER_MOTION);
++    let link = rig.device.pointer_link();
++    assert_eq!(link.cursor_longest_shown(), 0, "never moved");
++    moved(&mut rig, cursor_of(0, 10, 10, false));
++    assert_eq!(link.cursor_longest_shown(), 0, "hidden");
++    moved(&mut rig, cursor_of(0, 10, 10, true));
++    std::thread::sleep(Duration::from_millis(60));
++    let shown = link.cursor_longest_shown();
++    assert!(shown >= 60_000_000, "shown now: {shown} ns");
++    moved(&mut rig, cursor_of(0, 11, 11, true));
++    assert!(link.cursor_longest_shown() >= shown, "one show, moved");
++    moved(&mut rig, cursor_of(0, 11, 11, false));
++    let kept = link.cursor_longest_shown();
++    assert!(kept >= shown, "{kept} ns");
++    std::thread::sleep(Duration::from_millis(20));
++    assert_eq!(link.cursor_longest_shown(), kept, "hidden counts nothing");
++    moved(&mut rig, cursor_of(0, 11, 11, true));
++    moved(&mut rig, cursor_of(0, 11, 11, false));
++    assert_eq!(link.cursor_longest_shown(), kept, "a moment counts nothing");
++}
++
+ /// A crossing's hide is the cursor going from one display to the next: while a `POINTER_OVER`
+ /// has yet to show the cursor on the pointer's display, the cursor hidden on every display counts
+ /// from a second after it at the earliest, so a slow guest's crossing (an arm64 guest under TCG
 diff --git a/crates/reims-vgpu-graphics/src/region.rs b/crates/reims-vgpu-graphics/src/region.rs
 index 277cb1f1f..71dc4f08e 100644
 --- a/crates/reims-vgpu-graphics/src/region.rs
@@ -5460,10 +5576,10 @@ index 34c050e69..6bcb20924 100644
      fn a_surface_of_its_own_size_sizes_the_swapchain() {
          let x11 = caps((800, 600), (800, 600), (800, 600));
 diff --git a/crates/reims-vgpu-window/Cargo.toml b/crates/reims-vgpu-window/Cargo.toml
-index 0d50b112b..f71ba7081 100644
+index 0d50b112b..e545176b4 100644
 --- a/crates/reims-vgpu-window/Cargo.toml
 +++ b/crates/reims-vgpu-window/Cargo.toml
-@@ -34,6 +34,7 @@ libc.workspace = true
+@@ -34,12 +34,14 @@ libc.workspace = true
  # of the screen a window fills (Gdi).
  windows-sys = { workspace = true, features = [
      "Win32_Foundation",
@@ -5471,6 +5587,13 @@ index 0d50b112b..f71ba7081 100644
      "Win32_Graphics_Gdi",
      "Win32_System_Com",
      "Win32_System_LibraryLoader",
+     "Win32_System_Shutdown",
+     "Win32_System_Threading",
+     "Win32_UI_Input_Ime",
++    "Win32_UI_Input_KeyboardAndMouse",
+     "Win32_UI_Shell",
+     "Win32_UI_WindowsAndMessaging",
+ ] }
 diff --git a/crates/reims-vgpu-window/src/close.rs b/crates/reims-vgpu-window/src/close.rs
 index 6fd6ab788..ff1050efc 100644
 --- a/crates/reims-vgpu-window/src/close.rs
@@ -5525,10 +5648,10 @@ index 6fd6ab788..ff1050efc 100644
      })
  }
 diff --git a/crates/reims-vgpu-window/src/env.rs b/crates/reims-vgpu-window/src/env.rs
-index 3c2bfcf7b..2a8cdfce9 100644
+index 3c2bfcf7b..5099e7f65 100644
 --- a/crates/reims-vgpu-window/src/env.rs
 +++ b/crates/reims-vgpu-window/src/env.rs
-@@ -16,6 +16,12 @@
+@@ -16,6 +16,13 @@
  //!   value. Default: off.
  //! - `REIMS_VGPU_WINDOW_HOST_DROP_TOKEN`: the bearer token such a post carries; empty is none.
  //!   Default: none.
@@ -5537,11 +5660,12 @@ index 3c2bfcf7b..2a8cdfce9 100644
 +//!   keep the program's own icon. Default: `handle::TITLE`, and reims-vgpu's icon.
 +//! - `REIMS_VGPU_WINDOW_UNSEEN`: `1`, `true`, `yes` or `on` has Windows draw each window and show it
 +//!   nowhere (`native::windows::unseen`): for a host program that shows its thumbnail in a window of
-+//!   its own. Windows only. Default: off.
++//!   its own. `hidden` leaves each window hidden as it is made, until the host program shows it:
++//!   nothing is drawn for it before. Windows only. Default: off.
  
  use std::sync::OnceLock;
  
-@@ -31,6 +37,10 @@ pub const REFRESH_RATE_MAX_HZ: f64 = 1000.0;
+@@ -31,6 +38,10 @@ pub const REFRESH_RATE_MAX_HZ: f64 = 1000.0;
  pub const HOST_DROP_URL_VAR: &str = "REIMS_VGPU_WINDOW_HOST_DROP_URL";
  /// The host-drop post's bearer token's variable.
  pub const HOST_DROP_TOKEN_VAR: &str = "REIMS_VGPU_WINDOW_HOST_DROP_TOKEN";
@@ -5552,7 +5676,7 @@ index 3c2bfcf7b..2a8cdfce9 100644
  
  /// What the variables say.
  #[derive(Clone, Debug, Default, PartialEq)]
-@@ -48,6 +58,11 @@ pub struct Settings {
+@@ -48,6 +59,13 @@ pub struct Settings {
      /// The bearer token such a post carries (`REIMS_VGPU_WINDOW_HOST_DROP_TOKEN`); `None` when
      /// unset or empty. Its `Debug` writes nothing ([`HostDropToken`]).
      pub host_drop_token: Option<HostDropToken>,
@@ -5561,10 +5685,12 @@ index 3c2bfcf7b..2a8cdfce9 100644
 +    pub title: Option<String>,
 +    /// Whether Windows draws the windows and shows them nowhere; no when unset.
 +    pub unseen: bool,
++    /// Whether each window stays hidden until the host program shows it; no when unset.
++    pub hidden: bool,
  }
  
  /// A host-drop post's bearer token ([`HOST_DROP_TOKEN_VAR`]). Its `Debug` writes nothing, so no
-@@ -78,6 +93,13 @@ pub fn parse(borderless: Option<&str>, screens: Option<&str>) -> Settings {
+@@ -78,6 +96,13 @@ pub fn parse(borderless: Option<&str>, screens: Option<&str>) -> Settings {
      }
  }
  
@@ -5578,16 +5704,29 @@ index 3c2bfcf7b..2a8cdfce9 100644
  /// A refresh rate in hertz, spaces aside, in thousandths of a hertz: `None` for one that is not
  /// a number above 0 and at most [`REFRESH_RATE_MAX_HZ`].
  pub fn parse_refresh_rate(value: Option<&str>) -> Option<u32> {
-@@ -151,6 +173,8 @@ pub fn settings() -> &'static Settings {
+@@ -123,6 +148,11 @@ fn parse_switch(value: &str) -> bool {
+         .any(|on| value.eq_ignore_ascii_case(on))
+ }
+ 
++/// Whether [`UNSEEN_VAR`]'s value leaves the windows hidden.
++fn parse_hidden(value: &str) -> bool {
++    value.trim().eq_ignore_ascii_case("hidden")
++}
++
+ /// A list of screen indices, or `None` if any entry is not one.
+ fn parse_screens(value: &str) -> Option<Vec<usize>> {
+     value
+@@ -151,6 +181,9 @@ pub fn settings() -> &'static Settings {
              refresh_mhz: parse_refresh_rate(var(REFRESH_RATE_VAR).as_deref()),
              host_drop_token: host_drop_token(drop_token.as_deref()),
              host_drop_url,
 +            title: parse_title(var(TITLE_VAR).as_deref()),
 +            unseen: var(UNSEEN_VAR).is_some_and(|value| parse_switch(&value)),
++            hidden: var(UNSEEN_VAR).is_some_and(|value| parse_hidden(&value)),
              ..parse(borderless.as_deref(), screens.as_deref())
          }
      })
-@@ -250,6 +274,8 @@ mod tests {
+@@ -250,6 +283,8 @@ mod tests {
              REFRESH_RATE_VAR,
              HOST_DROP_URL_VAR,
              HOST_DROP_TOKEN_VAR,
@@ -5596,10 +5735,20 @@ index 3c2bfcf7b..2a8cdfce9 100644
          ] {
              assert!(name.starts_with("REIMS_VGPU_WINDOW_"), "{name}");
          }
-@@ -257,6 +283,16 @@ mod tests {
+@@ -257,6 +292,26 @@ mod tests {
          assert_eq!(HOST_DROP_TOKEN_VAR, "REIMS_VGPU_WINDOW_HOST_DROP_TOKEN");
      }
  
++    /// `hidden` leaves the windows hidden and is no switch turned on; the switch's words do not
++    #[test]
++    fn hidden_is_a_word_of_its_own() {
++        assert!(parse_hidden(" Hidden "));
++        assert!(!parse_switch("hidden"));
++        for other in ["", "1", "true", "yes", "on", "off"] {
++            assert!(!parse_hidden(other), "{other:?}");
++        }
++    }
++
 +    /// A title is taken without the spaces around it; an empty one, or one with a control
 +    /// character, is unset
 +    #[test]
@@ -5613,6 +5762,20 @@ index 3c2bfcf7b..2a8cdfce9 100644
      /// The token never shows in a `{:?}` of the settings, nor of itself
      #[test]
      fn the_token_never_shows_in_debug() {
+diff --git a/crates/reims-vgpu-window/src/grab.rs b/crates/reims-vgpu-window/src/grab.rs
+index 1782251d9..99d9ff3d4 100644
+--- a/crates/reims-vgpu-window/src/grab.rs
++++ b/crates/reims-vgpu-window/src/grab.rs
+@@ -6,7 +6,8 @@
+ //! all, quit and close are the guest's. On Linux and Windows the window holds the keyboard grab
+ //! whenever it has the keyboard ([`Grab::holds_keyboard`]): the compositor's shortcuts inhibitor
+ //! on Wayland, an X keyboard grab under X11, a low-level keyboard hook on Windows, so the shell's
+-//! own shortcuts (Super alone, Super+V, Alt+Tab, Alt+F4) reach the guest too. The OS takes the
++//! own shortcuts (Super alone, Super+V, Alt+Tab, Alt+F4) reach the guest too; on Windows Alt+Tab
++//! stays the host's (`crate::switcher`). The OS takes the
+ //! grab only while the window has the keyboard, and gives it back when it loses it. On macOS
+ //! AppKit hands the application every ⌘ chord the shell leaves, and the window takes each before
+ //! the menu does (`native/macos/input.rs`); the system's own (⌘Tab, ⌘Space, Mission Control, the
 diff --git a/crates/reims-vgpu-window/src/handle.rs b/crates/reims-vgpu-window/src/handle.rs
 index 5f189aaf2..fb8742c7e 100644
 --- a/crates/reims-vgpu-window/src/handle.rs
@@ -5749,7 +5912,7 @@ index 000000000..99854acac
 +    }
 +}
 diff --git a/crates/reims-vgpu-window/src/lib.rs b/crates/reims-vgpu-window/src/lib.rs
-index 430105baa..07482d9f4 100644
+index 430105baa..538577303 100644
 --- a/crates/reims-vgpu-window/src/lib.rs
 +++ b/crates/reims-vgpu-window/src/lib.rs
 @@ -61,6 +61,7 @@ pub mod game;
@@ -5760,6 +5923,15 @@ index 430105baa..07482d9f4 100644
  // Its post is made by the SDL shell alone: on macOS, whose window is AppKit's, only the endpoint
  // parsing stays reachable, through `env`, and the rest is dead by design rather than by mistake.
  #[cfg_attr(target_os = "macos", allow(dead_code))]
+@@ -75,6 +76,8 @@ mod present;
+ pub mod screens;
+ pub mod scroll;
+ mod surface;
++#[cfg(any(target_os = "windows", test))]
++mod switcher;
+ #[cfg_attr(
+     target_os = "macos",
+     allow(dead_code, reason = "SDL's windows alone tell most of these lines")
 diff --git a/crates/reims-vgpu-window/src/native/sdl_thread/input.rs b/crates/reims-vgpu-window/src/native/sdl_thread/input.rs
 index a57e59ba9..a2007c43b 100644
 --- a/crates/reims-vgpu-window/src/native/sdl_thread/input.rs
@@ -5789,7 +5961,7 @@ index a57e59ba9..a2007c43b 100644
      }
  
 diff --git a/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs b/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs
-index 0aa02114b..ddb869b9b 100644
+index 0aa02114b..01da3ac64 100644
 --- a/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs
 +++ b/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs
 @@ -318,7 +318,11 @@ pub(super) fn open_for(
@@ -5805,22 +5977,79 @@ index 0aa02114b..ddb869b9b 100644
      let centered = SDL_WINDOWPOS_CENTERED_DISPLAY(display);
      let driver = video_driver();
      #[cfg(target_os = "linux")]
-@@ -343,6 +347,10 @@ pub(super) fn open_for(
+@@ -336,6 +340,8 @@ pub(super) fn open_for(
+             units,
+         );
+     }
++    // Else the host program shows it, and SDL tells of it as of any window shown again.
++    let shown = !(cfg!(target_os = "windows") && crate::env::settings().hidden);
+     // SAFETY: `sdl` is the window just made, on this thread.
+     unsafe {
+         SDL_SetWindowMinimumSize(sdl, min.0, min.1);
+@@ -343,7 +349,13 @@ pub(super) fn open_for(
          if borderless {
              SDL_SetWindowFullscreen(sdl, true);
          }
+-        SDL_ShowWindow(sdl);
 +        #[cfg(target_os = "windows")]
 +        if crate::env::settings().unseen {
 +            super::super::windows::unseen(super::super::windows::handle_of(sdl));
 +        }
-         SDL_ShowWindow(sdl);
++        if shown {
++            SDL_ShowWindow(sdl);
++        }
          #[cfg(target_os = "linux")]
          super::super::listen_to_fingers(sdl);
+     }
+@@ -352,7 +364,7 @@ pub(super) fn open_for(
+     #[cfg(target_os = "windows")]
+     let full_screen = unsafe { super::super::windows::FullScreenMark::of(sdl, window.title()) };
+     window.surface().set_target(Target(sdl));
+-    window.surface().set_visible(true);
++    window.surface().set_visible(shown);
+     log::debug!(
+         target: "reims_vgpu_window",
+         "window {:?} on screen {}",
+@@ -1255,17 +1267,20 @@ fn close_on_alt_f4(grabbed: bool) -> &'static CStr {
+ }
+ 
+ /// The keys SDL acts on itself follow the keyboard's grab of the window that has the keyboard: on
+-/// Windows Alt+F4 ([`close_on_alt_f4`]). SDL reads the hint at each key, and the hint is the
++/// Windows Alt+Tab, which stays Windows' own (`crate::switcher`), and Alt+F4 ([`close_on_alt_f4`]). SDL reads the hint at each key, and the hint is the
+ /// process's, so it is set for the window with the keyboard, as it gains it and at the release
+ /// chord (`crate::sdl::shell::Shell::held_changed`).
+ #[cfg(target_os = "windows")]
+ pub(crate) fn keys_follow(shell: &Shell) {
+     // SAFETY: the window is SDL's, on this thread.
+     let flags = unsafe { SDL_GetWindowFlags(shell.sdl) };
+-    if (flags & SDL_WINDOW_INPUT_FOCUS).0 == 0 {
++    let focused = (flags & SDL_WINDOW_INPUT_FOCUS).0 != 0;
++    let grabbed = shell.input.holds_keyboard();
++    super::super::windows::alt_tab(shell.window.id(), focused && grabbed);
++    if !focused {
+         return;
+     }
+-    let close = close_on_alt_f4(shell.input.holds_keyboard());
++    let close = close_on_alt_f4(grabbed);
+     // SAFETY: both are NUL-terminated strings SDL copies.
+     unsafe { SDL_SetHint(c"SDL_WINDOWS_CLOSE_ON_ALT_F4".as_ptr(), close.as_ptr()) };
+ }
 diff --git a/crates/reims-vgpu-window/src/native/windows.rs b/crates/reims-vgpu-window/src/native/windows.rs
-index bf4ce20a1..e776312f2 100644
+index bf4ce20a1..40caed11c 100644
 --- a/crates/reims-vgpu-window/src/native/windows.rs
 +++ b/crates/reims-vgpu-window/src/native/windows.rs
-@@ -121,6 +121,7 @@ use sdl3_sys::everything::{
+@@ -21,7 +21,9 @@
+ //! - **The keyboard grab** (`SDL_SetWindowKeyboardGrab`, `crate::grab`) is a low-level keyboard
+ //!   hook SDL installs on the UI thread while the window has the keyboard, which takes the
+ //!   system's shortcuts (the Windows key, Alt+Tab, Alt+Esc) before Windows does (read from SDL
+-//!   3.4.22's code, `WIN_GrabKeyboard`). No hook sees Win+L or Ctrl+Alt+Del: they stay
++//!   3.4.22's code, `WIN_GrabKeyboard`). Alt+Tab with the left Alt goes to Windows all the same
++//!   ([`alt_tab`], `crate::switcher`): a hook of the window's own, put in after SDL's and so asked
++//!   before it, sends it there. No hook sees Win+L or Ctrl+Alt+Del: they stay
+ //!   Windows' own. Windows calls the hook on that thread, so it is answered
+ //!   between the thread's events and jobs.
+ //! - **The host's input method is off** in every window ([`input_method_off`]): the guest takes
+@@ -121,6 +123,7 @@ use sdl3_sys::everything::{
  use windows_sys::Win32::Foundation::{
      FALSE, HWND, LPARAM, LRESULT, RECT, RPC_E_CHANGED_MODE, S_FALSE, S_OK, TRUE, WPARAM,
  };
@@ -5828,15 +6057,41 @@ index bf4ce20a1..e776312f2 100644
  use windows_sys::Win32::Graphics::Gdi::{
      DEVMODEW, EnumDisplaySettingsW, GetMonitorInfoW, MONITORINFOEXW,
  };
-@@ -146,6 +147,7 @@ use super::sdl_thread::dialog::{self, Ender};
+@@ -132,13 +135,18 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress
+ use windows_sys::Win32::System::Shutdown::ShutdownBlockReasonCreate;
+ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+ use windows_sys::Win32::UI::Input::Ime::{ImmAssociateContextEx, ImmGetContext, ImmReleaseContext};
++use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
++    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
++    VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_RCONTROL, VK_RMENU, VK_RWIN, VK_TAB,
++};
+ use windows_sys::Win32::UI::Shell::TaskbarList;
+ use windows_sys::Win32::UI::WindowsAndMessaging::{
+-    CallNextHookEx, CallWindowProcW, GWLP_WNDPROC, GetWindowInfo, HCBT_ACTIVATE, HCBT_DESTROYWND,
+-    IDCANCEL, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND,
++    CallNextHookEx, CallWindowProcW, GWLP_WNDPROC, GetWindowInfo, HC_ACTION, HCBT_ACTIVATE,
++    HCBT_DESTROYWND, HHOOK, IDCANCEL, IDOK, KBDLLHOOKSTRUCT, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND,
+     MSG as WinMsg, MessageBoxW, PostMessageW, SetDlgItemTextW, SetWindowLongPtrW,
+-    SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT, WINDOWINFO, WM_COMMAND, WM_ENTERMENULOOP,
+-    WM_ENTERSIZEMOVE, WM_QUERYENDSESSION, WM_SIZING, WNDPROC,
++    SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT, WH_KEYBOARD_LL, WINDOWINFO, WM_COMMAND,
++    WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_KEYDOWN, WM_QUERYENDSESSION, WM_SIZING, WM_SYSKEYDOWN,
++    WNDPROC,
+ };
+ use windows_sys::core::{BOOL, GUID, HRESULT};
+ 
+@@ -146,8 +154,10 @@ use super::sdl_thread::dialog::{self, Ender};
  use crate::close::{self, Answer, Topic};
  use crate::geometry::Shape;
  use crate::grab::HostOs;
 +use crate::host;
  use crate::screens::screen_rates;
  use crate::sdl::units::{self, Edge, Units};
++use crate::switcher::{Act, Key, Switcher};
  
-@@ -225,6 +227,30 @@ pub(super) unsafe fn handle_of(window: *mut SDL_Window) -> *mut c_void {
+ /// The OS whose names the title gives the release chord's keys: Ctrl+Alt+Win (the module doc).
+ pub(super) const HOST_OS: HostOs = HostOs::Windows;
+@@ -225,6 +235,163 @@ pub(super) unsafe fn handle_of(window: *mut SDL_Window) -> *mut c_void {
      }
  }
  
@@ -5864,10 +6119,143 @@ index bf4ce20a1..e776312f2 100644
 +    }
 +}
 +
++/// The keys but Alt+Tab's own that the switcher looks at, each with its bit ([`Key::Other`]).
++const OTHERS: [(u16, u8); 5] = [
++    (VK_LCONTROL, 1),
++    (VK_RCONTROL, 2),
++    (VK_RMENU, 4),
++    (VK_LWIN, 8),
++    (VK_RWIN, 16),
++];
++
++/// The scan code of the left Ctrl Windows makes up as the right Alt goes down on a layout with
++/// AltGr, which SDL's hook passes over too.
++const MADE_UP_CTRL: u32 = 0x21d;
++
++/// `dwExtraInfo` of the keys [`send_alt_tab`] sends, so that the hook lets them go by.
++const OURS: usize = 0x5753_4d54;
++
++/// The hook that gives Windows its Alt+Tab, of the window that has the keyboard.
++struct AltTab {
++    window: u64,
++    hook: HHOOK,
++    keys: Switcher,
++}
++
++impl Drop for AltTab {
++    fn drop(&mut self) {
++        // SAFETY: a hook this thread put in, taken out once.
++        unsafe { UnhookWindowsHookEx(self.hook) };
++    }
++}
++
++thread_local! {
++    /// The UI thread's, while one of its windows holds the keyboard grab.
++    static ALT_TAB: std::cell::RefCell<Option<AltTab>> = const { std::cell::RefCell::new(None) };
++}
++
++/// The window `id` has the keyboard and its grab (`held`), or not: Alt+Tab goes to Windows while
++/// it does (`crate::switcher`). Put in anew each time, as the hook put in last is asked first, and
++/// SDL puts its own in as the window gains the keyboard, before it tells of it.
++pub(super) fn alt_tab(id: u64, held: bool) {
++    let before = ALT_TAB.with_borrow_mut(|slot| {
++        slot.take_if(|hook| held || hook.window == id)
++    });
++    drop(before);
++    if !held {
++        return;
++    }
++    // SAFETY: reads the state of the keyboard alone.
++    let down = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
++    let others = OTHERS
++        .iter()
++        .filter(|(key, _)| down(*key))
++        .fold(0, |bits, (_, bit)| bits | bit);
++    let keys = Switcher::new(down(VK_LMENU), others);
++    // SAFETY: this module's own function, called on this thread, which runs its messages. Windows
++    // wants no module for a low-level hook, but takes the program's.
++    let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(alt_tab_hook), GetModuleHandleW(null()), 0) };
++    if hook.is_null() {
++        log::warn!(target: "reims_vgpu_window", "Windows does not give the hook for Alt+Tab, which stays the guest's");
++        return;
++    }
++    ALT_TAB.set(Some(AltTab {
++        window: id,
++        hook,
++        keys,
++    }));
++}
++
++/// The left Alt and Tab go down and Tab up, as far as Windows is concerned: its switcher opens and
++/// waits for the Alt the person still holds to go up.
++fn send_alt_tab() {
++    let key = |vk: u16, scan: u16, flags: u32| INPUT {
++        r#type: INPUT_KEYBOARD,
++        Anonymous: INPUT_0 {
++            ki: KEYBDINPUT {
++                wVk: vk,
++                wScan: scan,
++                dwFlags: flags,
++                time: 0,
++                dwExtraInfo: OURS,
++            },
++        },
++    };
++    let keys = [
++        key(VK_LMENU, 0x38, 0),
++        key(VK_TAB, 0x0f, 0),
++        key(VK_TAB, 0x0f, KEYEVENTF_KEYUP),
++    ];
++    // SAFETY: an array of the length and the size of an entry given.
++    unsafe { SendInput(keys.len() as u32, keys.as_ptr(), size_of::<INPUT>() as i32) };
++}
++
++/// The low-level keyboard hook of [`alt_tab`].
++unsafe extern "system" fn alt_tab_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
++    // SAFETY: the next hook gets what this one got.
++    let next = || unsafe { CallNextHookEx(null_mut(), code, wparam, lparam) };
++    if code != HC_ACTION as i32 {
++        return next();
++    }
++    // SAFETY: Windows gives a low-level keyboard hook this, for the time of the call.
++    let event = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
++    if event.dwExtraInfo == OURS {
++        return 0;
++    }
++    let vk = event.vkCode as u16;
++    let key = match vk {
++        VK_LMENU => Key::Alt,
++        VK_TAB => Key::Tab,
++        VK_ESCAPE => Key::Escape,
++        _ if event.scanCode == MADE_UP_CTRL => return next(),
++        _ => match OTHERS.iter().find(|(other, _)| *other == vk) {
++            Some(&(_, bit)) => Key::Other(bit),
++            None => return next(),
++        },
++    };
++    let down = matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
++    let act = ALT_TAB.with_borrow_mut(|slot| {
++        slot.as_mut()
++            .map_or(Act::Guest, |hook| hook.keys.key(key, down))
++    });
++    match act {
++        Act::Guest => next(),
++        Act::Through => 0,
++        Act::Both => {
++            next();
++            0
++        }
++        Act::Begin => {
++            send_alt_tab();
++            1
++        }
++    }
++}
++
  /// The refresh rates in Hz, highest first, of the modes Windows lists of SDL's display `id` at
  /// `pixels` (the module doc), whose own rate is `own_hz`, that rate among them.
  pub(super) fn listed_rates(id: SDL_DisplayID, pixels: (u32, u32), own_hz: f64) -> Vec<f64> {
-@@ -349,7 +375,7 @@ unsafe extern "system" fn session_proc(
+@@ -349,7 +516,7 @@ unsafe extern "system" fn session_proc(
      let reason = if close::topic() == Topic::Saving {
          HOLDS_SAVING
      } else {
@@ -5876,7 +6264,7 @@ index bf4ce20a1..e776312f2 100644
      };
      // SAFETY: a window of this thread's, and a NUL-terminated string, copied.
      let shown = unsafe { ShutdownBlockReasonCreate(hwnd, wide(reason).as_ptr()) } != 0;
-@@ -357,6 +383,7 @@ unsafe extern "system" fn session_proc(
+@@ -357,6 +524,7 @@ unsafe extern "system" fn session_proc(
          target: "reims_vgpu_window", shown;
          "Windows asks to end the session: the VM runs, so the window says no"
      );
@@ -5884,6 +6272,189 @@ index bf4ce20a1..e776312f2 100644
      FALSE as LRESULT
  }
  
+diff --git a/crates/reims-vgpu-window/src/switcher.rs b/crates/reims-vgpu-window/src/switcher.rs
+new file mode 100644
+index 000000000..e6b66cd82
+--- /dev/null
++++ b/crates/reims-vgpu-window/src/switcher.rs
+@@ -0,0 +1,177 @@
++//! Alt+Tab on Windows, with no OS in it: which keys go to Windows' switcher while the window holds
++//! the keyboard grab (WSmacOS's change; `native/windows.rs` has the hook that asks here).
++//!
++//! The grab (`crate::grab`) hands the guest every key, Alt+Tab too, and a person who does not know
++//! the release chord is then held in the window. macOS switches its programs with ⌘Tab, the
++//! Windows key here, and has nothing on ⌥Tab, so Alt+Tab is Windows' own. Alt alone stays the
++//! guest's: Windows would act on Alt+Shift and on other programs' hot keys, where the guest types
++//! with them.
++//!
++//! So Windows hears of Alt only as Tab goes down with it: the window sends both itself
++//! ([`Act::Begin`]), and from then on the person's own Alt and Tab go to Windows
++//! ([`Act::Through`]) until Alt goes up, which both are told ([`Act::Both`]). A Tab that Windows
++//! saw go down is seen going up by Windows, whichever key comes up first: none stays down there.
++
++/// The keys the switcher looks at.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Key {
++    /// The left Alt. The right one types on many layouts, and stays the guest's.
++    Alt,
++    /// Tab.
++    Tab,
++    /// Escape, which leaves the switcher.
++    Escape,
++    /// Ctrl, the right Alt or a Windows key, by a bit of its own: with one of them down, Tab is
++    /// the guest's.
++    Other(u8),
++}
++
++/// What becomes of a key's event.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Act {
++    /// The next hook's, SDL's: the guest's key.
++    Guest,
++    /// Windows' alone.
++    Through,
++    /// The guest's and Windows'.
++    Both,
++    /// Nobody's: the window sends Windows an Alt and a Tab going down, and the Tab going up.
++    Begin,
++}
++
++/// The keys down, as far as the switcher needs them.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct Switcher {
++    alt: bool,
++    others: u8,
++    /// Windows knows of the Alt that is down.
++    on: bool,
++    /// Windows saw this Tab go down.
++    tab: bool,
++}
++
++impl Switcher {
++    /// The switcher as the window gains the keyboard, with the left Alt down or not (`alt`) and
++    /// the bits of the `others` that are.
++    pub fn new(alt: bool, others: u8) -> Switcher {
++        Switcher {
++            alt,
++            others,
++            ..Switcher::default()
++        }
++    }
++
++    /// The person's `key` went down (`down`; again and again while it is held) or up.
++    pub fn key(&mut self, key: Key, down: bool) -> Act {
++        match key {
++            Key::Alt => {
++                self.alt = down;
++                if !self.on {
++                    return Act::Guest;
++                }
++                self.on = down;
++                if down { Act::Through } else { Act::Both }
++            }
++            Key::Tab if self.on => {
++                self.tab = down;
++                Act::Through
++            }
++            Key::Tab if down && self.alt && self.others == 0 => {
++                self.on = true;
++                Act::Begin
++            }
++            Key::Tab => {
++                if !down && std::mem::take(&mut self.tab) {
++                    Act::Through
++                } else {
++                    Act::Guest
++                }
++            }
++            Key::Escape if self.on => Act::Through,
++            Key::Escape => Act::Guest,
++            Key::Other(bit) => {
++                if down {
++                    self.others |= bit;
++                } else {
++                    self.others &= !bit;
++                }
++                Act::Guest
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const CTRL: Key = Key::Other(1);
++    const WIN: Key = Key::Other(2);
++
++    fn acts(switcher: &mut Switcher, keys: &[(Key, bool)]) -> Vec<Act> {
++        keys.iter()
++            .map(|&(key, down)| switcher.key(key, down))
++            .collect()
++    }
++
++    /// Alt+Tab, Tab again, and Alt up: the guest hears of Alt alone, Windows of the whole
++    #[test]
++    fn alt_tab_is_windows_own() {
++        let mut s = Switcher::default();
++        let keys = [
++            (Key::Alt, true),
++            (Key::Tab, true),
++            (Key::Tab, false),
++            (Key::Tab, true),
++            (Key::Tab, false),
++            (Key::Alt, false),
++        ];
++        use Act::{Begin, Both, Guest, Through};
++        assert_eq!(
++            acts(&mut s, &keys),
++            [Guest, Begin, Through, Through, Through, Both]
++        );
++        assert_eq!(s, Switcher::default());
++    }
++
++    /// Alt up before Tab: Windows still sees the Tab it saw go down going up, and once only
++    #[test]
++    fn no_tab_stays_down_in_windows() {
++        let mut s = Switcher::default();
++        acts(&mut s, &[(Key::Alt, true), (Key::Tab, true)]);
++        assert_eq!(s.key(Key::Tab, true), Act::Through, "held");
++        assert_eq!(s.key(Key::Alt, false), Act::Both);
++        assert_eq!(s.key(Key::Tab, false), Act::Through);
++        assert_eq!(s.key(Key::Tab, true), Act::Guest);
++        assert_eq!(s.key(Key::Tab, false), Act::Guest);
++    }
++
++    /// Tab alone, and with Ctrl or a Windows key beside Alt or without it, is the guest's
++    #[test]
++    fn other_tabs_are_the_guests() {
++        for held in [&[][..], &[CTRL], &[WIN], &[CTRL, Key::Alt], &[Key::Alt, WIN]] {
++            let mut s = Switcher::default();
++            for &key in held {
++                assert_eq!(s.key(key, true), Act::Guest);
++            }
++            assert_eq!(s.key(Key::Tab, true), Act::Guest, "{held:?}");
++            assert_eq!(s.key(Key::Tab, false), Act::Guest, "{held:?}");
++            for &key in held {
++                assert_eq!(s.key(key, false), Act::Guest);
++            }
++            assert_eq!(s, Switcher::default());
++        }
++    }
++
++    /// Escape leaves the switcher and is the guest's at any other time; an Alt held as the window
++    /// gained the keyboard counts
++    #[test]
++    fn escape_leaves_the_switcher_alone() {
++        let mut s = Switcher::new(true, 0);
++        assert_eq!(s.key(Key::Escape, true), Act::Guest);
++        assert_eq!(s.key(Key::Tab, true), Act::Begin);
++        assert_eq!(s.key(Key::Escape, true), Act::Through);
++        assert_eq!(s.key(Key::Alt, false), Act::Both);
++        assert_eq!(s.key(Key::Escape, false), Act::Guest);
++    }
++}
 diff --git a/crates/reims-vgpu/src/graphics.rs b/crates/reims-vgpu/src/graphics.rs
 index 5a12a2070..2ea7c3d92 100644
 --- a/crates/reims-vgpu/src/graphics.rs
@@ -7774,6 +8345,37 @@ index 39f511881..1f0916aa4 100644
      );
      let ranges = map.ranges().iter().zip(map.files());
      let files = ranges.filter_map(|(range, file)| {
+diff --git a/crates/reims-vgpu/src/window.rs b/crates/reims-vgpu/src/window.rs
+index bff902553..9c895d782 100644
+--- a/crates/reims-vgpu/src/window.rs
++++ b/crates/reims-vgpu/src/window.rs
+@@ -97,6 +97,13 @@ pub(crate) fn give_motion(config: &mut WindowConfig, link: &Arc<OnceLock<Pointer
+     }));
+ }
+ 
++/// How long the guest has shown its cursor in a row, in nanoseconds, before a hide is taken for a
++/// game's (WSmacOS's change). A starting macOS hides it until its desktop is there and shows it for
++/// moments between. **Measured** 2026-12-26 on x86-64 macOS 26 with an automatic login: the
++/// window held the host's pointer for 18 s of the start, after a show of 0.2 s, and the person
++/// could not leave it. The tests wait for none.
++const DESKTOP_SHOWN_NS: u64 = if cfg!(test) { 0 } else { 3_000_000_000 };
++
+ /// The guest's own mouse, through the device's link once it is made ([`give_motion`]).
+ struct GuestMouse {
+     /// The device's link.
+@@ -105,7 +112,11 @@ struct GuestMouse {
+ 
+ impl PointerMotion for GuestMouse {
+     fn hidden_for(&self) -> Option<u64> {
+-        self.link.get()?.cursor_hidden_for()
++        let link = self.link.get()?;
++        if link.cursor_longest_shown() < DESKTOP_SHOWN_NS {
++            return None;
++        }
++        link.cursor_hidden_for()
+     }
+ 
+     fn moved(&self, by: (i32, i32), wheel: i32, buttons: u32) -> bool {
 diff --git a/docs/api.md b/docs/api.md
 index a2af3d29b..ee3681f55 100644
 --- a/docs/api.md

@@ -230,12 +230,14 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         given_up(CreateEventW(nullptr, TRUE, FALSE, nullptr)), farewell(CreateEventW(nullptr, FALSE, FALSE, nullptr)), never(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!exited || !closed || !given_up || !farewell || !never || !news.lost || !news.leaving) return Fail(ErrorText(Text::Get(IDS_ERR_VM_CREATE), GetLastError()));
 
-    // An installation has a window that only a preview shows (gui/Preview.h): nobody can click into it.
-    const bool unseen = settings.installing && !settings.window && HasDesktop(), window = settings.window || unseen;
-    if (unseen) SetEnvironmentVariableW(L"REIMS_VGPU_WINDOW_UNSEEN", L"1");
+    // An installation has a window that only a preview shows (gui/Preview.h): nobody can click into it. Any other macOS
+    // without its window has it all the same, hidden: "Show macOS" brings it (vmm/Picture.h). Not where the picture goes to a file.
+    const bool unseen = !settings.window && HasDesktop() && (settings.installing || settings.frame.empty()), window = settings.window || unseen;
+    if (unseen) SetEnvironmentVariableW(L"REIMS_VGPU_WINDOW_UNSEEN", settings.installing ? L"1" : L"hidden");
 
     std::optional<Curtain> curtain;
-    if (window) curtain.emplace(Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING : IDS_CURTAIN), Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING_DETAIL : IDS_CURTAIN_DETAIL));
+    if (window) curtain.emplace(Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING : IDS_CURTAIN), Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING_DETAIL : IDS_CURTAIN_DETAIL),
+                                settings.installing ? std::wstring() : Text::Get(IDS_TITLE_BOTH));
 
     // The order matters at the end: the devices let go of the machine, then it goes, then the device
     // host, then the devices.
@@ -314,7 +316,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     std::optional<Bridges::Clipboard> clipboard;
     const auto shareClipboard = [&](bool shared) {
         clipboard.reset();
-        if (!shared || !settings.window || settings.installing) return;
+        if (!shared || !window || settings.installing) return;
         if (auto opened = clipboard.emplace(agent, sockets, log).Open(); !opened) say(opened.error());  // macOS runs without it too
     };
     shareClipboard(settings.shared.clipboard);

@@ -126,6 +126,8 @@ architectures. An ARM64 version would be a port of its own and needs people with
   Windows is back. After 46 minutes of hibernation with macOS running, its network and the drive were there at once
 - **A clean end** - closing the window asks macOS to turn off, unsaved work is asked about, and Windows waits for it when
   it shuts down itself. When a program of macOS does not end, you see which one
+- **Alt+Tab switches between the windows of Windows**, also out of macOS. All other keys go to macOS while its window is active.
+  Ctrl+Alt+Win gives them back to Windows until you click into macOS again
 - **21 languages**, light and dark. A language is one text file in the folder `language`, so a better word for yours is
   a small change that anybody can send
 
@@ -267,7 +269,7 @@ Everything the window does has a command, and `WSmacOS.exe help` lists all of th
 |---|---|
 | `check` | says whether this computer can run macOS, and what is missing |
 | `install --user jane --password -` | loads macOS from Apple and installs it, `-` reads the password from the input |
-| `start`, `start --no-window`, `start --recovery` | starts macOS, without its window, or its Recovery |
+| `start`, `start --no-window`, `start --recovery` | starts macOS, with its window hidden until **Show macOS**, or its Recovery |
 | `stop` | asks macOS to turn off and returns when it is off |
 | `shell sw_vers`, `shell --root "…"` | runs a command of macOS here, with its output and its exit code |
 | `apps`, `open-app Safari`, `install-app Some.dmg` | the applications of macOS |

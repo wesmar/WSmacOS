@@ -18,6 +18,10 @@ When reporting a problem, **Help › Save a report for support** collects the ve
 - **Pictures that a program loads arrive whole with Intel graphics.** When a program made a picture for the graphics card and filled it
   in the same moment, parts of it could stay black. I compared over 8,000 such pictures byte by byte on an Arc 140V and over 4,000 on a
   UHD 630, and all are right now. Cards with memory of their own, such as the GTX 1650, did not have this.
+- **Alt+Tab switches between the windows of Windows**, also out of macOS. It went to macOS before, which has nothing on it: its own
+  programs switch with the Windows key and Tab. Ctrl+Alt+Win gives the whole keyboard back to Windows as before, and the window says
+  so while macOS starts.
+- **"Show macOS" always has a window to show**, also when macOS was started with `start --no-window`.
 
 ## 0.1.2
 

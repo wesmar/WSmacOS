@@ -512,6 +512,25 @@ locks of macOS wait for the library there, and so were shared textures.
   also when it refuses the texture. Two rules, one in macOS and one in Windows, are not enough here: when they differ, the program
   waits for ever.
 
+### The window of macOS, keys and mouse
+
+The window belongs to the graphics library. While it is active every key is for macOS, through a keyboard hook of SDL's that swallows
+the keys of Windows' shell. Ctrl+Alt+Win gives them back until the window is active again. Three things are ours:
+
+- **Alt+Tab is Windows' own.** macOS switches its programs with the Windows key and Tab and has nothing on Alt+Tab, and a person who
+  does not know Ctrl+Alt+Win was held in the window. Alt alone still never reaches Windows: Alt+Shift changes the keyboard language
+  there, and types capital Polish letters in macOS. So a second hook, put in after SDL's and therefore asked first, waits for Tab with
+  the left Alt down, sends Windows an Alt and a Tab of its own, and lets the person's Alt through as it goes up. Which key belongs to
+  whom is decided in `switcher.rs`, which knows no Windows and has its own tests.
+- **The mouse is held for games only.** A program that hides the cursor and reads the motion of the mouse gets it, and the pointer of
+  Windows stands still meanwhile. macOS hides its cursor while it starts too, so the pointer was held for 18 seconds of each start
+  **[measured]**. It shows the cursor for a fifth of a second in between, so having shown it once says nothing: the window now waits
+  until macOS has shown it for three seconds in a row. After the change the pointer was free in 364 of 364 looks during a start,
+  and a program that hides the cursor still gets the mouse.
+- **`start --no-window` has a window, a hidden one.** It draws nothing before somebody presses "Show macOS". An installation has a
+  cloaked window instead, because Windows makes the small live picture only from a window that is drawn. A program without a desktop,
+  such as one started over SSH, has none.
+
 ### One program, many computers
 
 Nothing is decided by a vendor's name. The program asks the machine and steps down when the answer is no:

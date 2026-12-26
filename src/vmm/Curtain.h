@@ -10,7 +10,7 @@ namespace WM::Vmm {
 
 class Curtain {
 public:
-    Curtain(std::wstring title, std::wstring detail);
+    Curtain(std::wstring title, std::wstring detail, std::wstring hint);  // `hint`: how to get out of the window; empty: nobody is in it
     ~Curtain();
 
     // Both from any thread, at any time; they do not wait.
@@ -23,7 +23,7 @@ private:
     void Place();  // in the middle of the window, in the size of its screen
     static void CALLBACK Moved(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD);
 
-    const std::wstring m_title, m_detail;
+    const std::wstring m_title, m_detail, m_hint;
     const KernelHandle m_change{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     std::atomic<bool> m_shown = false, m_over = false;
     HWND m_words = nullptr;   // of the thread, like the rest
