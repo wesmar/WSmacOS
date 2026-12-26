@@ -221,9 +221,14 @@ way is at [kvc.pl/repositories/wsmacos](https://kvc.pl/repositories/wsmacos).
 
 Programs of macOS talk Metal. The drivers in macOS put their commands into shared memory and ring a doorbell, Hyper-V wakes the
 library directly, and the library translates them to Vulkan on your card. The translation comes from
-[reims-vgpu](https://github.com/steelbrain/reims-vgpu). My part is the device of Hyper-V under it, the way of the memory, the
-decoding of films and the faults I found on Intel and NVIDIA. H.264, HEVC and VP9 are decoded with Direct3D 11, so there is no codec
-library in WSmacOS.
+[reims-vgpu](https://github.com/steelbrain/reims-vgpu) and its shader translator
+[metal2vulkan](https://github.com/steelbrain/metal2vulkan), both by Anees Iqbal. My part is the device of Hyper-V under it, the way of
+the memory, the decoding of films and the faults I found on Intel and NVIDIA. H.264, HEVC and VP9 are decoded with Direct3D 11, so
+there is no codec library in WSmacOS.
+
+`WSmacOS.dll` is built from these two projects with my own changes: faster shaders, fewer copies of pictures, and fixes for how the
+library treats the drivers of Windows and talks with macOS. All of them are in the open as patches in `third_party`. What I say
+about speed is measured on an Arc 140V, a UHD 630 and a GTX 1650.
 
 ### WSBoot, my own boot loader
 
