@@ -228,7 +228,8 @@ there is no codec library in WSmacOS.
 
 `WSmacOS.dll` is built from these two projects with my own changes: faster shaders, fewer copies of pictures, and fixes for how the
 library treats the drivers of Windows and talks with macOS. All of them are in the open as patches in `third_party`. What I say
-about speed is measured on an Arc 140V, a UHD 630 and a GTX 1650.
+about speed is measured on an Arc 140V, a UHD 630 and a GTX 1650. The library is not as efficient yet as I want my software to be,
+so expect many more changes there.
 
 ### WSBoot, my own boot loader
 
