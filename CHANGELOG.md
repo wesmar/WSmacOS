@@ -2,6 +2,23 @@
 
 When reporting a problem, **Help › Save a report for support** collects the version and everything else that helps.
 
+## 0.1.3
+
+- **A report of a slow macOS says what is slow.** Save it while macOS stutters: WSmacOS then watches the picture for five seconds and
+  writes down how long the graphics card needed for each frame, and how busy the card and its own threads were.
+- **Shaders that calculate run faster.** The graphics library now writes them in the form that the drivers of Windows handle best. The
+  pictures and numbers stay the same. This helps programs that let the graphics card calculate: picture filters, machine learning,
+  ray tracing. It does not change the speed of the desktop. All numbers are for single shaders, against 0.1.2:
+  - Apple's filters of 7x7 or 9x9 pixels for colour pictures are 4 to 5 times faster on an Intel UHD 630, and 2.4 and 12 times on an Arc 140V.
+  - Shaders that look numbers up in a long table are 6 times faster and more on a UHD 630, up to 28 times on a GTX 1650 and
+    up to 27 times on an Arc 140V. A table of 32 KB was refused by all three before.
+  - Sums over a group of threads are 2 to 19 times faster with Intel graphics. NVIDIA was fast there already.
+  - Loops in which the threads wait for each other are up to 25 times faster on an Arc 140V, 5 times on a UHD 630 and 1.9 times on a
+    GTX 1650. Vectors in the memory that such threads share are up to 3.6 times faster on the GTX 1650.
+- **Pictures that a program loads arrive whole with Intel graphics.** When a program made a picture for the graphics card and filled it
+  in the same moment, parts of it could stay black. I compared over 8,000 such pictures byte by byte on an Arc 140V and over 4,000 on a
+  UHD 630, and all are right now. Cards with memory of their own, such as the GTX 1650, did not have this.
+
 ## 0.1.2
 
 - **No more copies of pictures on Intel graphics.** The blur of macOS reads the picture that it is drawing. Intel's driver can do that

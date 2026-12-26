@@ -157,6 +157,7 @@ On the laptop with the Core Ultra 7 258V and Arc 140V, unless it says otherwise.
 | 4K film at 60 pictures a second in Safari | 10 % of one processor core, 115 to 120 % without the graphics card |
 | From a command of Metal in macOS to the graphics library | 5 to 14 microseconds, 31 to 35 before Hyper-V woke the library by itself |
 | Reading files of the system | 670 MB a second, 330 before macOS got a faster SHA-256 from me |
+| Apple's 9x9 filter for a colour picture, 0.1.3 against 0.1.2 | 12 times faster on the Arc 140V, 4 to 5 times on a UHD 630 |
 | macOS as a drive in Windows, laptop with the GTX 1650 | 622 MB a second written, 536 read |
 | Start of Recovery | 6.6 seconds until macOS answers |
 | Size of the boot loader | 16,896 bytes |

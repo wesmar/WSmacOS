@@ -10,6 +10,7 @@
 #include "support/Text.h"
 #include "vmm/Capabilities.h"
 #include "vmm/Computer.h"
+#include "vmm/MachineProcess.h"
 #include "vmm/Store.h"
 #include <Windows.h>
 #include <ShlObj.h>
@@ -166,6 +167,23 @@ std::string MacOs() {
     return "macOS does not answer";
 }
 
+// What holds the picture back while it is slow, as a line of the graphics library in the log: the time of the card for each
+// picture, and how busy the card and our threads are. Measured before anything else of the report gives them work.
+void Pace() {
+    constexpr DWORD kSpan = 5000, kAnswer = 3000;  // ms
+    const KernelHandle running(OpenMutexW(SYNCHRONIZE, FALSE, Vmm::kRunning)), pace(OpenEventW(EVENT_MODIFY_STATE, FALSE, Vmm::kPaceEvent)), paced(OpenEventW(SYNCHRONIZE, FALSE, Vmm::kPacedEvent));
+    if (!running || !pace || !paced) return;
+    const auto ended = [&](DWORD patience) {
+        const DWORD what = WaitForSingleObject(running.get(), patience);
+        if (what == WAIT_OBJECT_0 || what == WAIT_ABANDONED) ReleaseMutex(running.get());
+        return what != WAIT_TIMEOUT;
+    };
+    for (const DWORD span : {kSpan, 0ul}) {
+        SetEvent(pace.get());
+        if (WaitForSingleObject(paced.get(), kAnswer) != WAIT_OBJECT_0 || (span && ended(span))) return;
+    }
+}
+
 // tar.exe has been a part of Windows since 10 1803 and writes ZIP files too. It gets names without foreign letters
 // and works in the folder itself, since it reads its command line in the code page of the user.
 Result<> Pack(const fs::path& folder, const wchar_t* zip, const wchar_t* content) {
@@ -201,6 +219,7 @@ Result<fs::path> WriteReport(const fs::path& place) {
         const std::string safe = redact(text);
         out.write(safe.data(), static_cast<std::streamsize>(safe.size()));
     };
+    Pace();
     std::string logs;
     for (const fs::path& file : Journal::Files()) {
         const std::string text = ReadAll(file);

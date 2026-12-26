@@ -36,6 +36,9 @@ public:
     void Prepare(const Pci::GuestMemory& memory);
     // After the host is torn down. False: the library still has work running, end the process at once.
     bool Release();
+    // What the library has done so far, into the log. Asked twice, 2 to 60 s apart, it adds what held the picture back in between:
+    // the card, macOS or us.
+    void WriteCounts() const { m_library.counts(); }
     // The picture on the display as a BMP file.
     Result<> SaveFrame(const std::wstring& path);
 

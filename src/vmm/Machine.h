@@ -72,6 +72,8 @@ struct Requests {
     HANDLE turnOff = nullptr;  // auto-reset: macOS turns off as by its Apple menu, its programs may ask about unsaved work
     HANDLE cut = nullptr;      // the power is cut
     HANDLE picture = nullptr;  // auto-reset: the current picture is saved to Settings::frame
+    HANDLE pace = nullptr;     // auto-reset: the graphics write their counts into the log (GraphicsDevice::WriteCounts), then
+    HANDLE paced = nullptr;    // auto-reset: this one is set
 };
 
 struct Outcome {

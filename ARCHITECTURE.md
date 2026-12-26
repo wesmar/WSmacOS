@@ -451,6 +451,67 @@ translations are made from Apple's shaders, so they cannot come with the program
   processor, and in 185 instead of 255 on four **[measured, the same processor each time]**. Beyond that the profile of the
   translator is flat: its hottest function takes 3 %.
 
+### Shaders in the form that drivers run fast
+
+The same calculation can be written to SPIR-V in several ways, and the drivers of Windows differ by a factor of ten and more in
+what they make of them. The library now writes five things in another form. Every number was measured in macOS with my own Metal
+kernels or with Apple's Metal Performance Shaders, against 0.1.2, and every result has the same bits, but for sums of `float` and
+`half` on Intel, whose last bits Metal leaves open **[measured]**.
+
+| What | How it is written now | Arc 140V | UHD 630 | GTX 1650 |
+|---|---|---|---|---|
+| Sums, products and prefix sums over a SIMD group | the card's own subgroup arithmetic instead of five rounds of shuffles, on Intel only, because NVIDIA is equally fast both ways | 2.4 to 10 times faster | 2.2 to 19 | unchanged |
+| Loops with a barrier that not every thread runs equally often | one thread clears the word in which the threads say that they still have work, and only those that have some write to it: an OR on Intel, whose driver joins them, a store elsewhere | 1.9 to 25 | 1.2 to 5 | 1.0 to 1.9 |
+| Vectors in threadgroup memory | the index shows that a `float4` starts at a multiple of 16 bytes | unchanged | unchanged | up to 3.6 |
+| Kernels that read up to 100 pixels and add them up afterwards | reads and sums take turns, eight pixels at a time, where the values would not fit into the registers | filters 7x7 and 9x9: 2.4 and 12 | filters 5x5 to 9x9: 1.6 to 5.3 | unchanged |
+| Tables of constants of 2 KB and more | one copy in the memory of the card instead of one for each thread | 1.2 to 27 | 6 to 318 | 1.0 to 28 |
+
+These are single shaders. A program gains as much as it uses them, and the desktop does not: 212 filters of Core Image with their
+default settings give the same pictures in the same time as before.
+
+What the measurements taught:
+
+- **A subgroup operation in a kernel makes Intel's driver run it with 32 lanes**, also where the pipeline lets it choose. Apple's
+  1x1 network convolution ran with 16 before and took twice as long with 32, because its values no longer fitted into the
+  registers. So a kernel that has no such operation of its own gets none from us.
+- **A table that a loop reads with its counter alone stays in the shader.** The driver writes the loop out and puts the numbers
+  into the code. From memory the same loop takes 7 times as long on the Arc and the GTX 1650 and 12 times on the UHD 630. A uniform
+  buffer is as fast as memory on Intel and 4 to 25 times slower on the GTX 1650.
+- One case got slower, and it stays: a kernel that walks through a table of 4 KB in order, at the counter of its loop plus a part of
+  the thread's number, takes 1.2 times as long on the Arc. The same kernel is 21 times faster on the UHD 630 and 1.7 to 2.2 times
+  on the GTX 1650.
+- A table of 32 KB made all three drivers refuse the kernel. It works now.
+- Of 9,078 kernels in Apple's libraries, reading in turns changes 217 and needs an eighth of the memory for values that do not fit
+  into the registers. Tables in memory change 17, and Intel's driver compiles these in 51 s instead of 85.
+- The clock of the cards decides more than most changes. Times of the same library differ by 1.6 times from one start of macOS to
+  the next on the UHD 630. So both forms run in turn in one session, and a difference below 1.2 is not counted.
+
+### Pictures that a program fills itself
+
+A graphics card inside the processor can read a picture where the program wrote it. For that the library imports the memory of macOS
+into Vulkan by its address, the only way there is on Windows, and lays an image over it. Vulkan lets the first use of such an image
+throw its bytes away, so the library copies them out, moves the image to its layout and copies them back. What the program writes
+between the two copies is gone, and Intel's driver can also lose the first byte of single pages while it takes the memory. Metal knows
+nothing of this: a program makes a texture and fills it with the next line **[measured]**:
+
+| Filled right after it was made, Arc 140V | Wrong before | Wrong now |
+|---|---|---|
+| `MTLStorageModeManaged`, 1024 x 1024 | 23 of 113 | 0 of 62 |
+| `MTLStorageModeManaged`, 2048 x 2048 | 66 of 73 | 0 of 23 |
+| over an `MTLBuffer`, 1024 x 1024 | 30 of 44 | 0 of 100 |
+| over an `MTLBuffer`, 2048 x 2048 | 6 of 8 | 0 of 17 |
+
+The UHD 630 showed the same, the GTX 1650 with its own memory did not. Surfaces that programs share (`IOSurface`) were right, because the
+locks of macOS wait for the library there, and so were shared textures.
+
+- **Managed textures have two copies on every card now**, one of the program's and one of the card's, as they always had with NVIDIA.
+  A new one costs the same as before. One of 1024 x 1024 and more that is filled again for each frame takes 1.5 to 3 ms longer on the Arc,
+  as long as a shared one.
+- **A texture over a buffer returns to the program once it is made**: 1.3 ms for a small one, 3 ms for 1024 x 1024. Before, that work
+  was done behind the program's back. The message carries a flag that asks for the answer, and the library answers each one that has it,
+  also when it refuses the texture. Two rules, one in macOS and one in Windows, are not enough here: when they differ, the program
+  waits for ever.
+
 ### One program, many computers
 
 Nothing is decided by a vendor's name. The program asks the machine and steps down when the answer is no:
@@ -633,6 +694,10 @@ This program runs on processors and graphics cards that we do not own, so what a
 - `app/Report` packs them into one ZIP, from the window or with `WSmacOS.exe report`, together with the state of the parts of
   Windows we need and, when macOS runs, its kernel log, panics and drivers. It is a local file; nothing is sent.
   Serial numbers, network addresses and the names of the user and the computer are taken out first (`support/Redactor`).
+- Before the logs are read, the report asks the running program twice, five seconds apart, for the counters of the graphics
+  library (`Report::Pace`, two events, no window needed). The library then writes one line about that time: pictures per
+  second, the time of the card for each, how busy the card was and our threads. So a report made while the picture
+  stutters says whether the card, macOS or our side holds it back.
 - A panic of the macOS kernel is there with its whole text. macOS itself keeps less than 9 KB of it in the NVRAM and cuts
   off the reason. Our MacHyperVSupport tells Hyper-V where the text is (`IOPlatformPanicAction` and the crash registers of
   the hypervisor), WSmacOS reads it out of the memory of the machine (`vmm/Panic`), and the machine starts again

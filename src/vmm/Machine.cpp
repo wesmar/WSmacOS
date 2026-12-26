@@ -460,10 +460,10 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             if (settings.frame.empty()) return;
             if (auto saved = graphics.SaveFrame(settings.frame); !saved) say(saved.error());
         };
-        enum : DWORD { kExited, kClosed, kGivenUp, kFarewell, kLost, kLeaving, kTurnOff, kCut, kPicture, kAwake, kRefused, kAnswer };
+        enum : DWORD { kExited, kClosed, kGivenUp, kFarewell, kLost, kLeaving, kTurnOff, kCut, kPicture, kAwake, kRefused, kAnswer, kPace };
         const auto or_never = [&](HANDLE event) { return event ? event : never.get(); };
         const bool uncertain = settings.uncertain && settings.uncertain();
-        HANDLE waits[]{exited.get(), closed.get(), given_up.get(), farewell.get(), news.lost.get(), news.leaving.get(), or_never(requests.turnOff), or_never(requests.cut), or_never(requests.picture), awake.get(), channels.refused(), uncertain ? agent.listening() : never.get()};
+        HANDLE waits[]{exited.get(), closed.get(), given_up.get(), farewell.get(), news.lost.get(), news.leaving.get(), or_never(requests.turnOff), or_never(requests.cut), or_never(requests.picture), awake.get(), channels.refused(), uncertain ? agent.listening() : never.get(), or_never(requests.pace)};
         const ULONGLONG limit = settings.seconds ? begin + settings.seconds * 1000ull : ULLONG_MAX;
         ULONGLONG patience = uncertain ? started + kPatienceMs : ULLONG_MAX;
         bool silent = false, refused = false;
@@ -493,6 +493,10 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
                 if (!commands.TurnOff(false)) say(Text::Get(IDS_NO_AGENT));
                 break;
             case WAIT_OBJECT_0 + kPicture: saveFrame(); break;
+            case WAIT_OBJECT_0 + kPace:
+                graphics.WriteCounts();
+                if (requests.paced) SetEvent(requests.paced);
+                break;
             case WAIT_OBJECT_0 + kAwake:
                 if (patience != ULLONG_MAX) patience += slept.exchange(0);
                 commands.SetClock();

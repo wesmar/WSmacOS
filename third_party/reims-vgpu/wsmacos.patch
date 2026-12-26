@@ -545,10 +545,45 @@ index 9841f6e74..b2cd70c24 100644
          .iter()
          .copied()
 diff --git a/crates/reims-vgpu-graphics/include/reims_graphics_wire.h b/crates/reims-vgpu-graphics/include/reims_graphics_wire.h
-index 2bcf59f0a..ed465629a 100644
+index 2bcf59f0a..c5783b9eb 100644
 --- a/crates/reims-vgpu-graphics/include/reims_graphics_wire.h
 +++ b/crates/reims-vgpu-graphics/include/reims_graphics_wire.h
-@@ -8054,8 +8054,10 @@ typedef struct {
+@@ -1786,6 +1786,11 @@
+ //   only after the make. Every such create is answered: the host answers a pages block before
+ //   it imports the block's pages, and on Linux the import alone finds whether it goes by the
+ //   pages' pointer, the kind of import a make copies out and back.
++// - **Creates that ask for an answer.** A create of either kind whose `desc.flags` holds
++//   [`RGFX_TEXTURE_DESC_ANSWERED`] is answered the same way, whatever buffer it names and
++//   whatever became of that buffer: every import of a Windows host goes by its pointer, a
++//   region's block among them, so the guest asks it of each linear texture over a buffer the CPU
++//   writes.
+ //
+ // A guest that does not take it gets no image made so over a cached surface's pages, and no
+ // answer. The host offers it where its GPU's memory is its own. The x86-64 and arm64e kexts
+@@ -3367,6 +3372,11 @@
+ // `RGFX_MANAGED_BUFFER_ZERO_OFFSET + size_of::<RgfxManagedBufferZero>()` carries it.
+ #define RGFX_MANAGED_BUFFER_ZERO_OFFSET 56
+ 
++// An [`RgfxTextureDescriptor`]'s `flags`, of a [`RGFX_CMD_TEXTURE_FROM_BUFFER`] or a
++// [`RGFX_CMD_LINEAR_TEXTURE_FROM_BUFFER`]: the guest's create waits for the message's
++// [`RGFX_EVT_COMPLETE`] ([`RGFX_FEATURE_EXT_SURFACE_HOLD`], "Creates that ask for an answer").
++#define RGFX_TEXTURE_DESC_ANSWERED (1 << 0)
++
+ // [`RgfxIcbCreate`] `flags`: `inheritPipelineState`.
+ #define RGFX_ICB_INHERIT_PIPELINE_STATE (1 << 0)
+ 
+@@ -5433,8 +5443,8 @@ typedef struct {
+   // The four `MTLTextureSwizzle` channels, one byte each, red lowest: Metal's default is
+   // 0x05040302, and 0 is four Zeros, not the default.
+   uint32_t swizzle;
+-  // Pads to a multiple of 8; 0.
+-  uint32_t reserved_2c;
++  // [`RGFX_TEXTURE_DESC_ANSWERED`] of a texture over a buffer, or 0.
++  uint32_t flags;
+ } RgfxTextureDescriptor;
+ 
+ // `HEAP_TEXTURE_SIZE_AND_ALIGN`: the size and alignment a texture of shape `desc` takes in a heap.
+@@ -8054,8 +8064,10 @@ typedef struct {
    // The surface's YCbCr matrix as the texture is made, one of
    // `RGFX_YCBCR_MATRIX_*`.
    uint32_t ycbcr_matrix;
@@ -921,10 +956,40 @@ index 4f58de4b7..8e1f8e43a 100644
  
  /// Resets `event` where it is set: takes the signal that woke the sleep. Whether it was set.
 diff --git a/crates/reims-vgpu-graphics/src/wire.rs b/crates/reims-vgpu-graphics/src/wire.rs
-index ff4252d79..f2996b091 100644
+index ff4252d79..6e64b0b10 100644
 --- a/crates/reims-vgpu-graphics/src/wire.rs
 +++ b/crates/reims-vgpu-graphics/src/wire.rs
-@@ -5033,8 +5033,10 @@ pub struct RgfxSurfaceFacts {
+@@ -742,6 +742,11 @@ pub const RGFX_FEATURE_EXT_SHARED_TEXTURE_NAMES: u32 = 1 << 0;
+ ///   only after the make. Every such create is answered: the host answers a pages block before
+ ///   it imports the block's pages, and on Linux the import alone finds whether it goes by the
+ ///   pages' pointer, the kind of import a make copies out and back.
++/// - **Creates that ask for an answer.** A create of either kind whose `desc.flags` holds
++///   [`RGFX_TEXTURE_DESC_ANSWERED`] is answered the same way, whatever buffer it names and
++///   whatever became of that buffer: every import of a Windows host goes by its pointer, a
++///   region's block among them, so the guest asks it of each linear texture over a buffer the CPU
++///   writes.
+ ///
+ /// A guest that does not take it gets no image made so over a cached surface's pages, and no
+ /// answer. The host offers it where its GPU's memory is its own. The x86-64 and arm64e kexts
+@@ -3895,10 +3900,15 @@ pub struct RgfxTextureDescriptor {
+     /// The four `MTLTextureSwizzle` channels, one byte each, red lowest: Metal's default is
+     /// 0x05040302, and 0 is four Zeros, not the default.
+     pub swizzle: u32,
+-    /// Pads to a multiple of 8; 0.
+-    pub reserved_2c: u32,
++    /// [`RGFX_TEXTURE_DESC_ANSWERED`] of a texture over a buffer, or 0.
++    pub flags: u32,
+ }
+ 
++/// An [`RgfxTextureDescriptor`]'s `flags`, of a [`RGFX_CMD_TEXTURE_FROM_BUFFER`] or a
++/// [`RGFX_CMD_LINEAR_TEXTURE_FROM_BUFFER`]: the guest's create waits for the message's
++/// [`RGFX_EVT_COMPLETE`] ([`RGFX_FEATURE_EXT_SURFACE_HOLD`], "Creates that ask for an answer").
++pub const RGFX_TEXTURE_DESC_ANSWERED: u32 = 1 << 0;
++
+ /// Nothing set but the swizzle, Metal's default of each channel from itself, as the guest's
+ /// bundle sends it: 0 there is four `MTLTextureSwizzleZero`s.
+ impl Default for RgfxTextureDescriptor {
+@@ -5033,8 +5043,10 @@ pub struct RgfxSurfaceFacts {
      /// The surface's YCbCr matrix as the texture is made, one of
      /// `RGFX_YCBCR_MATRIX_*`.
      pub ycbcr_matrix: u32,
@@ -4317,6 +4382,25 @@ index 7a168b2d6..6b3782bdc 100644
  }
  
  #[cfg(test)]
+diff --git a/crates/reims-vgpu-vulkan/src/core/platform/resource.rs b/crates/reims-vgpu-vulkan/src/core/platform/resource.rs
+index da00b51f1..18cc4066f 100644
+--- a/crates/reims-vgpu-vulkan/src/core/platform/resource.rs
++++ b/crates/reims-vgpu-vulkan/src/core/platform/resource.rs
+@@ -161,6 +161,14 @@ pub trait Buffer<P: Platform>: GpuResource<P> {
+         let _ = (descriptor, offset, bytes_per_row);
+         None
+     }
++    /// No Metal counterpart: whether the make of a texture in place over the buffer's bytes copies
++    /// them out and back, so that a write of the CPU's to them while the make runs is lost, as the
++    /// Vulkan platform's is over host memory it imported by its pointer. `false` by default. Asked
++    /// before the make of a `Managed` texture, which its process may write as soon as its create is
++    /// posted (`graphics::decode::managed`).
++    fn texture_make_restores(&self) -> bool {
++        false
++    }
+ }
+ 
+ /// No Metal counterpart: the use a deferred buffer's memory is made ahead of
 diff --git a/crates/reims-vgpu-vulkan/src/core/platform/values.rs b/crates/reims-vgpu-vulkan/src/core/platform/values.rs
 index 7f7b8e874..cc5bafdd1 100644
 --- a/crates/reims-vgpu-vulkan/src/core/platform/values.rs
@@ -4348,7 +4432,7 @@ index 95acbb79f..0387c0ed5 100644
      /// stretch outside them; none for no bytes, and none where the table holds the protection
      /// already (module docs).
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs b/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
-index d832da613..e0b8a5683 100644
+index d832da613..77c440d7c 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
 @@ -72,6 +72,14 @@
@@ -4529,7 +4613,21 @@ index d832da613..e0b8a5683 100644
  }
  
  /// rt's no-copy buffer of `length` bytes at `bytes`, an offset in a block, of `storage`, for `sel`:
-@@ -3662,7 +3741,13 @@ impl Buffer<RtPlatform> for RtObj<RtBuffer> {
+@@ -3574,6 +3653,13 @@ impl Buffer<RtPlatform> for RtObj<RtBuffer> {
+         Some(cause.is_none())
+     }
+ 
++    /// Where every import of the guest's memory is one by its pointer ([`pages_memory_kind`]), for
++    /// a buffer that lies in no copy of rt's own: rt's `Buffer::new_texture`, "A host write to
++    /// those bytes from another thread while the make runs may be lost".
++    fn texture_make_restores(&self) -> bool {
++        pages_memory_kind().is_some() && self.copied.is_none()
++    }
++
+     /// An exportable buffer's memory as a new opaque handle (`super::export`), a deferred one's
+     /// made first where it is not yet (`super::export`, "Deferred exports"); `Err` for any other,
+     /// and where rt refused the memory or its export.
+@@ -3662,7 +3748,13 @@ impl Buffer<RtPlatform> for RtObj<RtBuffer> {
                          return Ok(self.ycbcr_texture(sel, descriptor, planes, conversion));
                      }
                  }
@@ -4544,7 +4642,7 @@ index d832da613..e0b8a5683 100644
              }
          )
      }
-@@ -3974,6 +4059,38 @@ mod tests {
+@@ -3974,6 +4066,38 @@ mod tests {
          assert!(waits_for(ran), "the deallocator ran");
          assert_eq!(crate::answer::live_now(IMPORTS_UNNAMED), 0);
  
@@ -4583,7 +4681,7 @@ index d832da613..e0b8a5683 100644
          // Through a descriptor, read-only, with no pin: over a copy of its own whose GPU writes are
          // dropped, which no in-place count counts; the deallocator takes the bytes and the length.
          let given = Arc::new(Mutex::new(None));
-@@ -4976,6 +5093,7 @@ mod tests {
+@@ -4976,6 +5100,7 @@ mod tests {
              offset,
              bytes_per_row: 32,
              planar: true,
@@ -4591,7 +4689,7 @@ index d832da613..e0b8a5683 100644
              facts,
          };
          let descriptor = |pixel_format, width, height| {
-@@ -5150,6 +5268,7 @@ mod tests {
+@@ -5150,6 +5275,7 @@ mod tests {
          };
          let lone = SurfacePlane {
              planar: false,
@@ -4599,7 +4697,7 @@ index d832da613..e0b8a5683 100644
              ..plane(1, 0, Some(lone))
          };
          assert!(over(descriptor(20, 8, 4), lone).is_none());
-@@ -5488,6 +5607,7 @@ mod tests {
+@@ -5488,6 +5614,7 @@ mod tests {
                  offset: 0,
                  bytes_per_row: ROW,
                  planar: true,
@@ -6190,10 +6288,68 @@ index 03362cb58..fac016d5d 100644
                  m.extend_from_slice(facts.as_bytes());
              }
 diff --git a/crates/reims-vgpu/src/graphics/decode/managed.rs b/crates/reims-vgpu/src/graphics/decode/managed.rs
-index ceb18762b..2f8ba1120 100644
+index ceb18762b..55f707147 100644
 --- a/crates/reims-vgpu/src/graphics/decode/managed.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/managed.rs
-@@ -2536,7 +2536,7 @@ mod tests {
+@@ -24,7 +24,9 @@
+ //!   at the pitch it gives a linear image; anywhere else the platform's runtime keeps an image of
+ //!   its own over them, copied whole from the bytes at every submission that uses the texture and
+ //!   back after each that writes it. The rows' pitch is one cause of several: a linear image's
+-//!   memory may be longer than the copy's (ANV's rows on Windows go in fours), a render target's
++//!   memory may be longer than the copy's (ANV's rows on Windows go in fours), the make over
++//!   memory imported by its pointer copies the bytes out and back while the guest may already
++//!   write them ([`Buffer::texture_make_restores`]: every import of a Windows host), a render target's
+ //!   may reach past it, and a driver may take a format, a usage or the memory's kind for none. So
+ //!   the host asks the platform of each such texture as it is made
+ //!   ([`Buffer::texture_lies_in_place`]), and one the GPU could not use in place gets the next
+@@ -706,15 +708,21 @@ impl<P: Platform> GraphicsDecoder<P> {
+ 
+     /// Whether a texture of `descriptor` over the CPU copy `cpu`, rows `bytes_per_row` apart, is
+     /// two copies by the host's pick: one the platform would lay over the copy as an image of its
+-    /// own, copied to and from it whole at each use ([`Buffer::texture_lies_in_place`]). Not picked
+-    /// for a create carried out again as a snapshot loads, whose record holds the first pick.
++    /// own, copied to and from it whole at each use ([`Buffer::texture_lies_in_place`]), or one
++    /// whose make copies the bytes under it out and back ([`Buffer::texture_make_restores`]): the
++    /// guest writes the copy as soon as its create is posted, and a write between the two copies
++    /// would be lost (measured on an Arc 140V under Windows: of 12 textures of 2048 x 2048 filled
++    /// right after their create, 11 lost bytes). Not picked for a create carried out again as a
++    /// snapshot loads, whose record holds the first pick.
+     fn picks_two_copies(
+         &self,
+         cpu: &P::Buffer,
+         descriptor: &P::TextureDescriptor,
+         bytes_per_row: u64,
+     ) -> bool {
+-        !self.making_again && cpu.texture_lies_in_place(descriptor, 0, bytes_per_row) == Some(false)
++        !self.making_again
++            && (cpu.texture_make_restores()
++                || cpu.texture_lies_in_place(descriptor, 0, bytes_per_row) == Some(false))
+     }
+ 
+     /// A `MANAGED_TEXTURE_PLACE`'s seqno, and its answer: [`RGFX_STATUS_OK`] where the sender's
+@@ -2307,6 +2315,21 @@ mod tests {
+                 "a linear texture over buffer {buffer}"
+             );
+         }
++        // A create that asks for its answer gets it over any buffer, one the host holds none of
++        // (80) among them.
++        let asks = RgfxTextureDescriptor {
++            flags: reims_vgpu_graphics::wire::RGFX_TEXTURE_DESC_ANSWERED,
++            ..RgfxTextureDescriptor::default()
++        };
++        for buffer in [50, 70, 60, 30, 41, 80] {
++            let [mut a, mut b] = [over(buffer), over(buffer)];
++            (a.desc, b.desc.flags) = (asks, 0);
++            assert!(r.dec.answers_create(a.as_bytes()), "asked of {buffer}");
++            assert_eq!(r.dec.answers_create(b.as_bytes()), [50, 70].contains(&buffer));
++            let mut a = linear(buffer);
++            a.desc = asks;
++            assert!(r.dec.answers_create(a.as_bytes()), "asked of {buffer}, linear");
++        }
+         // Where the driver did not take the hold, none.
+         r.dec.set_surface_hold(false);
+         assert!(!r.dec.answers_create(over(50).as_bytes()));
+@@ -2536,7 +2559,7 @@ mod tests {
          let device = platform.metal_device(None).unwrap();
          let unified = (device.identity_caps().flags.has_unified_memory).unwrap_or(false);
          let pins = <RtPlatform as ApiPlatform>::PINS_IN_BLOCKS;
@@ -6202,8 +6358,38 @@ index ceb18762b..2f8ba1120 100644
          assert_eq!(
              offered == RGFX_FEATURE_MANAGED_AT_COPY,
              unified,
+@@ -3547,7 +3570,7 @@ mod tests {
+         let send = |dec: &mut GraphicsDecoder<Rt>, bytes: &[u8], case: &str| {
+             assert_eq!(dec.decode(&device, bytes).unwrap(), Ok(()), "{case}");
+         };
+-        let (mut in_place, mut two_copies) = (0, 0);
++        let (mut in_place, mut two_copies, mut restored) = (0, 0, false);
+         let mut wrong = Vec::new();
+         let mut next = 20;
+         for ((format, texel), usage, (w, h)) in FORMATS.into_iter().flat_map(|f| {
+@@ -3612,7 +3635,10 @@ mod tests {
+             over.resource_options = Some(0);
+             let descriptor = platform.texture_descriptor(&over);
+             let over_bytes = dec.require_buffer(cpu).unwrap();
+-            let lies = over_bytes.texture_lies_in_place(&descriptor, 0, row) == Some(true);
++            let restores = over_bytes.texture_make_restores();
++            let lies =
++                !restores && over_bytes.texture_lies_in_place(&descriptor, 0, row) == Some(true);
++            restored |= restores;
+             if lies == two {
+                 wrong.push(format!("{case}: in place {lies}, two copies {two}"));
+             }
+@@ -3707,7 +3733,7 @@ mod tests {
+             eprintln!("managed two copies: {kind}");
+         }
+         assert!(wrong.is_empty(), "not as the GPU lays them: {wrong:#?}");
+-        assert!(in_place > 0, "none in place");
++        assert!(in_place > 0 || restored, "none in place");
+         // A restore is one pair of copies in the make of a texture that lies in place.
+         let copied: Vec<_> = (kinds.iter())
+             .filter(|kind| !kind.contains("cause HostMemoryRestore,"))
 diff --git a/crates/reims-vgpu/src/graphics/decode/mod.rs b/crates/reims-vgpu/src/graphics/decode/mod.rs
-index b87fe90ff..149742dda 100644
+index b87fe90ff..0ba1f7b99 100644
 --- a/crates/reims-vgpu/src/graphics/decode/mod.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/mod.rs
 @@ -161,6 +161,7 @@ use reims_vgpu_graphics::wire::{
@@ -6294,6 +6480,33 @@ index b87fe90ff..149742dda 100644
          facts,
          ..plane
      })
+@@ -10596,7 +10616,7 @@ mod tests {
+                 usage: 4, // RenderTarget
+                 options: 0,
+                 swizzle: 0x0504_0302, // identity (red lowest)
+-                reserved_2c: 0,
++                flags: 0,
+             },
+         };
+         assert_eq!(dec.decode(&device, texture.as_bytes()).unwrap(), Ok(()));
+@@ -10626,7 +10646,7 @@ mod tests {
+                 usage: 1, // ShaderRead
+                 options: 0,
+                 swizzle: 0x0504_0302,
+-                reserved_2c: 0,
++                flags: 0,
+             },
+         };
+         assert_eq!(
+@@ -10677,7 +10697,7 @@ mod tests {
+                 usage: 1,
+                 options: 0,
+                 swizzle: 0x0504_0302,
+-                reserved_2c: 0,
++                flags: 0,
+             },
+         };
+         assert_eq!(dec.decode(&device, heap_tex.as_bytes()).unwrap(), Ok(()));
 @@ -11344,7 +11364,7 @@ mod tests {
              chroma_offset: 16384,
              chroma_bytes_per_row: 256,
@@ -6343,10 +6556,16 @@ index d2068acd3..c6b649a82 100644
          message.resize(RGFX_SURFACE_FACTS_OFFSET as usize, 0);
          message.extend_from_slice(facts.as_bytes());
 diff --git a/crates/reims-vgpu/src/graphics/decode/surface_pages.rs b/crates/reims-vgpu/src/graphics/decode/surface_pages.rs
-index 9c42e7caf..4141f2347 100644
+index 9c42e7caf..d4d18a6df 100644
 --- a/crates/reims-vgpu/src/graphics/decode/surface_pages.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/surface_pages.rs
-@@ -425,7 +425,9 @@ use reims_vgpu_graphics::wire::{
+@@ -420,12 +420,14 @@ use std::time::Duration;
+ use reims_vgpu_graphics::wire::{
+     RGFX_CMD_BUFFER_OVER_PAGES, RGFX_CMD_LINEAR_TEXTURE_FROM_BUFFER, RGFX_CMD_TEXTURE_FROM_BUFFER,
+     RGFX_EVT_COMPLETE, RGFX_STATUS_INVALID_ARGUMENT, RGFX_STATUS_NOT_FOUND, RGFX_STATUS_OK,
+-    RGFX_STATUS_REFUSED, RGFX_SURFACE_PAGES_PLANES, RgfxBufferOverPages,
++    RGFX_STATUS_REFUSED, RGFX_SURFACE_PAGES_PLANES, RGFX_TEXTURE_DESC_ANSWERED, RgfxBufferOverPages,
+     RgfxBufferOverSurfacePages, RgfxLinearTextureFromBuffer, RgfxMsgHeader, RgfxPageRun,
      RgfxPagesAnswer, RgfxPagesBufferAddress, RgfxSurfacePages, RgfxSurfacePagesLayout,
      RgfxTextureDescriptor, RgfxTextureFromBuffer,
  };
@@ -6468,6 +6687,43 @@ index 9c42e7caf..4141f2347 100644
                  Some((
                      super::ObjHandle::Buffer(buffer),
                      Some(
+@@ -3657,21 +3725,29 @@ impl<P: Platform> super::GraphicsDecoder<P> {
+     /// `COMPLETE` once carried out (`RGFX_FEATURE_EXT_SURFACE_HOLD`, "Answered creates over
+     /// pages"): the guest's driver took the hold, and the buffer it names is one a
+     /// `BUFFER_OVER_PAGES` of the sender's made, the host's refusal of it among them, whose
+-    /// create the guest waits for then.
++    /// create the guest waits for then; or the message asks for it itself
++    /// (`RGFX_TEXTURE_DESC_ANSWERED`, "Creates that ask for an answer"), and then whatever its
++    /// buffer is, so no wait of the guest's goes without its answer.
+     pub(crate) fn answers_create(&self, message: &[u8]) -> bool {
+         if !self.surface_caches.hold_taken() {
+             return false;
+         }
+-        let buffer = match super::read::<RgfxMsgHeader>(message).map(|h| h.r#type) {
+-            Some(RGFX_CMD_TEXTURE_FROM_BUFFER) => {
+-                super::read::<RgfxTextureFromBuffer>(message).map(|m| m.buffer_obj_id)
+-            }
++        let named = match super::read::<RgfxMsgHeader>(message).map(|h| h.r#type) {
++            Some(RGFX_CMD_TEXTURE_FROM_BUFFER) => super::read::<RgfxTextureFromBuffer>(message)
++                .map(|m| (m.buffer_obj_id, m.desc.flags)),
+             Some(RGFX_CMD_LINEAR_TEXTURE_FROM_BUFFER) => {
+-                super::read::<RgfxLinearTextureFromBuffer>(message).map(|m| m.buffer_obj_id)
++                super::read::<RgfxLinearTextureFromBuffer>(message)
++                    .map(|m| (m.buffer_obj_id, m.desc.flags))
+             }
+             _ => None,
+         };
+-        let Some(entry) = buffer.and_then(|id| self.entry(id)) else {
++        let Some((buffer, flags)) = named else {
++            return false;
++        };
++        if flags & RGFX_TEXTURE_DESC_ANSWERED != 0 {
++            return true;
++        }
++        let Some(entry) = self.entry(buffer) else {
+             return false;
+         };
+         match (&entry.handle, entry.escape.as_ref().map(|e| e.over())) {
 diff --git a/crates/reims-vgpu/src/graphics/decode/video.rs b/crates/reims-vgpu/src/graphics/decode/video.rs
 index 4673a62ad..0227090ce 100644
 --- a/crates/reims-vgpu/src/graphics/decode/video.rs
@@ -8055,7 +8311,7 @@ index da6d54ce7..c72342995 100644
  	}
  	_shadow->uploadIfChanged();
 diff --git a/guest/bundle/src/RgfxSerializer.cpp b/guest/bundle/src/RgfxSerializer.cpp
-index 6e7d22502..8638d2079 100644
+index 6e7d22502..78c76d523 100644
 --- a/guest/bundle/src/RgfxSerializer.cpp
 +++ b/guest/bundle/src/RgfxSerializer.cpp
 @@ -412,21 +412,37 @@ RgfxCreated RgfxSerializer::createHeapOverHostMemory(uint64_t size_bytes, uint32
@@ -8112,8 +8368,24 @@ index 6e7d22502..8638d2079 100644
  	RgfxCreated out = {};
  	// No address left for it: no object, as Metal answers one it cannot place.
  	out.gpu_address = m_ids.allocAddress(length, align);
+@@ -997,6 +1016,7 @@ RgfxCreated RgfxSerializer::createTextureFromBuffer(RgfxObjId buffer, uint64_t o
+ 	msg.texture.offset = offset;
+ 	msg.texture.bytes_per_row = bytes_per_row;
+ 	msg.texture.desc = desc;
++	msg.texture.desc.flags = answered && m_control.answers() ? RGFX_TEXTURE_DESC_ANSWERED : 0;
+ 	msg.creator = creator;
+ 	// The creator where the kext took TEXTURE_CREATOR; the struct alone otherwise, as before it.
+ 	const uint32_t size = m_textureCreator ? sizeof(msg) : sizeof(msg.texture);
+@@ -1049,6 +1069,7 @@ RgfxCreated RgfxSerializer::createLinearTextureFromBuffer(RgfxObjId buffer, uint
+ 	msg.bytes_per_row = bytes_per_row;
+ 	msg.bytes_per_image = bytes_per_image;
+ 	msg.desc = desc;
++	msg.desc.flags = answered && m_control.answers() ? RGFX_TEXTURE_DESC_ANSWERED : 0;
+ 	out.posted = answered ? m_control.tryPostAnswered(RGFX_CMD_LINEAR_TEXTURE_FROM_BUFFER, &msg,
+ 	                                                  sizeof(msg), &out.seqno, &out.status)
+ 	                      : m_control.tryPost(RGFX_CMD_LINEAR_TEXTURE_FROM_BUFFER, &msg,
 diff --git a/guest/bundle/src/RgfxSerializer.hpp b/guest/bundle/src/RgfxSerializer.hpp
-index e09f1c6ea..f55d6dc3d 100644
+index e09f1c6ea..1be809ee5 100644
 --- a/guest/bundle/src/RgfxSerializer.hpp
 +++ b/guest/bundle/src/RgfxSerializer.hpp
 @@ -248,7 +248,7 @@ struct RgfxCreated {
@@ -8166,6 +8438,15 @@ index e09f1c6ea..f55d6dc3d 100644
  	/// Whether the host laid the Managed texture `texture` over its CPU copy (`*over`), or keeps it
  	/// in two copies, asked of the host (MANAGED_TEXTURE_PLACE), which answers once it has made the
  	/// texture and waits for none of the GPU's work. What the control ring holds is posted first,
+@@ -651,7 +667,7 @@ public:
+ 	/// `bytes_per_row` apart, made by the guest's creator `creator` names, which follows the
+ 	/// message where the kext took TEXTURE_CREATOR (carriesTextureCreator,
+ 	/// RgfxCreatorTextureMessage), and none otherwise. A resource id is picked. `answered` (a
+-	/// buffer over pages a BUFFER_OVER_PAGES made) posts it through the control ring's answered
++	/// texture over bytes the CPU writes) posts it through the control ring's answered
+ 	/// route, which returns once the device made it, where the route has one
+ 	/// (RgfxRingWriter::tryPostAnswered): `status` is then its COMPLETE's, RGFX_STATUS_OK where
+ 	/// the device made it and RGFX_STATUS_REFUSED where it did not, or kRgfxNoAnswer where none
 diff --git a/guest/bundle/src/RgfxSlabs.cpp b/guest/bundle/src/RgfxSlabs.cpp
 index 2511985df..844d0a606 100644
 --- a/guest/bundle/src/RgfxSlabs.cpp
@@ -8178,8 +8459,43 @@ index 2511985df..844d0a606 100644
  	return true;
  }
  
+diff --git a/guest/bundle/src/RgfxTexture.mm b/guest/bundle/src/RgfxTexture.mm
+index efd9f2c3d..1dd341eb2 100644
+--- a/guest/bundle/src/RgfxTexture.mm
++++ b/guest/bundle/src/RgfxTexture.mm
+@@ -1528,9 +1528,19 @@ std::atomic<uint64_t> g_lastTextureNumber{0};
+ 	// Over a buffer over the app's own pages, the create returns once the device made the
+ 	// texture, where the kext takes such creates answered: a make over pages may copy their bytes
+ 	// out and back, and the app's writes after the create are its own (RgfxRingWriter::
+-	// tryPostAnswered).
+-	const bool answered =
++	// tryPostAnswered). So it is over any buffer the CPU writes: a host that imports the guest's
++	// memory by its pointer, as every Windows host does, makes a linear texture over a region's
++	// block with the same two copies (measured on an Arc 140V: of 44 textures of 1024 x 1024
++	// written right after their create, 30 lost bytes). The message asks for its answer itself
++	// (RGFX_TEXTURE_DESC_ANSWERED), so the device answers it whatever became of the buffer. A
++	// texture buffer is a view, which copies nothing, and a texture of levels is a copy of its own,
++	// taken at its first use.
++	const bool overPages =
+ 	    [buffer isKindOfClass:[RgfxBuffer class]] && [(RgfxBuffer *)buffer rgfxOverPagesItself];
++	const bool written = [buffer storageMode] != MTLStorageModePrivate &&
++	                     descriptor.mipmapLevelCount <= 1 &&
++	                     descriptor.textureType != MTLTextureTypeTextureBuffer;
++	const bool answered = overPages || written;
+ 	RgfxTextureFromBufferCreator named = {};
+ 	named.creator = creator;
+ 	named.descriptor_storage_mode = static_cast<uint16_t>(askedStorage);
+@@ -1551,7 +1561,7 @@ std::atomic<uint64_t> g_lastTextureNumber{0};
+ 	if (answered && created.status == RGFX_STATUS_REFUSED) {
+ 		static std::atomic<bool> logged{false};
+ 		if (!logged.exchange(true)) {
+-			rgfxLogLine(@"RGFX: a texture over pages buffer 0x%llx (%llu x %llu, format %u, "
++			rgfxLogLine(@"RGFX: a texture over buffer 0x%llx (%llu x %llu, format %u, "
+ 			            @"%llu bytes a row) the device refused: answered nil",
+ 			            (unsigned long long)[buffer rgfxObjId], (unsigned long long)desc.width,
+ 			            (unsigned long long)desc.height, (unsigned)desc.pixel_format,
 diff --git a/guest/bundle/tests/shell_tests.mm b/guest/bundle/tests/shell_tests.mm
-index 97a5370e5..293a44d5d 100644
+index 97a5370e5..4b1e8a1f6 100644
 --- a/guest/bundle/tests/shell_tests.mm
 +++ b/guest/bundle/tests/shell_tests.mm
 @@ -116,6 +116,7 @@
@@ -8190,7 +8506,94 @@ index 97a5370e5..293a44d5d 100644
  - (std::shared_ptr<RgfxMessageStores>)rgfxMessageStores;
  @end
  
-@@ -21901,6 +21902,157 @@ void test_iosurface_copy_waits_for_the_cpu_unlock()
+@@ -18504,7 +18505,9 @@ static void expectAddressNote(TestRing &ring, RgfxBuffer *buffer)
+ // Managed one, its shadow's or one over a BUFFER_OVER_PAGES' buffer, nor one never over pages: the
+ // host answers exactly those (the_creates_answered_are_those_over_a_buffer_over_pages_alone in
+ // crates/reims-vgpu/src/graphics/decode/managed.rs), and the kext waits for the answer with no
+-// deadline, so were the two rules to differ, the creating thread would wait for good.
++// deadline, so were the two rules to differ, the creating thread would wait for good. A texture
++// over any other buffer the CPU writes asks for its answer in its message
++// (test_a_texture_over_bytes_the_cpu_writes_waits_for_its_make).
+ void test_no_copy_buffers_in_place()
+ {
+ 	@autoreleasepool {
+@@ -18828,6 +18831,75 @@ void test_no_copy_buffers_in_place()
+ 	CHECK(!RgfxMemoryShadow::anyLive());
+ }
+ 
++// Where the kext offers the answered route (RgfxRingWriter::setAnswered), a linear texture over a
++// buffer of the region's the CPU writes is posted through it, its message asking for the answer
++// (RGFX_TEXTURE_DESC_ANSWERED), as a host that imports the guest's memory by its pointer copies
++// those bytes out and back in the make. A texture buffer, a texture over a Private buffer and,
++// where the kext offers no such route, any texture are posted as before, and ask for nothing.
++void test_a_texture_over_bytes_the_cpu_writes_waits_for_its_make()
++{
++	@autoreleasepool {
++	for (const bool route : {true, false}) {
++		Answering a;
++		static int waited; // the posts through the answered route
++		waited = 0;
++		if (route) {
++			a.control.setAnswered([](void *context, const void *message, uint32_t size,
++			                         uint64_t *seqno, uint32_t *status) {
++				waited++;
++				return Answering::forward(context, message, size, seqno, status);
++			});
++		}
++		std::vector<uint8_t> mem(RGFX_ALLOCATIONS_OFFSET + 0x200000, 0xff);
++		RgfxRegion region(mem.data(), mem.size());
++		BlockLog blocks;
++		region.setBlockSource(&BlockLog::alloc, &BlockLog::release, &blocks);
++		RgfxRegionSlabSource slabSource(region, a.ser);
++		RgfxSlabs slabs(slabSource);
++		// The buffers and their textures go before the region they lie in.
++		@autoreleasepool {
++		auto over = [&](MTLResourceOptions options, bool texels) {
++			RgfxBuffer *b = [RgfxBuffer bufferForDeviceWithLength:0x10000
++			                                              options:options
++			                                                bytes:nullptr
++			                                            maxLength:0
++			                                                slabs:&slabs
++			                                               device:nil
++			                                           serializer:&a.ser];
++			CHECK(b != nil && ![b rgfxOverPagesItself]);
++			MTLTextureDescriptor *desc =
++			    texels ? [MTLTextureDescriptor
++			                 textureBufferDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
++			                                                  width:64
++			                                        resourceOptions:options
++			                                                  usage:MTLTextureUsageShaderRead]
++			           : [MTLTextureDescriptor
++			                 texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
++			                                              width:64
++			                                             height:64
++			                                          mipmapped:NO];
++			desc.storageMode = b.storageMode;
++			desc.usage = MTLTextureUsageShaderRead;
++			const int was = waited;
++			const size_t creates = a.of(RGFX_CMD_TEXTURE_FROM_BUFFER).size();
++			id<MTLTexture> t = [b newTextureWithDescriptor:desc offset:0 bytesPerRow:256];
++			const std::vector<std::vector<uint8_t>> all = a.of(RGFX_CMD_TEXTURE_FROM_BUFFER);
++			CHECK(t != nil && all.size() == creates + 1);
++			RgfxTextureFromBuffer m = {};
++			if (!all.empty())
++				std::memcpy(&m, all.back().data(), sizeof(m));
++			CHECK((m.desc.flags == RGFX_TEXTURE_DESC_ANSWERED) == (waited == was + 1));
++			CHECK(m.desc.flags == 0 || m.desc.flags == RGFX_TEXTURE_DESC_ANSWERED);
++			return waited == was + 1;
++		};
++		CHECK(over(MTLResourceStorageModeShared, false) == route);
++		CHECK(!over(MTLResourceStorageModeShared, true));
++		CHECK(!over(MTLResourceStorageModePrivate, false));
++		}
++	}
++	}
++}
++
+ // A texture over a buffer its BUFFER_OVER_PAGES made is posted through the answered route, where
+ // the kext offers one (RgfxRingWriter::setAnswered), and the device's COMPLETE decides it: of
+ // RGFX_STATUS_REFUSED, where the device did not make the texture, the create answers nil, as
+@@ -21901,6 +21973,157 @@ void test_iosurface_copy_waits_for_the_cpu_unlock()
  // YCbCr matrix. A texture from an origin inside a plane lies there in the copy. A surface without
  // planes keeps its one plane at the copy's start, with no chroma and, without the matrix value,
  // none.
@@ -8348,7 +8751,7 @@ index 97a5370e5..293a44d5d 100644
  void test_iosurface_planes()
  {
  	Fixture fx;
-@@ -21970,10 +22122,10 @@ void test_iosurface_planes()
+@@ -21970,10 +22193,10 @@ void test_iosurface_planes()
  				base[r * 128 + i] = static_cast<uint8_t>(p * 100 + r * 7 + i);
  	}
  	IOSurfaceUnlock(surface, 0, nullptr);
@@ -8363,7 +8766,7 @@ index 97a5370e5..293a44d5d 100644
  	uint8_t *block = mem.data() + src.offset;
  	auto copied = [&](size_t p, uint64_t at, size_t rows) {
  		for (size_t r = 0; r < rows; r++)
-@@ -22012,7 +22164,7 @@ void test_iosurface_planes()
+@@ -22012,7 +22235,7 @@ void test_iosurface_planes()
  		      first.facts.width == 64 && first.facts.height == 48 &&
  		      first.facts.chroma_offset == kChroma && first.facts.chroma_bytes_per_row == kPitch &&
  		      first.facts.ycbcr_matrix == RGFX_YCBCR_MATRIX_ITU_R_2020 &&
@@ -8372,7 +8775,7 @@ index 97a5370e5..293a44d5d 100644
  		CHECK(copied(0, 0, 48) && copied(1, kChroma, 24));
  
  		// Plane 1: the same copy, at its offset; no second block or buffer.
-@@ -22020,6 +22172,10 @@ void test_iosurface_planes()
+@@ -22020,6 +22243,10 @@ void test_iosurface_planes()
  		CHECK(chroma != nil && src.acquired == 1 && blocks.allocated.empty());
  		auto second = expectMessage<RgfxSurfaceTextureMessage>(fx.ring,
  		                                                       RGFX_CMD_TEXTURE_FROM_IOSURFACE);
@@ -8383,7 +8786,7 @@ index 97a5370e5..293a44d5d 100644
  		CHECK(second.texture.buffer_obj_id == buffer.obj_id &&
  		      second.texture.offset == kChroma && second.texture.bytes_per_row == kPitch &&
  		      second.texture.plane == 1 &&
-@@ -22321,6 +22477,8 @@ void test_iosurface_texture_over_a_view_not_of_its_surface()
+@@ -22321,6 +22548,8 @@ void test_iosurface_texture_over_a_view_not_of_its_surface()
  		CHECK(second.obj_id != first.obj_id && chromaMade.texture.buffer_obj_id == second.obj_id &&
  		      chromaMade.texture.offset == kChroma && chromaMade.texture.bytes_per_row == kPitch &&
  		      chromaMade.texture.plane == 1);
@@ -8392,7 +8795,7 @@ index 97a5370e5..293a44d5d 100644
  		CHECK(std::memcmp(&chromaMade.facts, &lumaMade.facts, sizeof(lumaMade.facts)) == 0);
  		CHECK(chroma.iosurfacePlane == 1 && luma.iosurfacePlane == 0);
  
-@@ -22725,7 +22883,15 @@ struct QueueRig {
+@@ -22725,7 +22954,15 @@ struct QueueRig {
  	TestRing control{0x8000}, submit{0x8000}, completion{0x8000};
  	RgfxRingWriter controlWriter{control.base(), control.dataSize, RGFX_CONTROL_RING_ID,
  	                             TestRing::doorbell, nullptr};
@@ -8409,7 +8812,7 @@ index 97a5370e5..293a44d5d 100644
  	RgfxIdSpace ids;
  	int calls = 0;
  	RgfxSerializer ser{controlWriter, ids};
-@@ -24186,6 +24352,31 @@ void test_iosurface_writes_named()
+@@ -24186,6 +24423,31 @@ void test_iosurface_writes_named()
  		completed(none, h.seqno);
  		CHECK(src.named.size() == 1 && src.retired.size() == 1);
  		drainRing(control);
@@ -8441,7 +8844,7 @@ index 97a5370e5..293a44d5d 100644
  	}
  	drainRing(control);
  	CFRelease(surface);
-@@ -24700,7 +24891,7 @@ void test_iosurface_in_place()
+@@ -24700,7 +24962,7 @@ void test_iosurface_in_place()
  		      made.texture.writers_offset == kWriters &&
  		      made.texture.iosurface_id == IOSurfaceGetID(flat));
  		CHECK(made.facts.plane_count == 0 && made.facts.chroma_offset == 0 &&
@@ -8450,7 +8853,7 @@ index 97a5370e5..293a44d5d 100644
  		CHECK(ringEmpty(fx.ring) && blockLeft());
  		CHECK([(id<RgfxMetalTextureInternals>)t gpuAddress] == 0 &&
  		      t.allocatedSize == allocBytes(flat));
-@@ -25284,7 +25475,7 @@ void test_iosurface_cache_every_alignment()
+@@ -25284,7 +25546,7 @@ void test_iosurface_cache_every_alignment()
  	Fixture fx;
  	int calls = 0;
  	fx.ids.setResourceIdSource(&fourChunks, &calls);
@@ -8459,7 +8862,7 @@ index 97a5370e5..293a44d5d 100644
  	std::vector<uint8_t> mem(RGFX_ALLOCATIONS_OFFSET + 0x2000000, 0);
  	RgfxRegion region(mem.data(), mem.size());
  	BlockLog blocks;
-@@ -25385,8 +25576,8 @@ void test_iosurface_cache_every_alignment()
+@@ -25385,8 +25647,8 @@ void test_iosurface_cache_every_alignment()
  	auto copied = [] {
  		return rgfxIOSurfaceCopiedViews(kRgfxSurfaceCopiedAlignment);
  	};
@@ -8470,7 +8873,7 @@ index 97a5370e5..293a44d5d 100644
  	auto isCopy = [&](RgfxIOSurfaceTexture *t, int asked, int copies, uint64_t before) {
  		CHECK(t != nil && src.asked == asked && src.copies == copies && copied() == before + 1);
  		auto create =
-@@ -25395,7 +25586,7 @@ void test_iosurface_cache_every_alignment()
+@@ -25395,7 +25657,7 @@ void test_iosurface_cache_every_alignment()
  		auto made =
  		    expectMessage<RgfxSurfaceTextureMessage>(fx.ring, RGFX_CMD_TEXTURE_FROM_IOSURFACE);
  		CHECK(made.texture.buffer_obj_id == create.obj_id && made.texture.offset == 0 &&
@@ -8479,7 +8882,7 @@ index 97a5370e5..293a44d5d 100644
  	};
  
  	// The device does not cache every surface: a copy.
-@@ -26386,10 +26577,10 @@ void test_iosurface_nil_is_logged()
+@@ -26386,10 +26648,10 @@ void test_iosurface_nil_is_logged()
  		                                           device:nil
  		                                       serializer:&fx.ser];
  	};
@@ -8493,7 +8896,7 @@ index 97a5370e5..293a44d5d 100644
  	auto has = [](const std::string &line, const std::string &part) {
  		return line.find(part) != std::string::npos;
  	};
-@@ -26714,6 +26905,50 @@ int main(int argc, char **argv)
+@@ -26714,6 +26976,53 @@ int main(int argc, char **argv)
  	// (tests/queue_tests.mm).
  	if (argc >= 2 && std::strcmp(argv[1], "--queue-timing") == 0)
  		return rgfxQueueTimings(argc >= 3 ? std::atoi(argv[2]) : 2000);
@@ -8503,6 +8906,9 @@ index 97a5370e5..293a44d5d 100644
 +			const char *name;
 +			void (*run)();
 +		} kSurfaceTests[] = {
++		    {"test_a_texture_over_bytes_the_cpu_writes_waits_for_its_make", test_a_texture_over_bytes_the_cpu_writes_waits_for_its_make},
++		    {"test_a_texture_over_pages_the_device_refuses_is_nil", test_a_texture_over_pages_the_device_refuses_is_nil},
++		    {"test_no_copy_buffers_in_place", test_no_copy_buffers_in_place},
 +		    {"test_iosurface_copy_block_after_destroys", test_iosurface_copy_block_after_destroys},
 +		    {"test_iosurface_shared_block", test_iosurface_shared_block},
 +		    {"test_iosurface_copy_waits_for_the_cpu_unlock", test_iosurface_copy_waits_for_the_cpu_unlock},
@@ -8544,7 +8950,7 @@ index 97a5370e5..293a44d5d 100644
  	@autoreleasepool {
  		test_buffer_routing();
  		test_private_buffer_has_no_contents();
-@@ -26903,6 +27138,7 @@ int main(int argc, char **argv)
+@@ -26903,6 +27212,7 @@ int main(int argc, char **argv)
  		test_iosurface_copy_block_after_destroys();
  		test_iosurface_shared_block();
  		test_iosurface_copy_waits_for_the_cpu_unlock();
@@ -8552,6 +8958,14 @@ index 97a5370e5..293a44d5d 100644
  		test_iosurface_planes();
  		test_iosurface_texture_over_a_view_not_of_its_surface();
  		test_iosurface_texture_waits_for_a_view_being_made();
+@@ -26949,6 +27259,7 @@ int main(int argc, char **argv)
+ 		test_no_copy_buffers();
+ 		test_no_copy_buffers_past_max_buffer_length_are_nil();
+ 		test_no_copy_buffers_in_place();
++		test_a_texture_over_bytes_the_cpu_writes_waits_for_its_make();
+ 		test_a_texture_over_pages_the_device_refuses_is_nil();
+ 		test_no_copy_buffers_over_the_same_bytes_share_a_block();
+ 		test_no_copy_buffers_lie_at_the_host_s_address();
 diff --git a/guest/kext/src/RgfxAcceleratorContexts.cpp b/guest/kext/src/RgfxAcceleratorContexts.cpp
 index 06b4edede..575f173ff 100644
 --- a/guest/kext/src/RgfxAcceleratorContexts.cpp

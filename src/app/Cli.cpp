@@ -137,16 +137,17 @@ int OnMachine(Console& console, std::wstring_view name, const std::function<int(
         console.Status(Level::Error, Text::English(IDS_ERR_ALREADY));
         return kFailed;
     }
-    const KernelHandle turnOff(CreateEventW(nullptr, FALSE, FALSE, Vmm::kTurnOffEvent)), cut(CreateEventW(nullptr, TRUE, FALSE, Vmm::kCutEvent)), picture(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPictureEvent));
-    if (!turnOff || !cut || !picture) {
+    const KernelHandle turnOff(CreateEventW(nullptr, FALSE, FALSE, Vmm::kTurnOffEvent)), cut(CreateEventW(nullptr, TRUE, FALSE, Vmm::kCutEvent)), picture(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPictureEvent)),
+        pace(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPaceEvent)), paced(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPacedEvent));
+    if (!turnOff || !cut || !picture || !pace || !paced) {
         console.Status(Level::Error, ErrorText(L"CreateEvent", GetLastError()));
         return kFailed;
     }
-    for (const auto* event : {&turnOff, &cut, &picture}) ResetEvent(event->get());  // from a run whose console is still open
+    for (const auto* event : {&turnOff, &cut, &picture, &pace, &paced}) ResetEvent(event->get());  // from a run whose console is still open
     Settings::WriteDword(Vmm::kProcessSetting, GetCurrentProcessId());
     Journal::Open(name);
     for (const std::wstring& fact : Vmm::Facts()) Journal::Write(fact);
-    g_requests = {turnOff.get(), cut.get(), picture.get()};
+    g_requests = {turnOff.get(), cut.get(), picture.get(), pace.get(), paced.get()};
     SetConsoleCtrlHandler(nullptr, FALSE);  // a parent that ignores Ctrl+C hands that on to its children
     SetConsoleCtrlHandler(OnControl, TRUE);
     std::mutex lock;  // reports come from many threads

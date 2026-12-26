@@ -31,6 +31,7 @@ Result<Library> Library::Load(const std::wstring& path) {
     take(library.quiesce, "rvg_quiesce_for_exit");
     take(library.speak, "rvg_window_host");
     take(library.cards, "rvg_gpus");
+    take(library.counts, "rvg_write_counts");
     take(library.compile, "rvg_compile_helper");
     if (!missing.empty()) return Fail(Text::Format(IDS_ERR_LIBRARY_EXPORT, path, missing));
     return library;

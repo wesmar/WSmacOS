@@ -32,6 +32,7 @@ struct Library {
     decltype(&rvg_quiesce_for_exit) quiesce = nullptr;
     decltype(&rvg_window_host) speak = nullptr;  // ours as well: we speak with the person, not the library
     decltype(&rvg_gpus) cards = nullptr;  // ours
+    decltype(&rvg_write_counts) counts = nullptr;
     decltype(&rvg_compile_helper) compile = nullptr;  // ours: this program as the library's helper, see main.cpp
 
     // `path` has to be a full path. The library stays loaded: its threads outlive the device.

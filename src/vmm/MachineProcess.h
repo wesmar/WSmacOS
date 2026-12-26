@@ -15,6 +15,7 @@ namespace WM::Vmm {
 inline constexpr wchar_t kTurnOffEvent[] = L"Local\\WSmacOS.Machine.TurnOff";
 inline constexpr wchar_t kCutEvent[] = L"Local\\WSmacOS.Machine.Cut";
 inline constexpr wchar_t kPictureEvent[] = L"Local\\WSmacOS.Machine.Picture";
+inline constexpr wchar_t kPaceEvent[] = L"Local\\WSmacOS.Machine.Pace", kPacedEvent[] = L"Local\\WSmacOS.Machine.Paced";
 // A mutex that the process of the machine holds until its end, for whoever waits for that (see Claim).
 inline constexpr wchar_t kRunning[] = L"Local\\WSmacOS.Machine.Running";
 // Exists while the process does not run macOS, but moves it to another folder, or loads a newer WSmacOS.
