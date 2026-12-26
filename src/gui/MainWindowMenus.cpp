@@ -53,6 +53,7 @@ void MainWindow::BuildMenus() {
         const HMENU devices = m.AddSubmenu(menu, Text::Get(IDS_MI_DEVICES));
         item(devices, CmdCamera, IDS_MI_CAMERA);
         item(devices, CmdMicrophone, IDS_MI_MICROPHONE);
+        item(devices, CmdLocation, IDS_MI_LOCATION);
         item(devices, CmdBluetooth, IDS_MI_BLUETOOTH);
         item(devices, CmdCardReader, IDS_MI_CARD_READER);
         m.AddSeparator(devices);
@@ -247,6 +248,7 @@ void MainWindow::ApplyMenuState(HMENU menu) const {
         else if (id == CmdDrive) checked = m_store.drive();
         else if (id == CmdCamera) checked = m_store.camera();
         else if (id == CmdMicrophone) checked = m_store.microphone();
+        else if (id == CmdLocation) checked = m_store.location();
         else if (id == CmdBluetooth) checked = m_store.bluetooth();
         else if (id == CmdCardReader) checked = m_store.cards();
         else if (id >= CmdUsbFirst && id <= CmdUsbLast) checked = std::ranges::contains(m_store.usb(), m_usb[id - CmdUsbFirst].id);

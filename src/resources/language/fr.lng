@@ -89,6 +89,7 @@
 11051=Branchez un appareil USB pour le voir ici
 11052=Bluetooth (dès le prochain démarrage)
 11053=Microphone
+11055=Position
 11032=Démarrer la récupération de macOS
 11033=Icône dans la zone de notification
 11034=Dossiers partagés
@@ -322,6 +323,7 @@
 17032=Le Bluetooth de macOS changera au prochain démarrage de macOS.
 17033=Windows a besoin de beaucoup de mémoire en ce moment, macOS reçoit donc cette fois {} Go au lieu de {} Go.
 17034=Windows n’autorise pas les applications de bureau à utiliser le microphone. Activez-le dans les paramètres de confidentialité de Windows.
+17038=Windows n’autorise pas les applications de bureau à utiliser la position, macOS ne sait donc pas où il se trouve. Activez-la dans les paramètres de confidentialité de Windows.
 17035=Le service réseau de Windows est bloqué. Il est arrêté maintenant et redémarre tout seul.
 17036=Hyper-V a refusé la connexion à un périphérique de macOS. macOS est démarré une nouvelle fois.
 17037=Hyper-V a refusé la connexion à un périphérique de macOS, qui devra donc s’en passer. Redémarrez Windows pour corriger cela.

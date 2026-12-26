@@ -336,6 +336,29 @@ Rules for the server:
 
 Open: `tail -f` and file watchers in macOS hear nothing of changes made in Windows (`tail -F` does).
 
+### Location
+
+macOS finds its position from the Wi-Fi networks around it, and the machine has none. So it gets the one of Windows
+(`bridges/Location`, `bridges/location.sh`), and all that follows is Apple's: which program may know it, and the arrow in the
+menu bar.
+
+- `locationd` can start with a position from its own settings, `SimulatedLocationLatitude`, `...Longitude`, `...Accuracy` and
+  `...Type` in the preferences of its account. It then hands that one to every program that may have it. Programs can see
+  that a position was given this way (`isSimulatedBySoftware`), and one that wants a real satellite may refuse it.
+- A new position means a new start of `locationd`. Maps and Weather follow it while they are open **[measured]**. That
+  happens when Windows is more than 250 m away from the last one, or knows it twice as well.
+- Apple's maps look for a Wi-Fi card first and say "This Mac cannot determine your current location because it does not have
+  Wi-Fi" without one. Their setting `MapsIgnoreDisabledWifi` ends that.
+- Windows is asked only while the person has Location Services switched on in macOS (`com.apple.locationd/Prefs` tells of a
+  change). So no position is read, and no icon for it shown in Windows, for a macOS that does not use it.
+- A program does not hear from Windows that the person has switched the location off: `RequestAccessAsync` says "allowed" and
+  nothing ever comes, or it waits for an answer **[measured]**. The three switches in the registry are read instead, and
+  followed.
+- macOS would take its time zone from the position as well. Windows can be wrong by a continent, with the hotspot of a phone or
+  a VPN **[measured]**, so this one automatism is switched off when the first position comes, unless the person has chosen it.
+- The position goes through the pipe of the guest agent. It is in no log and no report, only how exact it is. It stays in the
+  settings of `locationd`, which only root and that account can read, until the next one comes or the person switches the location off.
+
 ### Files of macOS as a drive in Windows
 
 Windows never touches the APFS volume of a running macOS. macOS serves the user's folder itself, with its own
@@ -550,6 +573,7 @@ Nothing is decided by a vendor's name. The program asks the machine and steps do
 | Sound | the default Windows output, followed when it changes | a silent clock, so that films still play, also when the sound service of Windows stops in the middle **[measured]** |
 | Microphone | the default Windows input, followed when it changes | silence at the right speed **[measured]** |
 | Cameras | those of Windows, as they come and go | none while Windows' privacy settings refuse them; they come as soon as these allow it, told by an event of the registry **[measured]** |
+| Location | that of Windows, while Location Services are on in macOS | none while any of Windows' three switches for it is off; macOS then says that it does not know where it is **[measured]** |
 | Memory of macOS | what the settings say | the whole gigabytes that leave Windows 3 GB free, 4 at least |
 | Kind of that memory | in one go or pinned, as long as Windows can hold its size in place, pinned twice its size, and 2 GB more **[measured]** | page by page |
 

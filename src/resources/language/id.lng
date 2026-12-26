@@ -89,6 +89,7 @@
 11051=Colokkan perangkat USB untuk melihatnya di sini
 11052=Bluetooth (mulai penyalaan berikutnya)
 11053=Mikrofon
+11055=Lokasi
 11032=Mulai Pemulihan macOS
 11033=Ikon di area notifikasi
 11034=Folder bersama
@@ -322,6 +323,7 @@
 17032=Bluetooth di macOS berubah saat macOS dijalankan berikutnya.
 17033=Windows sedang memerlukan banyak memori, sehingga kali ini macOS mendapat {} GB, bukan {} GB.
 17034=Windows tidak mengizinkan aplikasi desktop menggunakan mikrofon. Izinkan di pengaturan privasi Windows.
+17038=Windows tidak mengizinkan aplikasi desktop menggunakan lokasi, jadi macOS tidak tahu lokasinya. Izinkan di pengaturan privasi Windows.
 17035=Layanan jaringan Windows macet. Layanan ini dihentikan sekarang dan akan mulai lagi dengan sendirinya.
 17036=Hyper-V menolak koneksi sebuah perangkat macOS. macOS dimulai sekali lagi.
 17037=Hyper-V menolak koneksi sebuah perangkat macOS, jadi macOS harus berjalan tanpa perangkat ini. Mulai ulang Windows untuk mengatasinya.

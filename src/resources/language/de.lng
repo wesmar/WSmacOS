@@ -89,6 +89,7 @@
 11051=Schließe ein USB-Gerät an, um es hier zu sehen
 11052=Bluetooth (ab dem nächsten Start)
 11053=Mikrofon
+11055=Standort
 11032=macOS-Wiederherstellung starten
 11033=Symbol im Infobereich
 11034=Freigegebene Ordner
@@ -322,6 +323,7 @@
 17032=Bluetooth in macOS ändert sich beim nächsten Start von macOS.
 17033=Windows braucht gerade viel von seinem Speicher, deshalb bekommt macOS diesmal {} GB statt {} GB.
 17034=Windows lässt Desktop-Apps das Mikrofon nicht benutzen. Schalte es in den Datenschutzeinstellungen von Windows ein.
+17038=Windows lässt Desktop-Apps den Standort nicht benutzen, deshalb weiß macOS nicht, wo es ist. Schalte es in den Datenschutzeinstellungen von Windows ein.
 17035=Der Netzwerkdienst von Windows hängt. Er wird jetzt beendet und startet von selbst neu.
 17036=Hyper-V hat einem Gerät von macOS die Verbindung verweigert. macOS wird noch einmal gestartet.
 17037=Hyper-V hat einem Gerät von macOS die Verbindung verweigert, macOS muss also ohne dieses Gerät auskommen. Ein Neustart von Windows behebt das.

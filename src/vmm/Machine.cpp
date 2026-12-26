@@ -4,6 +4,7 @@
 #include "audio/SoundDevice.h"
 #include "bridges/Clipboard.h"
 #include "bridges/Drive.h"
+#include "bridges/Location.h"
 #include "gpu/Cards.h"
 #include "gpu/GraphicsDevice.h"
 #include "guest/Commands.h"
@@ -326,6 +327,12 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         if (!settings.network || settings.installing) return;
         if (auto opened = drive.emplace(agent, sockets, given, log).Open(); !opened) say(opened.error());
     };
+    std::optional<Bridges::Location> location;
+    const auto giveLocation = [&](bool given) {
+        location.reset();
+        if (settings.installing) return;
+        if (auto opened = location.emplace(agent, sockets, given, log).Open(); !opened) say(opened.error());
+    };
     // Only once the first machine runs: Hyper-V sets the security of COM for this process when it takes the
     // first device, and denies us the machine when somebody else has caused that before.
     std::optional<WM::Settings::Watch> changes;
@@ -333,6 +340,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         giveCameras(settings.shared.camera);
         giveCards(settings.shared.cards);
         giveDrive(settings.shared.drive);
+        giveLocation(settings.shared.location);
         if (!settings.installing) lender.emplace(settings.shared.usb, plug, unplug, log);
         if (settings.sharing) changes.emplace([&, shared = settings.shared]() mutable {
             const Shared before = std::exchange(shared, settings.sharing());
@@ -340,6 +348,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             if (shared.drive != before.drive) giveDrive(shared.drive);
             if (shared.camera != before.camera) giveCameras(shared.camera);
             if (shared.microphone != before.microphone) microphone.Allow(shared.microphone);
+            if (shared.location != before.location) giveLocation(shared.location);
             if (shared.cards != before.cards) giveCards(shared.cards);
             if (shared.bluetooth != before.bluetooth) say(Text::Get(IDS_LOG_BLUETOOTH_LATER));
             if (lender && shared.usb != before.usb) lender->Change(shared.usb);

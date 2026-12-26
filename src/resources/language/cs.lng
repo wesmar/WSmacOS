@@ -89,6 +89,7 @@
 11051=Připojte zařízení USB a zobrazí se zde
 11052=Bluetooth (od příštího spuštění)
 11053=Mikrofon
+11055=Poloha
 11032=Spustit Zotavení macOS
 11033=Ikona v oznamovací oblasti
 11034=Sdílené složky
@@ -322,6 +323,7 @@
 17032=Bluetooth v macOS se změní při příštím spuštění macOS.
 17033=Windows teď potřebuje velkou část paměti, macOS proto tentokrát dostane {} GB místo {} GB.
 17034=Windows nedovoluje desktopovým aplikacím používat mikrofon. Povolte to v nastavení ochrany osobních údajů systému Windows.
+17038=Windows nedovoluje desktopovým aplikacím používat polohu, takže macOS neví, kde je. Povolte to v nastavení ochrany osobních údajů systému Windows.
 17035=Síťová služba systému Windows se zasekla. Teď se ukončí a sama se znovu spustí.
 17036=Hyper-V odmítl zařízení macOS spojení. macOS se spouští ještě jednou.
 17037=Hyper-V odmítl zařízení macOS spojení, takže se macOS musí obejít bez tohoto zařízení. Restartujte Windows, tím se to napraví.

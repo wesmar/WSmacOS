@@ -140,8 +140,8 @@ std::string Computer(const Vmm::Store& store) {
     head("Windows");
     for (const std::wstring& line : Vmm::Details(store.folder().wstring())) add(line);
     head("The machine");
-    add(std::format(L"macOS {}, {} MB, {} processors, card {}, {} shared folders, clipboard {}, drive {}, camera {}, microphone {}, card readers {}, bluetooth {}", store.installed() ? store.version() : L"not installed", store.memoryMb(), store.processors(),
-                    store.card().empty() ? L"automatic" : store.card(), store.folders().size(), store.clipboard() ? L"shared" : L"not shared", store.drive() ? L"on" : L"off", store.camera() ? L"on" : L"off", store.microphone() ? L"on" : L"off", store.cards() ? L"on" : L"off", store.bluetooth() ? L"on" : L"off"));
+    add(std::format(L"macOS {}, {} MB, {} processors, card {}, {} shared folders, clipboard {}, drive {}, camera {}, microphone {}, location {}, card readers {}, bluetooth {}", store.installed() ? store.version() : L"not installed", store.memoryMb(), store.processors(),
+                    store.card().empty() ? L"automatic" : store.card(), store.folders().size(), store.clipboard() ? L"shared" : L"not shared", store.drive() ? L"on" : L"off", store.camera() ? L"on" : L"off", store.microphone() ? L"on" : L"off", store.location() ? L"on" : L"off", store.cards() ? L"on" : L"off", store.bluetooth() ? L"on" : L"off"));
     for (const Vmm::Part& part : store.Parts()) add(std::format(L"{}: {}", part.path.filename().wstring(), part.present() ? FormatBytes(part.bytes) : L"missing"));
     head("Files of the program");
     AddFiles(text, fs::path(ModulePath()).parent_path());

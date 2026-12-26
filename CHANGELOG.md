@@ -22,6 +22,10 @@ When reporting a problem, **Help › Save a report for support** collects the ve
   blocks of round corners and of the buttons of a window came out in the old colour. That shortcut now stays with the generation where
   I checked it, the Arc 140V. Intel graphics before it make a copy again, as in 0.1.1, so the corners should be whole. I do not have an
   Iris Xe, so please write if you still see it.
+- **macOS knows where you are.** Maps, Weather and other programs get the location of Windows. A Mac finds it with its Wi-Fi card, and
+  the machine has none, so Maps said that it cannot determine your location. Turn on Location Services in macOS, under System Settings >
+  Privacy & Security. Windows is not asked before that, macOS still asks you for each program, and **Devices for macOS > Location** or
+  `--no-location` turns it off. It is as exact as Windows itself.
 - **Alt+Tab switches between the windows of Windows**, also out of macOS. It went to macOS before, which has nothing on it: its own
   programs switch with the Windows key and Tab. Ctrl+Alt+Win gives the whole keyboard back to Windows as before, and the window says
   so while macOS starts.

@@ -89,6 +89,7 @@
 11051=Sluit een USB-apparaat aan om het hier te zien
 11052=Bluetooth (vanaf de volgende start)
 11053=Microfoon
+11055=Locatie
 11032=macOS-herstel starten
 11033=Pictogram in het systeemvak
 11034=Gedeelde mappen
@@ -322,6 +323,7 @@
 17032=Bluetooth in macOS verandert bij de volgende start van macOS.
 17033=Windows heeft nu veel geheugen nodig, dus macOS krijgt deze keer {} GB in plaats van {} GB.
 17034=Windows staat desktop-apps niet toe de microfoon te gebruiken. Schakel dit in bij de privacyinstellingen van Windows.
+17038=Windows staat desktop-apps niet toe de locatie te gebruiken, dus macOS weet niet waar het is. Schakel dit in bij de privacyinstellingen van Windows.
 17035=De netwerkservice van Windows hangt. Die wordt nu beëindigd en start vanzelf opnieuw.
 17036=Hyper-V weigerde een apparaat van macOS de verbinding. macOS wordt nog een keer gestart.
 17037=Hyper-V weigerde een apparaat van macOS de verbinding, dus macOS moet het zonder dit apparaat doen. Start Windows opnieuw op, dat verhelpt het.

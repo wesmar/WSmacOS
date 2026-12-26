@@ -174,8 +174,8 @@ int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm
             return kFailed;
         }
         Vmm::Settings& settings = *prepared;
-        Journal::Write(std::format(L"machine: {} MB, {} processors, card {}, {}{} shared folders, clipboard {}, drive {}, camera {}, microphone {}, card readers {}, bluetooth {}", settings.memoryMb, settings.processors, settings.card.empty() ? L"automatic" : settings.card,
-                                   settings.window ? L"" : L"no window, ", settings.shared.folders.size(), settings.shared.clipboard ? L"shared" : L"not shared", settings.shared.drive ? L"on" : L"off", settings.shared.camera ? L"on" : L"off", settings.shared.microphone ? L"on" : L"off", settings.shared.cards ? L"on" : L"off", settings.shared.bluetooth ? L"on" : L"off"));
+        Journal::Write(std::format(L"machine: {} MB, {} processors, card {}, {}{} shared folders, clipboard {}, drive {}, camera {}, microphone {}, location {}, card readers {}, bluetooth {}", settings.memoryMb, settings.processors, settings.card.empty() ? L"automatic" : settings.card,
+                                   settings.window ? L"" : L"no window, ", settings.shared.folders.size(), settings.shared.clipboard ? L"shared" : L"not shared", settings.shared.drive ? L"on" : L"off", settings.shared.camera ? L"on" : L"off", settings.shared.microphone ? L"on" : L"off", settings.shared.location ? L"on" : L"off", settings.shared.cards ? L"on" : L"off", settings.shared.bluetooth ? L"on" : L"off"));
         Settings::WriteDword(Vmm::kMemoryGiven, settings.memoryMb);
         if (settings.wantedMb) console.Status(Level::Warning, Text::Format(IDS_LOG_LESS_MEMORY, settings.memoryMb / 1024, settings.wantedMb / 1024));
         settings.ask = Ask;
@@ -221,6 +221,7 @@ int RunMachine(Console& console, std::span<wchar_t*> arguments) {
         if (option == L"--no-clipboard") { settings.shared.clipboard = false; continue; }
         if (option == L"--no-camera") { settings.shared.camera = false; continue; }
         if (option == L"--no-microphone") { settings.shared.microphone = false; continue; }
+        if (option == L"--no-location") { settings.shared.location = false; continue; }
         if (option == L"--card-readers") { settings.shared.cards = true; continue; }
         if (option == L"--bluetooth") { settings.shared.bluetooth = true; continue; }
         if (i + 1 == arguments.size()) return Usage(console, std::format(L"{} is unknown or needs a value", option));

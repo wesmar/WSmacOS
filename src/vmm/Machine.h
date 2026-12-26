@@ -28,6 +28,7 @@ struct Shared {
     bool drive = false;                  // the files of macOS have a drive letter in Windows
     bool camera = true, cards = false;   // the cameras and the smart card readers of Windows, as USB devices
     bool microphone = true;              // that of Windows; without it macOS records silence
+    bool location = true;                // where Windows is, for the Location Services of macOS
     bool bluetooth = false;              // that of Windows, as a USB adapter, from a start of macOS to its end
     std::vector<std::wstring> usb;       // the USB devices that Windows gives away, Usb::Found::id
 };

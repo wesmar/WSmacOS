@@ -87,7 +87,7 @@ void MainWindow::OnLine(Vmm::MachineProcess::Line line) {
         SetStatus(Level::Info, std::move(line.text), false);
         return;
     }
-    const bool blocked = line.text == Text::Get(IDS_LOG_MICROPHONE_BLOCKED) || line.text == Text::Get(IDS_LOG_CAMERA_BLOCKED);
+    const bool blocked = line.text == Text::Get(IDS_LOG_MICROPHONE_BLOCKED) || line.text == Text::Get(IDS_LOG_CAMERA_BLOCKED) || line.text == Text::Get(IDS_LOG_LOCATION_BLOCKED);
     if (line.level == Level::Error) SetStatus(line.level, line.text);
     else if (blocked) SetStatus(Level::Warning, line.text);
     // Each of these once as long as nobody opens the window: a program of macOS may try the microphone every second.
@@ -343,6 +343,7 @@ void MainWindow::OnCommand(UINT id) {
     case CmdDrive: m_store.SetDrive(!m_store.drive()); break;
     case CmdCamera: m_store.SetCamera(!m_store.camera()); break;
     case CmdMicrophone: m_store.SetMicrophone(!m_store.microphone()); break;
+    case CmdLocation: m_store.SetLocation(!m_store.location()); break;
     case CmdBluetooth: m_store.SetBluetooth(!m_store.bluetooth()); break;
     case CmdCardReader: m_store.SetCards(!m_store.cards()); break;
     case CmdApps: m_apps.Open(!m_apps.IsOpen()); break;

@@ -89,6 +89,7 @@
 11051=Conecta un dispositivo USB para verlo aquí
 11052=Bluetooth (desde el próximo inicio)
 11053=Micrófono
+11055=Ubicación
 11032=Iniciar la recuperación de macOS
 11033=Icono en el área de notificación
 11034=Carpetas compartidas
@@ -322,6 +323,7 @@
 17032=El Bluetooth de macOS cambia en el próximo inicio de macOS.
 17033=Windows necesita ahora mucha memoria, así que macOS recibe esta vez {} GB en lugar de {} GB.
 17034=Windows no permite que las aplicaciones de escritorio usen el micrófono. Actívalo en los ajustes de privacidad de Windows.
+17038=Windows no permite que las aplicaciones de escritorio usen la ubicación, así que macOS no sabe dónde está. Actívalo en los ajustes de privacidad de Windows.
 17035=El servicio de red de Windows se ha bloqueado. Se cierra ahora y vuelve a iniciarse solo.
 17036=Hyper-V denegó la conexión a un dispositivo de macOS. macOS se inicia de nuevo.
 17037=Hyper-V denegó la conexión a un dispositivo de macOS, así que macOS tendrá que funcionar sin él. Reinicie Windows para solucionarlo.

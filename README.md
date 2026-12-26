@@ -112,6 +112,9 @@ architectures. An ARM64 version would be a port of its own and needs people with
 - **Bluetooth**, when you turn it on: macOS finds devices, pairs and talks with them through the Bluetooth of Windows, with no
   USB adapter. It is meant for programs that talk to a device. Headphones, keyboards and mice stay with Windows and
   work in macOS through it, as they do without
+- **Location** - Maps, Weather and other programs of macOS know where you are, from the location of Windows. Turn on Location
+  Services in macOS, under **System Settings > Privacy & Security**. Windows is not asked before that, and macOS asks you for
+  each program
 - **A small live picture of macOS** in the window of WSmacOS - always while macOS is being installed, later when you want it
 - **Macs move and grow** - take macOS to another folder or drive, or let it use more of the drive, in the menu **Machine**.
   Its disk is a file that is as large as what macOS has in it, and it shrinks when you delete something there
@@ -256,6 +259,7 @@ flowchart LR
     CB(["clipboard of Windows"]):::win <-->|"text, pictures"| MCB(["clipboard of macOS"]):::mac
     CAM(["cameras · card readers<br/>USB devices"]):::win -->|"USB 3 controller"| MU(["Apple's USB drivers"]):::mac
     BT(["Bluetooth of Windows"]):::win <-->|"Bluetooth controller"| MB(["Apple's Bluetooth"]):::mac
+    LO(["location of Windows"]):::win -->|"latitude, longitude"| ML(["Location Services"]):::mac
     T(["terminal of Windows"]):::win -->|"WSmacOS.exe shell"| SH(["commands of macOS"]):::mac
 ```
 
@@ -288,7 +292,7 @@ src/                      WSmacOS.exe, C++23
   boot/                   Apple's kernel with the drivers linked in, SMBIOS, the file for WSBoot
   image/                  VHDX, APFS, HFS+, DMG and packages, read without mounting them
   setup/                  installation, disks, updates of WSmacOS, removal
-  share/  bridges/        shared folders, clipboard, the drive letter
+  share/  bridges/        shared folders, clipboard, the drive letter, the location
   usb/  bluetooth/        the USB 3 controller, cameras, card readers, the Bluetooth controller
   audio/  input/  net/    sound, keyboard and pointer, downloads
   guest/  apps/           commands in macOS through Apple's agent, the applications of macOS

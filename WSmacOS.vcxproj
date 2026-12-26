@@ -192,6 +192,7 @@
     <ClCompile Include="src\bridges\Clipboard.cpp" />
     <ClCompile Include="src\bridges\Drive.cpp" />
     <ClCompile Include="src\bridges\DriveLetter.cpp" />
+    <ClCompile Include="src\bridges\Location.cpp" />
     <ClCompile Include="src\support\Child.cpp" />
     <ClCompile Include="src\support\Browser.cpp" />
     <ClCompile Include="src\vmm\Network.cpp" />
@@ -325,6 +326,7 @@
     <ClInclude Include="src\bridges\Clipboard.h" />
     <ClInclude Include="src\bridges\Drive.h" />
     <ClInclude Include="src\bridges\DriveLetter.h" />
+    <ClInclude Include="src\bridges\Location.h" />
     <ClInclude Include="src\support\Child.h" />
     <ClInclude Include="src\support\Browser.h" />
     <ClInclude Include="src\vmm\Network.h" />

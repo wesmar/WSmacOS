@@ -89,6 +89,7 @@
 11051=Burada görmek için bir USB aygıtı takın
 11052=Bluetooth (bir sonraki başlatmadan itibaren)
 11053=Mikrofon
+11055=Konum
 11032=macOS Kurtarma’yı başlat
 11033=Bildirim alanında simge
 11034=Paylaşılan klasörler
@@ -322,6 +323,7 @@
 17032=macOS’teki Bluetooth ayarı macOS bir dahaki sefere başladığında değişir.
 17033=Windows şu anda belleğin büyük bölümüne ihtiyaç duyuyor. Bu nedenle macOS bu kez {} GB bellek alıyor; normalde {} GB alırdı.
 17034=Windows, masaüstü uygulamalarının mikrofonu kullanmasına izin vermiyor. Bunu Windows’un gizlilik ayarlarından açın.
+17038=Windows, masaüstü uygulamalarının konumu kullanmasına izin vermiyor, bu yüzden macOS nerede olduğunu bilmiyor. Bunu Windows’un gizlilik ayarlarından açın.
 17035=Windows ağ hizmeti takıldı. Şimdi sonlandırılıyor ve kendiliğinden yeniden başlayacak.
 17036=Hyper-V, macOS’un bir aygıtının bağlantısını reddetti. macOS bir kez daha başlatılıyor.
 17037=Hyper-V, macOS’un bir aygıtının bağlantısını reddetti; macOS bu aygıt olmadan çalışacak. Windows’u yeniden başlatmak bunu giderir.

@@ -16,6 +16,7 @@ IDR_INSTALL RCDATA "../apps/install.sh"
 IDR_TRASH RCDATA "../apps/trash.js"
 IDR_REPORT RCDATA "../app/report.sh"
 IDR_DRIVE RCDATA "../bridges/drive.sh"
+IDR_LOCATION RCDATA "../bridges/location.sh"
 
 1 RT_MANIFEST "app.manifest"
 

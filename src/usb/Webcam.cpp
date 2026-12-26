@@ -1,5 +1,6 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "usb/Webcam.h"
+#include "support/Consent.h"
 #include "support/Text.h"
 #include <Windows.h>
 #include <mfapi.h>
@@ -260,29 +261,7 @@ std::wstring TextOf(IMFActivate& device, const GUID& key) {
     return copy;
 }
 
-constexpr wchar_t kConsent[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam";
-
-// What Windows' privacy settings say about cameras: for the computer, for the user, and for desktop apps.
-std::wstring Consent() {
-    std::wstring all;
-    for (const auto& [root, below] : {std::pair{HKEY_LOCAL_MACHINE, L""}, std::pair{HKEY_CURRENT_USER, L""}, std::pair{HKEY_CURRENT_USER, L"\\NonPackaged"}}) {
-        wchar_t value[32]{};
-        DWORD size = sizeof value;
-        if (RegGetValueW(root, (std::wstring(kConsent) + below).c_str(), L"Value", RRF_RT_REG_SZ, nullptr, value, &size) == ERROR_SUCCESS) all += value;
-        all += L';';
-    }
-    return all;
-}
-
-// Tells when something changes there, which every use of a camera by any program does as well.
-struct ConsentWatch {
-    explicit ConsentWatch(HKEY root) {
-        if (RegOpenKeyExW(root, kConsent, 0, KEY_NOTIFY, key.put()) == ERROR_SUCCESS) Again();
-    }
-    void Again() const { RegNotifyChangeKeyValue(key.get(), TRUE, REG_NOTIFY_CHANGE_LAST_SET, changed.get(), TRUE); }
-    const KernelHandle changed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
-    RegKey key;
-};
+constexpr wchar_t kCapability[] = L"webcam";
 
 }  // namespace
 
@@ -304,13 +283,13 @@ Webcams::~Webcams() {
 void Webcams::Work() {
     if (const Media media; media) {
         // Who reads that Windows blocks the camera allows it there, and no device comes or goes because of that.
-        const ConsentWatch consents[]{ConsentWatch(HKEY_LOCAL_MACHINE), ConsentWatch(HKEY_CURRENT_USER)};
+        const ConsentWatch consents[]{ConsentWatch(HKEY_LOCAL_MACHINE, kCapability), ConsentWatch(HKEY_CURRENT_USER, kCapability)};
         const HANDLE waits[]{m_end.get(), m_changed.get(), consents[0].changed.get(), consents[1].changed.get()};
         Look();
         for (DWORD what = 0; (what = WaitForMultipleObjects(static_cast<DWORD>(std::size(waits)), waits, FALSE, INFINITE)) - 1 < std::size(waits) - 1;) {
             if (what > 1) {
                 consents[what - 2].Again();
-                if (!m_refused || Consent() == m_consent) continue;
+                if (!m_refused || Consent(kCapability) == m_consent) continue;
             }
             Look();
         }
@@ -338,7 +317,7 @@ void Webcams::Look() {
         if (gone) m_gone(known.second);
         return gone;
     });
-    m_consent = Consent();
+    m_consent = Consent(kCapability);
     bool refused = false;
     for (const auto& [path, name] : present) {
         if (path.empty() || m_cameras.contains(path)) continue;

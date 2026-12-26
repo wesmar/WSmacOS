@@ -13,6 +13,7 @@
 #define IDR_TRASH 7
 #define IDR_REPORT 8
 #define IDR_DRIVE 9
+#define IDR_LOCATION 10
 
 // General
 #define IDS_ERROR_FORMAT                 10009
@@ -114,6 +115,7 @@
 #define IDS_MI_NO_USB                    11051
 #define IDS_MI_BLUETOOTH                 11052
 #define IDS_MI_MICROPHONE                11053
+#define IDS_MI_LOCATION                  11055
 
 // Main window
 #define IDS_BTN_CHANGE                   14000
@@ -340,6 +342,7 @@
 #define IDS_LOG_NETWORK_HANGS            17035
 #define IDS_LOG_CHANNEL_REFUSED          17036
 #define IDS_LOG_CHANNEL_LOST             17037
+#define IDS_LOG_LOCATION_BLOCKED         17038
 
 // Report and faults
 #define IDS_MI_REPORT                    18000
