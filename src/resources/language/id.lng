@@ -19,9 +19,11 @@
 12007=Grafis tidak dapat dijalankan: {}
 12008=memori bersamanya tidak ada
 12010=Memori macOS tidak dapat dibagikan dengan grafis
+12011=Mesin virtual tidak dapat dijeda saat Windows tidur
 12020=Data terkompresi rusak
 12021=Paket installer Apple tidak dapat dibaca
 12022=Adaptor jaringan tidak dapat dibuat, macOS berjalan tanpa jaringan
+12023=Layanan jaringan Windows tidak merespons. macOS berjalan tanpa jaringan sampai Windows dimulai ulang.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Pembaca kartu pintar dan NFC
 11051=Colokkan perangkat USB untuk melihatnya di sini
 11052=Bluetooth (mulai penyalaan berikutnya)
+11053=Mikrofon
 11032=Mulai Pemulihan macOS
 11033=Ikon di area notifikasi
 11034=Folder bersama
@@ -315,6 +318,10 @@
 17031=Kali ini macOS dimulai tanpa Bluetooth: Bluetooth mati di Windows, atau ini bukan penyalaan biasa.
 17032=Bluetooth di macOS berubah saat macOS dijalankan berikutnya.
 17033=Windows sedang memerlukan banyak memori, sehingga kali ini macOS mendapat {} GB, bukan {} GB.
+17034=Windows tidak mengizinkan aplikasi desktop menggunakan mikrofon. Izinkan di pengaturan privasi Windows.
+17035=Layanan jaringan Windows macet. Layanan ini dihentikan sekarang dan akan mulai lagi dengan sendirinya.
+17036=Hyper-V menolak koneksi sebuah perangkat macOS. macOS dimulai sekali lagi.
+17037=Hyper-V menolak koneksi sebuah perangkat macOS, jadi macOS harus berjalan tanpa perangkat ini. Mulai ulang Windows untuk mengatasinya.
 17012={} dibagikan dengan macOS: “My Shared Files” di Finder.
 17013={} tidak lagi dibagikan dengan macOS.
 18000=Simpan laporan untuk dukungan

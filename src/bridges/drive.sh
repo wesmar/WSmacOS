@@ -56,6 +56,9 @@ function write(all) {
         return [tag, ...(content.length < 128 ? [content.length] : [128 + size.length, ...size]), ...content];
     });
 }
+// A set without keys, version 2. macOS makes the keys of an account when its password is set in its settings or at the login
+// window; an account that was made while macOS installed itself has none, and may not get any for days.
+const NO_KEYS = [0x30, 9, 0xA1, 3, 2, 1, 2, 0xA0, 2, 0x30, 0];
 // The set of keys with `key` (bytes, or null: without one) as the one of RC4; gives also the one that was there.
 function withKey(bytes, key) {
     const set = read(bytes), fields = read(set[0][1]), list = fields.find(f => f[0] === 0xA0), sequence = read(list[1]);
@@ -76,8 +79,12 @@ function run([user, file]) {
     const same = (a, b) => !!a && !!b && a.join() === b.join();
     const account = name => {
         const record = checked(node.recordWithRecordTypeNameAttributesError("dsRecTypeStandard:Users", name, $(), error), name);
-        const all = record.valuesForAttributeError(KEYS, error), keys = all.isNil() || !all.count ? null : bytesOf(all.objectAtIndex(0));
-        return { key: keys && withKey(keys, null)[1], none: !keys, set: key => checked(record.setValueForAttributeError(data(btoa64(withKey(keys, key)[0])), KEYS, error), KEYS) };
+        const all = record.valuesForAttributeError(KEYS, error), none = all.isNil() || !all.count, keys = none ? NO_KEYS : bytesOf(all.objectAtIndex(0));
+        return {
+            key: withKey(keys, null)[1], none,
+            set: key => checked(record.setValueForAttributeError(data(btoa64(withKey(keys, key)[0])), KEYS, error), KEYS),
+            clear: () => checked(record.removeValuesForAttributeError(KEYS, error), KEYS),
+        };
     };
     const ours = atob64(ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey("KEY")));
 
@@ -85,14 +92,14 @@ function run([user, file]) {
     if (was && !same(was.ours, ours)) {
         let one = null;
         try { one = account(was.user); } catch {}  // removed since
-        if (one && same(one.key, was.ours)) one.set(was.rc4);  // else the user has a new password since
+        if (one && same(one.key, was.ours)) was.none ? one.clear() : one.set(was.rc4);  // else the user has a new password since
         files.removeItemAtPathError(file, error);
     }
     if (!ours.length) return "";
     if (ours.length !== 16) throw new Error("the key has a wrong size");
     const one = account(user);
-    if (one.none || same(one.key, ours)) return "";  // macOS makes the keys when the user logs in for the first time
-    checked(files.createFileAtPathContentsAttributes(file, $(JSON.stringify({ user, ours, rc4: one.key })).dataUsingEncoding(4), $({ NSFilePosixPermissions: 0o600 })), file);
+    if (same(one.key, ours)) return "";
+    checked(files.createFileAtPathContentsAttributes(file, $(JSON.stringify({ user, ours, rc4: one.key, none: one.none })).dataUsingEncoding(4), $({ NSFilePosixPermissions: 0o600 })), file);
     one.set(ours);
     return "";
 }
@@ -126,8 +133,12 @@ if ! launchctl print system/com.apple.smbd > /dev/null 2>&1; then
     ( trap 'kill $!; exit' TERM; while :; do /usr/sbin/smbd -ports 445 > /dev/null & wait $!; echo "note: smbd ended with $?"; sleep 1; done ) &
 fi
 
-# Waits for the network; there may be none.
-scutil -w State:/Network/Global/IPv4 -t 120 > /dev/null || { echo "macOS has no network"; finish; }
+# Waits for the network; there may be none. `scutil` looks first and then asks to be told: what happens in between it never hears
+# of, so it has to look again.
+for (( i = 0; ; i++ )); do
+    scutil -w State:/Network/Global/IPv4 -t 1 > /dev/null && break
+    [ $i -lt 120 ] || { echo "macOS has no network"; finish; }
+done
 card=$(route -n get default | sed -n 's/^ *interface: //p')
 
 # An address of its own for each start, in the network of Windows and macOS alone. Windows remembers an address whose server
@@ -141,12 +152,25 @@ if [ $hosts -gt 100 ]; then
     extra=$(( n >> 24 )).$(( n >> 16 & 255 )).$(( n >> 8 & 255 )).$(( n & 255 ))
     if ifconfig "$card" alias $extra netmask 255.255.255.255; then address=$extra; else extra=; fi
 fi
-for (( i = 0; ; i++ )); do
-    nc -z "$address" 445 2> /dev/null && break
-    [ $i -lt 100 ] || { echo "smbd does not answer"; finish; }
+# The server takes a connection long before it can say a word: it asks digest-service first, and that one gets next to no
+# processor while macOS logs the user in. Windows gives it 20 s for the first answer and then begins from the start. So it gets
+# the first question of SMB from here, and is there for Windows when it has answered.
+answers() {
+    exec 4<> "/dev/tcp/$address/445" || return
+    printf '\0\0\0\x68\xfeSMB\x40\0\0\0\0\0\0\0\0\0\x1f\0' >&4  # 104 bytes; NEGOTIATE, 31 credits
+    printf '%b' "$(printf '\\0%.0s' {1..48})" >&4  # the rest of the header: message 0, no session
+    printf '\x24\0\x02\0\x01\0\0\0\0\0\0\0WSmacOS drive.sh\0\0\0\0\0\0\0\0\x02\x02\x10\x02' >&4  # versions 2.0.2 and 2.1
+    [ "$(head -c 8 <&4 | tail -c 3)" = SMB ]
+    set -- $?
+    exec 4>&-
+    return $1
+}
+until answers 2> /dev/null; do
+    [ $SECONDS -lt 300 ] || { echo "smbd does not answer"; finish; }
     sleep 0.2
 done
 echo "at $address $user"
+account "$key"  # in case macOS made the keys anew before somebody listened for that
 
 # Turning off, macOS ends all services within half a second, too fast to clean up here: the next start does it. It stays on
 # when somebody clicks Cancel or a program does not end, which only the session of the user is told.

@@ -96,6 +96,8 @@
     <ClCompile Include="src\app\SetupActions.cpp" />
     <ClCompile Include="src\app\Console.cpp" />
     <ClCompile Include="src\app\main.cpp" />
+    <ClCompile Include="src\audio\Endpoint.cpp" />
+    <ClCompile Include="src\audio\Microphone.cpp" />
     <ClCompile Include="src\audio\SoundDevice.cpp" />
     <ClCompile Include="src\share\FolderDevice.cpp" />
     <ClCompile Include="src\boot\Collection.cpp" />
@@ -195,6 +197,8 @@
     <ClCompile Include="src\vmm\Panic.cpp" />
     <ClCompile Include="src\vmm\Curtain.cpp" />
     <ClCompile Include="src\vmm\Picture.cpp" />
+    <ClCompile Include="src\vmm\ChannelWatch.cpp" />
+    <ClCompile Include="src\vmm\HostSleep.cpp" />
     <ClCompile Include="src\vmm\SerialLog.cpp" />
     <ClCompile Include="src\support\PipeServer.cpp" />
     <ClCompile Include="src\vmm\Store.cpp" />
@@ -242,6 +246,8 @@
     <ClInclude Include="src\input\Typist.h" />
     <ClInclude Include="src\pci\Device.h" />
     <ClInclude Include="src\pci\GuestMemory.h" />
+    <ClInclude Include="src\audio\Endpoint.h" />
+    <ClInclude Include="src\audio\Microphone.h" />
     <ClInclude Include="src\audio\SoundDevice.h" />
     <ClInclude Include="src\share\FolderDevice.h" />
     <ClInclude Include="src\guest\AgentDevice.h" />
@@ -323,6 +329,8 @@
     <ClInclude Include="src\vmm\Panic.h" />
     <ClInclude Include="src\vmm\Curtain.h" />
     <ClInclude Include="src\vmm\Picture.h" />
+    <ClInclude Include="src\vmm\ChannelWatch.h" />
+    <ClInclude Include="src\vmm\HostSleep.h" />
     <ClInclude Include="src\vmm\SerialLog.h" />
     <ClInclude Include="src\support\PipeServer.h" />
     <ClInclude Include="src\usb\Bluetooth.h" />

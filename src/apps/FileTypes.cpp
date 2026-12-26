@@ -33,6 +33,16 @@ bool TakesFiles() { return Default(std::wstring(kType) + L"\\shell\\open\\comman
 
 namespace {
 
+// An empty key says nothing, so it may go, whoever made it.
+void RemoveEmpty(const std::wstring& path) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
+    DWORD keys = 0, values = 0;
+    const LSTATUS status = RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, &keys, nullptr, nullptr, &values, nullptr, nullptr, nullptr, nullptr);
+    RegCloseKey(key);
+    if (status == ERROR_SUCCESS && !keys && !values) RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str());
+}
+
 Result<> Register(bool take) {
     LSTATUS status = ERROR_SUCCESS;
     const auto write = [&](const std::wstring& key, const wchar_t* name, const std::wstring& value) { if (status == ERROR_SUCCESS) status = Write(key, name, value); };
@@ -49,6 +59,8 @@ Result<> Register(bool take) {
         } else {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, others.c_str(), kType);
             if (owner == kType) RegDeleteKeyValueW(HKEY_CURRENT_USER, Key(kind).c_str(), nullptr);
+            RemoveEmpty(others);
+            RemoveEmpty(Key(kind));
         }
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);

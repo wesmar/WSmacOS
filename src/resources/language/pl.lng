@@ -19,9 +19,11 @@
 12007=Nie udało się uruchomić grafiki: {}
 12008=brakuje jej pamięci współdzielonej
 12010=Nie udało się udostępnić grafice pamięci macOS
+12011=Nie udało się wstrzymać maszyny wirtualnej na czas uśpienia Windows
 12020=Skompresowane dane są uszkodzone
 12021=Nie udało się odczytać pakietu instalacyjnego Apple
 12022=Nie udało się utworzyć karty sieciowej, macOS działa bez sieci
+12023=Usługa sieciowa Windows nie odpowiada. macOS działa bez sieci do ponownego uruchomienia Windows.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Czytniki kart i NFC
 11051=Podłącz urządzenie USB, aby je tu zobaczyć
 11052=Bluetooth (od następnego startu)
+11053=Mikrofon
 11032=Uruchom odzyskiwanie macOS
 11033=Ikona w obszarze powiadomień
 11034=Wspólne foldery
@@ -315,6 +318,10 @@
 17031=macOS startuje tym razem bez Bluetooth: jest wyłączony w Windows albo to nie jest zwykły start.
 17032=Zmiana Bluetooth w macOS zadziała od następnego startu macOS.
 17033=Windows zużywa teraz dużo pamięci, więc macOS dostanie tym razem {} GB zamiast {} GB.
+17034=Windows nie pozwala programom klasycznym używać mikrofonu. Włącz to w ustawieniach prywatności systemu Windows.
+17035=Usługa sieciowa Windows zawiesiła się. Program kończy ją teraz, a ona sama uruchomi się ponownie.
+17036=Hyper-V odmówił połączenia jednemu z urządzeń macOS. macOS uruchamia się jeszcze raz.
+17037=Hyper-V odmówił połączenia jednemu z urządzeń macOS, więc macOS musi obejść się bez niego. Uruchom ponownie Windows, to usuwa problem.
 17012=Udostępniono macOS folder {}: w Finderze „My Shared Files”.
 17013=Folder {} nie jest już udostępniany macOS.
 18000=Zapisz raport dla pomocy technicznej

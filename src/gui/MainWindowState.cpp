@@ -312,6 +312,7 @@ void MainWindow::OnCommand(UINT id) {
     case CmdClipboard: m_store.SetClipboard(!m_store.clipboard()); break;
     case CmdDrive: m_store.SetDrive(!m_store.drive()); break;
     case CmdCamera: m_store.SetCamera(!m_store.camera()); break;
+    case CmdMicrophone: m_store.SetMicrophone(!m_store.microphone()); break;
     case CmdBluetooth: m_store.SetBluetooth(!m_store.bluetooth()); break;
     case CmdCardReader: m_store.SetCards(!m_store.cards()); break;
     case CmdApps: m_apps.Open(!m_apps.IsOpen()); break;

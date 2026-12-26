@@ -77,7 +77,7 @@ bool Device::Took(HRESULT hr, std::wstring_view what) {
 
 HRESULT Device::Start() {
     m_memory->Open(m_handle);
-    auto started = Started();
+    auto started = m_memory->open() || !m_memory->demanded() ? Started() : Fail(ErrorText(Text::Get(IDS_ERR_GUEST_MEMORY), static_cast<unsigned long>(m_memory->error())));
     m_refusal = started ? std::wstring() : std::move(started.error());
     return m_refusal.empty() ? S_OK : E_FAIL;
 }

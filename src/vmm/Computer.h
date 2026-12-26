@@ -3,6 +3,7 @@
 // tells whose computer it is.
 #pragma once
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,10 @@ namespace WM::Vmm {
 
 // Network adapters that claim every address there is, "Topaz Loopback": Windows then has none left for virtual machines.
 [[nodiscard]] std::vector<std::wstring> GreedyAdapters();
+
+// How much memory Windows can still hold in place, 0 when it does not say. Every read and write of any program takes a
+// little of it for a moment, and fails with "Insufficient quota" (1453) when there is none.
+[[nodiscard]] std::uint64_t LockableMb();
 
 // Windows, processor, memory, graphics drivers: takes no time, so every log begins with it.
 [[nodiscard]] std::vector<std::wstring> Facts();

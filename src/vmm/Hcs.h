@@ -46,6 +46,9 @@ public:
     using CrashFn = std::function<void(std::span<const std::uint64_t> parameters, const std::wstring& text)>;
     Result<> Watch(HANDLE exited, LogFn log, CrashFn crashed);
     Result<> Start();
+    // The machine stands still, its clocks too, and goes on from there.
+    Result<> Pause();
+    Result<> Resume();
     Result<> Terminate();
     void Close() noexcept;
 

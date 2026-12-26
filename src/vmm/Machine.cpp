@@ -17,15 +17,18 @@
 #include "usb/Lender.h"
 #include "usb/SmartCards.h"
 #include "usb/Webcam.h"
+#include "vmm/ChannelWatch.h"
 #include "vmm/Computer.h"
 #include "vmm/Curtain.h"
 #include "vmm/DiskActivity.h"
 #include "vmm/Hcs.h"
+#include "vmm/HostSleep.h"
 #include "vmm/MachineProcess.h"
 #include "vmm/Network.h"
 #include "vmm/Panic.h"
 #include "vmm/SerialLog.h"
 #include <objbase.h>
+#include <algorithm>
 #include <atomic>
 #include <format>
 #include <iterator>
@@ -44,6 +47,7 @@ using Json::Value;
 
 constexpr ULONGLONG kShortRunMs = 60'000;
 constexpr std::uint32_t kShortRuns = 5;
+constexpr std::uint32_t kRefusedStarts = 6;  // in a row, each with other numbers for its channels
 constexpr ULONGLONG kStartMs = 20'000;  // a kernel that cannot start has restarted by then
 // The processors of a machine are threads of Windows. Without the assistance of the scheduler they get the lowest priority of
 // all, 1, as soon as they compute, and one busy program of Windows for each processor stops macOS altogether, even its
@@ -137,6 +141,25 @@ constexpr Way kWays[]{{true, Way::Memory::AtOnce},  // refused by 26300, taken b
                       {false, Way::Memory::AtOnce},
                       {false, Way::Memory::Paged}};
 
+// The first way from `way` on that such a machine may be tried in. Only so much memory can be held in place, and every
+// program needs a little of it for each read and write. Memory in one go takes its size of that, for our devices see all
+// of it; pinned memory counts twice, once for the machine and once for the devices. With 14 of 32 GB pinned, consoles and
+// network services failed all over Windows, with 16 no program got a graphics card.
+std::size_t NextWay(std::size_t way, std::uint32_t megabytes) {
+    constexpr std::uint64_t kSparedMb = 2048;
+    std::uint64_t lockable = LockableMb();
+    if (!lockable) {
+        MEMORYSTATUSEX memory{sizeof memory};
+        GlobalMemoryStatusEx(&memory);
+        lockable = memory.ullTotalPhys / 10 * 9 >> 20;
+    }
+    const auto fits = [&](Way::Memory kind) {
+        return kind == Way::Memory::Paged || (kind == Way::Memory::Pinned ? 2ull : 1ull) * megabytes + kSparedMb <= lockable;
+    };
+    while (way < std::size(kWays) && !fits(kWays[way].memory)) ++way;
+    return way;
+}
+
 static Value Configuration(const Settings& settings, const Network& network, const SerialLog& serial, const Way& way) {
     Object disks;
     for (std::size_t i = 0; i < settings.disks.size(); ++i)
@@ -145,12 +168,12 @@ static Value Configuration(const Settings& settings, const Network& network, con
     // Our devices are found by their identity, so throwaway objects name them here.
     const Input::InputDevice input;
     const Gpu::GraphicsDevice graphics{Gpu::Library{}};
-    const Audio::SoundDevice sound;
+    const Audio::SoundDevice sound(Audio::Direction::Plays), microphone(Audio::Direction::Records);
     const Guest::AgentDevice agent;
     const Guest::SocketDevice sockets;
     const Share::FolderDevice folders;
     const Usb::Controller usb;
-    const std::vector<const Pci::Device*> present{&graphics, &input, &sound, &agent, &sockets, &folders, &usb};
+    const std::vector<const Pci::Device*> present{&graphics, &input, &sound, &agent, &sockets, &folders, &usb, &microphone};
     Object devices;
     for (const Pci::Device* device : present)
         devices[GuidText(device->identity().instance)] =
@@ -219,7 +242,8 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     Pci::GuestMemory memory(settings.memoryMb);
     Input::InputDevice input;
     Gpu::GraphicsDevice graphics(*library);
-    Audio::SoundDevice sound;
+    Audio::SoundDevice sound(Audio::Direction::Plays), microphone(Audio::Direction::Records);
+    microphone.Allow(settings.shared.microphone);
     Guest::AgentDevice agent;
     if (auto opened = agent.Open(); !opened) return Fail(opened.error());
     Guest::SocketDevice sockets;
@@ -228,7 +252,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     if (auto opened = folders.Open(settings.shared.folders, log); !opened) return Fail(opened.error());  // also without any: one can come later
     Usb::Controller usb;
     if (auto opened = usb.Open(); !opened) return Fail(opened.error());
-    const std::vector<Pci::Device*> devices{&graphics, &input, &sound, &agent, &sockets, &folders, &usb};
+    const std::vector<Pci::Device*> devices{&graphics, &input, &sound, &agent, &sockets, &folders, &usb, &microphone};
     const auto plug = [&](const auto& device) { return usb.Plug(device); };
     const auto unplug = [&](const auto& device) { usb.Unplug(*device); };
     std::optional<Usb::Webcams> cameras;
@@ -265,7 +289,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     options.pictured = [&] { if (curtain) curtain->Drop(); };
     graphics.Set(std::move(options));
 
-    Network network(settings.mac);  // outlives the machines, the guest keeps its address when it restarts
+    Network network(settings.mac, log);  // outlives the machines, the guest keeps its address when it restarts
     SerialLog serial;
     if (!settings.serial.empty())
         if (auto opened = serial.Open(settings.serial, log); !opened) return Fail(opened.error());
@@ -280,6 +304,12 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         if (drive) drive->Rest(what == Guest::Commands::Farewell::Begins);
     });
     if (auto opened = commands.Open(); !opened) return Fail(opened.error());
+
+    // Windows may sleep meanwhile.
+    std::atomic<ULONGLONG> slept = 0;
+    const KernelHandle awake(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+    HostSleep sleep(log, [&](ULONGLONG time) { slept += time, SetEvent(awake.get()); });
+    ChannelWatch channels(log);
 
     std::optional<Bridges::Clipboard> clipboard;
     const auto shareClipboard = [&](bool shared) {
@@ -307,6 +337,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             if (shared.clipboard != before.clipboard) shareClipboard(shared.clipboard);
             if (shared.drive != before.drive) giveDrive(shared.drive);
             if (shared.camera != before.camera) giveCameras(shared.camera);
+            if (shared.microphone != before.microphone) microphone.Allow(shared.microphone);
             if (shared.cards != before.cards) giveCards(shared.cards);
             if (shared.bluetooth != before.bluetooth) say(Text::Get(IDS_LOG_BLUETOOTH_LATER));
             if (lender && shared.usb != before.usb) lender->Change(shared.usb);
@@ -334,9 +365,10 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     const ScopeExit restore([&] { SetPriorityClass(GetCurrentProcess(), usual); });
 
     Outcome outcome;
-    std::size_t way = 0;
+    std::size_t way = NextWay(0, settings.memoryMb);
     std::wstring refusals;
-    bool sounds = false;
+    bool sounds = false, connected = false;
+    std::uint32_t refusedStarts = 0;
     const ULONGLONG begin = GetTickCount64();
     for (std::uint32_t shortRuns = 0;;) {
         GUID guid{};
@@ -368,7 +400,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
                 say(opened.error());
                 for (const std::wstring& adapter : GreedyAdapters()) say(Text::Format(IDS_LOG_GREEDY, adapter));
             }
-            else if (outcome.restarts == 0) say(std::format(L"Network adapter {}", network.mac()));
+            else if (!connected) say(std::format(L"Network adapter {}", network.mac()));
         }
 
         if (serial.pipe().empty() && settings.talks && settings.talks()) {
@@ -376,10 +408,12 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             if (auto opened = serial.Open({}, log); !opened) say(opened.error());
         }
         ResetEvent(exited.get());
+        channels.Follow(guid);
         WM::Settings::Write(kMachineSetting, id);
         auto created = system.Create(id, Configuration(settings, network, serial, kWays[way]));
-        while (!created && way + 1 < std::size(kWays)) {
-            refusals += std::format(L"; {} refused: {}", ++way, created.error().substr(0, created.error().find(L'\n')));
+        for (std::size_t next; !created && (next = NextWay(way + 1, settings.memoryMb)) < std::size(kWays);) {
+            refusals += std::format(L"; {} refused: {}", way + 1, created.error().substr(0, created.error().find(L'\n')));
+            way = next;
             created = system.Create(id, Configuration(settings, network, serial, kWays[way]));
         }
         if (!created) return Fail(created.error());
@@ -387,42 +421,51 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         if (const HRESULT hr = HdvInitializeDeviceHostEx(system.get(), HdvDeviceHostFlagInitializeComSecurity, &host.handle); FAILED(hr))
             return failed(ErrorText(Text::Get(IDS_ERR_DEVICE), static_cast<unsigned long>(hr)));
         if (!std::exchange(sounds, true))
-            if (auto opened = sound.Open(log); !opened) return failed(opened.error());
+            for (Audio::SoundDevice* card : {&sound, &microphone})
+                if (auto opened = card->Open(log); !opened) return failed(opened.error());
         for (Pci::Device* device : devices)
             if (auto attached = device->Attach(host.handle, memory); !attached) return failed(attached.error());
 
+        const bool paged = kWays[way].memory == Way::Memory::Paged;
+        memory.Demand(!paged);
         if (curtain) curtain->Raise();
         const ULONGLONG started = GetTickCount64();
         if (auto running = system.Start(); !running) {
-            for (const Pci::Device* device : devices)  // it knows better than Hyper-V
-                if (!device->refusal().empty()) return failed(device->refusal());
-            do if (++way == std::size(kWays)) return failed(running.error());
+            std::wstring why = std::move(running.error());
+            const auto refuses = std::ranges::find_if(devices, [](const Pci::Device* device) { return !device->refusal().empty(); });
+            if (refuses != std::end(devices)) {  // it knows better than Hyper-V
+                why = (*refuses)->refusal();
+                if (paged) return failed(why);
+            }
+            do if (++way == std::size(kWays)) return failed(why);
             while (kWays[way].memory != Way::Memory::Paged);
-            say(Text::Format(IDS_LOG_MEMORY, running.error()));
+            say(Text::Format(IDS_LOG_MEMORY, why));
             (void)end();
             for (Pci::Device* device : devices) device->PowerOff();
             continue;
         }
         if (!memory.open()) say(ErrorText(Text::Get(IDS_ERR_GUEST_MEMORY), static_cast<unsigned long>(memory.error())));
         say(std::format(L"Virtual machine {} started in {} ms, description {}{}", id, GetTickCount64() - started, way + 1, refusals));
-        if (outcome.restarts == 0) {
+        if (!std::exchange(connected, true)) {
             connect();
             typist.Start(settings.typing);
             commands.Start(settings.script, settings.scriptAlways, settings.heard, settings.greeted);
         }
         giveBluetooth();
+        sleep.Follow(&system);
+        const ScopeExit alone([&] { sleep.Follow(nullptr); });
 
         const auto saveFrame = [&] {
             if (settings.frame.empty()) return;
             if (auto saved = graphics.SaveFrame(settings.frame); !saved) say(saved.error());
         };
-        enum : DWORD { kExited, kClosed, kGivenUp, kFarewell, kLost, kLeaving, kTurnOff, kCut, kPicture, kAnswer };
+        enum : DWORD { kExited, kClosed, kGivenUp, kFarewell, kLost, kLeaving, kTurnOff, kCut, kPicture, kAwake, kRefused, kAnswer };
         const auto or_never = [&](HANDLE event) { return event ? event : never.get(); };
         const bool uncertain = settings.uncertain && settings.uncertain();
-        HANDLE waits[]{exited.get(), closed.get(), given_up.get(), farewell.get(), news.lost.get(), news.leaving.get(), or_never(requests.turnOff), or_never(requests.cut), or_never(requests.picture), uncertain ? agent.listening() : never.get()};
+        HANDLE waits[]{exited.get(), closed.get(), given_up.get(), farewell.get(), news.lost.get(), news.leaving.get(), or_never(requests.turnOff), or_never(requests.cut), or_never(requests.picture), awake.get(), channels.refused(), uncertain ? agent.listening() : never.get()};
         const ULONGLONG limit = settings.seconds ? begin + settings.seconds * 1000ull : ULLONG_MAX;
         ULONGLONG patience = uncertain ? started + kPatienceMs : ULLONG_MAX;
-        bool silent = false;
+        bool silent = false, refused = false;
         std::optional<std::uint64_t> reads = uncertain ? ReadsFrom(settings.disks.back()) : std::nullopt;
         for (bool running = true; running;) {
             const ULONGLONG now = GetTickCount64(), until = std::min(limit, patience);
@@ -449,6 +492,18 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
                 if (!commands.TurnOff(false)) say(Text::Get(IDS_NO_AGENT));
                 break;
             case WAIT_OBJECT_0 + kPicture: saveFrame(); break;
+            case WAIT_OBJECT_0 + kAwake:
+                if (patience != ULLONG_MAX) patience += slept.exchange(0);
+                commands.SetClock();
+                break;
+            case WAIT_OBJECT_0 + kRefused:  // the channels are opened before macOS writes to its disk
+                if (WaitForSingleObject(agent.listening(), 0) == WAIT_OBJECT_0 || refusedStarts == kRefusedStarts) {
+                    say(Text::Get(IDS_LOG_CHANNEL_LOST));
+                    break;
+                }
+                refused = true;
+                running = false;
+                break;
             case WAIT_OBJECT_0 + kGivenUp: outcome.end = Outcome::End::Window; running = false; break;
             case WAIT_OBJECT_0 + kCut: outcome.end = Outcome::End::Stop; running = false; break;
             case WAIT_OBJECT_0 + kAnswer:
@@ -471,6 +526,15 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             }
         }
 
+        sleep.Follow(nullptr);
+        if (refused) {  // the same start once more, so its boot disk stays as it is
+            ++refusedStarts;
+            say(Text::Get(IDS_LOG_CHANNEL_REFUSED));
+            if (auto ended = end(); !ended) say(ended.error());
+            for (Pci::Device* device : devices) device->PowerOff();
+            continue;
+        }
+        refusedStarts = 0;
         bool again = silent || (outcome.end == Outcome::End::Guest && system.restarted());
         if (again && !silent && commands.ends()) {  // a panic on the way, and macOS starts again after each
             say(Text::Get(IDS_LOG_FELL));
@@ -504,7 +568,8 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     outcome.refused = graphics.refused();
     outcome.keysSent = input.sent();
     outcome.keysTaken = input.taken();
-    outcome.framesPlayed = sound.played();
+    outcome.framesPlayed = sound.moved();
+    outcome.framesRecorded = microphone.moved();
     outcome.clean = graphics.Release();
     return outcome;
 }

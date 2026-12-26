@@ -20,12 +20,16 @@ Result<Vmm::Settings> Prepare(const Vmm::Store& store, bool recovery) {
     Vmm::Settings settings;
     settings.disks = {files.bootDisk.wstring(), files.systemDisk.wstring()};
     settings.memoryMb = memory;
+    if (memory < store.memoryMb()) settings.wantedMb = store.memoryMb();
     settings.processors = store.processors();
     settings.library = Vmm::GraphicsLibrary(store.folder()).wstring();
     settings.card = store.card();
     settings.guestState = files.uefi.wstring();
     settings.mac = identity->mac;
-    const auto shared = [](const Vmm::Store& now) { return Vmm::Shared{now.folders(), now.clipboard(), now.drive(), now.camera(), now.cards(), now.bluetooth(), now.usb()}; };
+    const auto shared = [](const Vmm::Store& now) {
+        return Vmm::Shared{.folders = now.folders(), .clipboard = now.clipboard(), .drive = now.drive(), .camera = now.camera(), .cards = now.cards(),
+                           .microphone = now.microphone(), .bluetooth = now.bluetooth(), .usb = now.usb()};
+    };
     settings.shared = shared(store);
     settings.sharing = [shared] { return shared(Vmm::Store::Load()); };
     if (!recovery && Grown(files.systemDisk)) settings.script = kStretch;

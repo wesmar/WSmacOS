@@ -81,6 +81,14 @@ Result<> System::Start() {
     return Perform(IDS_ERR_VM_START, [&](HCS_OPERATION operation) { return HcsStartComputeSystem(m_system, operation, nullptr); });
 }
 
+Result<> System::Pause() {
+    return Perform(IDS_ERR_VM_PAUSE, [&](HCS_OPERATION operation) { return HcsPauseComputeSystem(m_system, operation, nullptr); });
+}
+
+Result<> System::Resume() {
+    return Perform(IDS_ERR_VM_PAUSE, [&](HCS_OPERATION operation) { return HcsResumeComputeSystem(m_system, operation, nullptr); });
+}
+
 Result<> System::Terminate() {
     return Perform(IDS_ERR_VM_STOP, [&](HCS_OPERATION operation) { return HcsTerminateComputeSystem(m_system, operation, nullptr); });
 }

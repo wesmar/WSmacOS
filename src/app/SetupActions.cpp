@@ -57,13 +57,6 @@ std::vector<Copy> Copies() {
     return copies;
 }
 
-void Enable(const wchar_t* privilege) {
-    KernelHandle token;
-    TOKEN_PRIVILEGES wanted{1, {{{}, SE_PRIVILEGE_ENABLED}}};
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, token.put()) && LookupPrivilegeValueW(nullptr, privilege, &wanted.Privileges[0].Luid))
-        AdjustTokenPrivileges(token.get(), FALSE, &wanted, 0, nullptr, nullptr);
-}
-
 // The rights and the session of a process that runs already.
 KernelHandle TokenOf(const Copy& copy) {
     KernelHandle token, own;
@@ -172,7 +165,7 @@ int RemoveOf(const wchar_t* person, std::wstring_view choice) {
     PSID sid = nullptr;
     if (!ConvertStringSidToSidW(person, &sid)) return kUsage;
     const ScopeExit free([sid] { LocalFree(sid); });
-    Enable(SE_TCB_NAME);  // WTSQueryUserToken
+    EnablePrivilege(SE_TCB_NAME);  // WTSQueryUserToken
     return RunWith(TokenOf(sid), std::format(L"remove-mine {}", choice));
 }
 
@@ -185,8 +178,8 @@ int Run(int argc, wchar_t** argv) {
     if (arguments[0] == L"close-mine") return CloseMine();
     if (arguments[0] == L"remove-mine") return RemoveMine(choice(1));
     if (!IsElevated()) return kUnavailable;
-    Enable(SE_ASSIGNPRIMARYTOKEN_NAME);
-    Enable(SE_INCREASE_QUOTA_NAME);
+    EnablePrivilege(SE_ASSIGNPRIMARYTOKEN_NAME);
+    EnablePrivilege(SE_INCREASE_QUOTA_NAME);
     if (arguments[0] == L"close") return CloseAll();
     if (arguments[0] == L"remove" && arguments.size() > 1) {
         Vmm::Network::RemoveOwn();

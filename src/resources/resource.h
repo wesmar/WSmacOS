@@ -31,6 +31,7 @@
 #define IDS_ERR_XZ                       12020
 #define IDS_ERR_PACKAGE                  12021
 #define IDS_ERR_NETWORK                  12022
+#define IDS_ERR_NETWORK_SILENT           12023
 
 // This computer
 #define IDS_CHECK_WINDOWS                13000
@@ -111,6 +112,7 @@
 #define IDS_MI_CARD_READER               11050
 #define IDS_MI_NO_USB                    11051
 #define IDS_MI_BLUETOOTH                 11052
+#define IDS_MI_MICROPHONE                11053
 
 // Main window
 #define IDS_BTN_CHANGE                   14000
@@ -196,6 +198,7 @@
 #define IDS_CURTAIN_INSTALLING_DETAIL    14103
 #define IDS_ERR_ALREADY                  12009
 #define IDS_ERR_GUEST_MEMORY             12010
+#define IDS_ERR_VM_PAUSE                 12011
 
 // General
 #define IDS_CANCELED                     10008
@@ -330,6 +333,10 @@
 #define IDS_LOG_NO_BLUETOOTH             17031
 #define IDS_LOG_BLUETOOTH_LATER          17032
 #define IDS_LOG_LESS_MEMORY              17033
+#define IDS_LOG_MICROPHONE_BLOCKED       17034
+#define IDS_LOG_NETWORK_HANGS            17035
+#define IDS_LOG_CHANNEL_REFUSED          17036
+#define IDS_LOG_CHANNEL_LOST             17037
 
 // Report and faults
 #define IDS_MI_REPORT                    18000

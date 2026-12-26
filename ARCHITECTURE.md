@@ -101,6 +101,11 @@ Rules learned, all **[measured]**:
   26300 does not take the priority together with `AllowOvercommit=false` (memory in one go), 28000 does. Pinned memory
   (`PinBackingPages`, `BackingPageSize=Large`) goes together with it on both. Six GB on the i7-9750H: 2.1 s in one go,
   5.2 s pinned, 22.7 s page by page; twelve on the Core Ultra 7: 2 to 2.7 s in each way **[measured]**.
+- Memory in one go or pinned costs Windows twice its size of what it can hold in place (`ResidentAvailablePages`): once for
+  the machine and once for the view of it that our devices have. A machine of 8 GB takes 16.6 GB of that, page by page
+  8.4 **[measured]**. Every read and write of any program needs a little of it. With 14 of 32 GB pinned, nothing was
+  left: console programs ended with "Insufficient quota" (0x5AD) in the second in which macOS started. So `Vmm::Run`
+  asks Windows how much there is, and leaves 2 GB or takes the memory page by page.
 - `vti=9` among the arguments of the kernel is Apple's own switch for virtual machines: locks are waited for 256 s, not 32.
   It is for a Windows that knows no priority for processors.
 - The hypercall page is mapped at its first use, which must not happen with preemption off.
@@ -134,6 +139,10 @@ Recovery of Tahoe 26, 4 CPUs, 3 GB, Core Ultra 7 258V, 2026-12-23. Single runs, 
 What limited it:
 
 - Storage reported one task at a time. Now up to 128, bounded by the ring size.
+- Not speed, but data: when Hyper-V cannot get at the memory of a transfer, it answers with an SRB error and the SCSI
+  status GOOD. The driver looked only at the latter, so macOS took a write for done that was never made. It now reports
+  the transfer as failed, and macOS repeats it. With a test driver that names a wrong page in every 97th transfer, 84
+  refusals leave 1.2 GB written meanwhile right in every byte; the driver of before ends in a panic **[measured]**.
 - Every CPU was told to use virtual processor 0, and XNU drops I/O APIC vectors on every CPU but the first one. The
   SynIC interrupts now use the local APIC's thermal vector, which XNU delivers on each CPU.
 - All channel writes went through one command gate. They now take a short spin lock around the copy into the ring.
@@ -165,6 +174,12 @@ balloon, sockets. We write the device side only (`src/virtio`, `src/audio`), as 
   when the device does not offer them.
 - A request that gets no answer stops the start of the whole system, so every request is answered, refused ones too.
 - Descriptors come from an untrusted guest: every length and index is checked before use.
+- The speaker and the microphone are two devices of one stream each, as they are two devices with two clocks in Windows.
+  A headset that takes a second to open its microphone does not stop the music. The microphone of Windows is opened when a
+  program of macOS records, never before; turned off in the menu, blocked by Windows or missing, it records silence at the
+  right speed.
+- Hyper-V takes the number of a device for its interrupts from the second and third part of the instance GUID. Two virtio
+  devices of the same kind need different ones there, or the machine does not start (0xC0350005).
 
 ### Commands inside macOS
 
@@ -319,10 +334,11 @@ unless the user turns it on; it can be switched while macOS runs.
   it: `smbd -ports 445` runs as a child of our script, or the one that is there already is used.
 - The password has 160 random bits, is new at every start and is stored nowhere. macOS gets only its MD4, the key that SMB
   works with, through the pipe of the guest agent.
-- macOS looks for that key among the Kerberos keys of the account (type 23), not only in `SMB-NT` of its password hashes:
-  with the second place alone it refuses the login **[measured]**. The script puts it into both and leaves the password of
+- macOS looks for that key among the Kerberos keys of the account (type 23), not in `SMB-NT` of its password hashes:
+  with the second place alone it refuses the login **[measured]**. The script puts it there and leaves the password of
   the user alone. What was there before is kept in a file for root and comes back at the end, or at the next start
-  when macOS was cut off.
+  when macOS was cut off. An account that was made while macOS installed itself has no such keys at all, and may not get
+  any for days; then the script makes the set, and takes it away again.
 - Windows keeps drives for each logon session, and an elevated program has another one than Explorer. So the letter is
   made in both. It is the one of the last time when that is free, else the last free one of the alphabet.
 - A program that waits for a file on the drive holds up everything else that touches it, for up to a minute when the
@@ -368,6 +384,9 @@ Nothing is decided by a vendor's name. The program asks the machine and steps do
 | Picture of a film | drawn into the surface by the GPU | copied by the CPU |
 | Processors | threads one step above the usual priority of Windows | the priority that Windows chooses |
 | Sound | the default Windows output, followed when it changes | a silent clock, so that films still play **[open]** |
+| Microphone | the default Windows input, followed when it changes | silence at the right speed **[measured]** |
+| Memory of macOS | what the settings say | less, when Windows has less than that and 3 GB free |
+| Kind of that memory | in one go or pinned, as long as Windows can hold twice its size in place and 2 GB more **[measured]** | page by page |
 
 Which card that is, the window says before macOS is installed. The answer comes from the graphics library itself
 (`rvg_gpus`, our export): the same check and the same choice as when macOS starts, not a second list of requirements that
@@ -389,10 +408,10 @@ WSmacOS.exe  (C++23, one binary: GUI, CLI, background host)
  |- support  results, handles, texts, settings; log of every run, crash record, redactor
  |- guest    Apple's guest agent and virtio sockets: commands and terminals in macOS
  |- virtio   queues and transport of Apple's built-in virtio drivers
- |- audio    virtio sound device, WASAPI output
+ |- audio    virtio sound devices, WASAPI output and input
  |- share    folders of Windows: virtiofs device, FUSE server
  |- apps     applications of macOS: list, icons, opening, installing, shortcuts
- |- bridges  clipboard; time after sleep and display size **[open]**
+ |- bridges  clipboard, drive letter; display size **[open]**
  |- gui/cli  same framework, theme, languages and conventions as WSA-Next
         | VMBus + vPCI
 macOS guest
@@ -482,6 +501,46 @@ connection Windows uses. Windows makes that switch together with Hyper-V's own t
 makes a network of the same kind with a number of its own, which goes away when Windows restarts. HNS cannot make any
 network while an adapter of another program claims every address (a prefix of 0 bits); the log and the error then name
 that adapter.
+
+**Windows can lock its network services for ever.** HNS starts the server for names of a network anew
+(`ICSNetwork::ResetDhcpDns`) when a guest takes no address for a while. If a question for a name ends in that moment, one
+thread of the service SharedAccess (`ipnathlp.dll`) waits in `NhDeleteSocket` for the end of a read and holds the lock that
+the end of the read needs. HNS waits for that service with its own lock, and every program with a network of Hyper-V waits
+for HNS, WSL as well. It happened here after a slow start of macOS, and our program hung in `HcnDeleteEndpoint`
+**[measured, stacks of all three]**. So every call to HCN has a thread of its own and a limit. When the adapter of a new
+machine is not there after 20 s, `vmm/Network` ends the process of SharedAccess, if no other service lives in it; Windows
+starts it again. In the real case the network was back at once **[measured]**. If that does not help, macOS runs without a
+network and the log says why.
+
+### Connections that Hyper-V refuses
+
+Every device of a machine has a channel, and each channel needs a connection in the hypervisor, whose number `vmbusr.sys`
+takes from a list of free ones. On the Core Ultra 7 the number 12 was free in that list, and the hypervisor refused it each
+time (`HvConnectPort`, 0xC0350012). The driver then gives the channel up without an answer to the machine. It hit a third
+of the starts, always the channel that got this number: the microphone or the folders, for whose answer the bus driver in
+macOS waited 30 s while the disk had to wait too, and once a device that the firmware of the machine needs, which then
+stood still for two minutes **[measured, trace of vmbusr]**. Where the number was lost is not known.
+
+Only the trace of the driver tells of it (`Microsoft.Windows.HyperV.VMBus`, errors only). `vmm/ChannelWatch` listens there
+from the first machine on, and a machine with a refused connection is started again before macOS has written to its disk: it gets
+other numbers. That takes 3 to 4 s **[measured]**. After six in a row macOS has to do without the device, and
+the log advises to restart Windows.
+
+### The drive letter while macOS logs in
+
+`smbd` takes a connection long before it can answer: it asks `digest-service` first, which macOS runs with a low priority.
+With two processors 126 threads want to run in the first minute after a login, and `digest-service` got 0.03 s of processor
+time in 20 s **[measured]**. Windows gives a server 20 s for its first answer and then begins again. So `drive.sh` asks the first
+question of SMB itself, and tells Windows the address when `smbd` has answered. macOS also writes the keys of the account anew
+at the login, so a right password may be refused for a while; Windows' side tries for five minutes.
+
+### Sleep of Windows
+
+`vmm/HostSleep` pauses the machine when Windows announces its sleep (`PBT_APMSUSPEND`) and lets it go on afterwards. Its
+clocks stand still meanwhile, so no command of the kernel counts as hung. Pausing takes no measurable time and going on 16 ms,
+with all our devices attached **[measured]**. The time of the day is late by the length of the sleep then; Apple's guest
+agent sets it through `date` in the same second. In a real sleep of 80 s on the Core Ultra 7, with Modern Standby, the network
+and the drive letter were there again at once **[measured]**.
 
 ### Logs, for computers that are not here
 

@@ -79,6 +79,8 @@ public:
     // macOS turns off as by its Apple menu: programs end by themselves and may ask about unsaved work. With
     // `question` it asks the person first. False: macOS does not listen.
     bool TurnOff(bool question);
+    // The time of the day of Windows, for a macOS that stood still. When it does not listen yet, it looks itself.
+    void SetClock();
     // It was asked to turn off, and all programs have ended: nothing can stop it any more.
     [[nodiscard]] bool ends() const noexcept { return m_ends; }
 
@@ -102,7 +104,7 @@ private:
     std::list<std::unique_ptr<Session>> m_sessions;
     std::atomic<bool> m_asked = false;  // to turn off, and has not answered yet
     std::atomic<bool> m_ends = false;
-    std::jthread m_script, m_greeter, m_server, m_farewell;
+    std::jthread m_script, m_greeter, m_server, m_farewell, m_clock;
 };
 
 }  // namespace WM::Guest

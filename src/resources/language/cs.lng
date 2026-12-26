@@ -19,9 +19,11 @@
 12007=Grafiku nelze spustit: {}
 12008=chybí její sdílená paměť
 12010=Paměť macOS nelze sdílet s grafikou
+12011=Virtuální počítač se nepodařilo pozastavit při uspání systému Windows
 12020=Komprimovaná data jsou poškozena
 12021=Instalační balíček společnosti Apple nelze přečíst
 12022=Síťový adaptér nelze vytvořit, macOS poběží bez sítě
+12023=Síťová služba systému Windows neodpovídá. macOS poběží bez sítě, dokud Windows nerestartujete.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Čtečky čipových karet a NFC
 11051=Připojte zařízení USB a zobrazí se zde
 11052=Bluetooth (od příštího spuštění)
+11053=Mikrofon
 11032=Spustit Zotavení macOS
 11033=Ikona v oznamovací oblasti
 11034=Sdílené složky
@@ -315,6 +318,10 @@
 17031=macOS se tentokrát spouští bez Bluetooth: je vypnutý ve Windows, nebo nejde o běžné spuštění.
 17032=Bluetooth v macOS se změní při příštím spuštění macOS.
 17033=Windows teď potřebuje velkou část paměti, macOS proto tentokrát dostane {} GB místo {} GB.
+17034=Windows nedovoluje desktopovým aplikacím používat mikrofon. Povolte to v nastavení ochrany osobních údajů systému Windows.
+17035=Síťová služba systému Windows se zasekla. Teď se ukončí a sama se znovu spustí.
+17036=Hyper-V odmítl zařízení macOS spojení. macOS se spouští ještě jednou.
+17037=Hyper-V odmítl zařízení macOS spojení, takže se macOS musí obejít bez tohoto zařízení. Restartujte Windows, tím se to napraví.
 17012=Složka {} je sdílena s macOS: „My Shared Files“ ve Finderu.
 17013=Složka {} už není sdílena s macOS.
 18000=Uložit hlášení pro podporu

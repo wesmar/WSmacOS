@@ -173,9 +173,9 @@ int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm
             return kFailed;
         }
         Vmm::Settings& settings = *prepared;
-        Journal::Write(std::format(L"machine: {} MB, {} processors, card {}, {}{} shared folders, clipboard {}, drive {}, camera {}, card readers {}, bluetooth {}", settings.memoryMb, settings.processors, settings.card.empty() ? L"automatic" : settings.card,
-                                   settings.window ? L"" : L"no window, ", settings.shared.folders.size(), settings.shared.clipboard ? L"shared" : L"not shared", settings.shared.drive ? L"on" : L"off", settings.shared.camera ? L"on" : L"off", settings.shared.cards ? L"on" : L"off", settings.shared.bluetooth ? L"on" : L"off"));
-        if (Vmm::Store::Load().memoryAuto() && settings.memoryMb < Vmm::DefaultMemoryMb()) log(Text::Format(IDS_LOG_LESS_MEMORY, settings.memoryMb / 1024, Vmm::DefaultMemoryMb() / 1024));
+        Journal::Write(std::format(L"machine: {} MB, {} processors, card {}, {}{} shared folders, clipboard {}, drive {}, camera {}, microphone {}, card readers {}, bluetooth {}", settings.memoryMb, settings.processors, settings.card.empty() ? L"automatic" : settings.card,
+                                   settings.window ? L"" : L"no window, ", settings.shared.folders.size(), settings.shared.clipboard ? L"shared" : L"not shared", settings.shared.drive ? L"on" : L"off", settings.shared.camera ? L"on" : L"off", settings.shared.microphone ? L"on" : L"off", settings.shared.cards ? L"on" : L"off", settings.shared.bluetooth ? L"on" : L"off"));
+        if (settings.wantedMb) log(Text::Format(IDS_LOG_LESS_MEMORY, settings.memoryMb / 1024, settings.wantedMb / 1024));
         settings.ask = Ask;
         settings.heard = [&](std::string_view line) { log(L"macOS: " + FromUtf8(line)); };
         settings.farewell = [](Guest::Commands::Farewell what, const std::wstring& program) { Settings::Write(Vmm::kStaysSetting, what == Guest::Commands::Farewell::Cancelled ? Vmm::kCancelled : program); };
@@ -188,8 +188,8 @@ int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm
         console.Status(Level::Success, std::format(L"Ended: {}", kEnds[static_cast<int>(outcome->end)]));
         if (off && outcome->end == Vmm::Outcome::End::Guest) off(log);
         console.Status(outcome->refused ? Level::Warning : Level::Info,
-                       std::format(L"Graphics interrupts: {} raised, {} delivered, {} refused; keys: {} sent, {} taken; sound: {} frames", outcome->raised, outcome->delivered,
-                                   outcome->refused, outcome->keysSent, outcome->keysTaken, outcome->framesPlayed));
+                       std::format(L"Graphics interrupts: {} raised, {} delivered, {} refused; keys: {} sent, {} taken; sound: {} frames played, {} recorded", outcome->raised, outcome->delivered,
+                                   outcome->refused, outcome->keysSent, outcome->keysTaken, outcome->framesPlayed, outcome->framesRecorded));
         if (!outcome->clean) {
             console.Status(Level::Warning, L"The graphics library did not finish in time");
             console.~Console();  // the prompt comes back; nothing runs after this
@@ -218,6 +218,7 @@ int RunMachine(Console& console, std::span<wchar_t*> arguments) {
         if (option == L"--no-network") { settings.network = false; continue; }
         if (option == L"--no-clipboard") { settings.shared.clipboard = false; continue; }
         if (option == L"--no-camera") { settings.shared.camera = false; continue; }
+        if (option == L"--no-microphone") { settings.shared.microphone = false; continue; }
         if (option == L"--card-readers") { settings.shared.cards = true; continue; }
         if (option == L"--bluetooth") { settings.shared.bluetooth = true; continue; }
         if (i + 1 == arguments.size()) return Usage(console, std::format(L"{} is unknown or needs a value", option));
@@ -278,6 +279,7 @@ int Install(Console& console, std::span<wchar_t*> arguments) {
     wanted.processors = store.processors();
     wanted.card = store.card();
     wanted.ask = Ask;
+    bool chosen = false;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::wstring option = arguments[i];
         if (option == L"--window") { wanted.window = true; continue; }
@@ -290,7 +292,7 @@ int Install(Console& console, std::span<wchar_t*> arguments) {
         else if (option == L"--full-name") wanted.fullName = value;
         else if (option == L"--password") wanted.password = value == L"-" ? ReadLine() : value;
         else if (option == L"--disk-size" && (number = Parse(value, 64, 8192))) wanted.diskBytes = static_cast<std::uint64_t>(*number) << 30;
-        else if (option == L"--memory" && (number = Parse(value, 4096, 1u << 20)) && *number % 2 == 0) wanted.memoryMb = *number;
+        else if (option == L"--memory" && (number = Parse(value, 4096, 1u << 20)) && *number % 2 == 0) wanted.memoryMb = *number, chosen = true;
         else if (option == L"--cpus" && (number = Parse(value, 1, 64))) wanted.processors = *number;
         else return Usage(console, std::format(L"{} does not take \"{}\"", option, value));
     }
@@ -301,6 +303,7 @@ int Install(Console& console, std::span<wchar_t*> arguments) {
     }
     const bool lines = console.Columns() == 0;  // for a window or a file: "[ 42%] text"
     return OnMachine(console, L"install", [&](const Vmm::Requests& requests, const LogFn& log) {
+        if (!chosen && wanted.memoryMb < store.memoryMb()) log(Text::Format(IDS_LOG_LESS_MEMORY, wanted.memoryMb / 1024, store.memoryMb() / 1024));
         std::wstring last, stage;
         std::mutex lock;
         ULONGLONG spoke = 0;

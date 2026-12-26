@@ -27,13 +27,14 @@ struct Shared {
     bool clipboard = true;               // one for both
     bool drive = false;                  // the files of macOS have a drive letter in Windows
     bool camera = true, cards = false;   // the cameras and the smart card readers of Windows, as USB devices
+    bool microphone = true;              // that of Windows; without it macOS records silence
     bool bluetooth = false;              // that of Windows, as a USB adapter, from a start of macOS to its end
     std::vector<std::wstring> usb;       // the USB devices that Windows gives away, Usb::Found::id
 };
 
 struct Settings {
     std::vector<std::wstring> disks;  // full paths; the machine boots from the first one
-    std::uint32_t memoryMb = 8192;
+    std::uint32_t memoryMb = 8192, wantedMb = 0;  // the latter when the user chose more than Windows can give now
     std::uint32_t processors = 4;
     std::wstring library;  // full path of the graphics library
     std::wstring card;     // the graphics card, Gpu::Card::id; empty: the library chooses
@@ -75,7 +76,7 @@ struct Requests {
 
 struct Outcome {
     enum class End { Guest, Window, Stop, Time } end = End::Guest;
-    std::uint64_t raised = 0, delivered = 0, refused = 0, keysSent = 0, keysTaken = 0, framesPlayed = 0;
+    std::uint64_t raised = 0, delivered = 0, refused = 0, keysSent = 0, keysTaken = 0, framesPlayed = 0, framesRecorded = 0;
     std::uint32_t restarts = 0;
     bool clean = true;  // false: the graphics library still has threads at work, leave with ExitProcess
 };

@@ -19,9 +19,11 @@
 12007=Impossibile avviare la grafica: {}
 12008=manca la sua memoria condivisa
 12010=Impossibile condividere la memoria di macOS con la grafica
+12011=Impossibile mettere in pausa la macchina virtuale per la sospensione di Windows
 12020=I dati compressi sono danneggiati
 12021=Il pacchetto di installazione di Apple non è leggibile
 12022=Impossibile creare la scheda di rete, macOS funziona senza rete
+12023=Il servizio di rete di Windows non risponde. macOS funziona senza rete fino al riavvio di Windows.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Lettori di smart card e NFC
 11051=Collega un dispositivo USB per vederlo qui
 11052=Bluetooth (dal prossimo avvio)
+11053=Microfono
 11032=Avvia il recupero di macOS
 11033=Icona nell’area di notifica
 11034=Cartelle condivise
@@ -315,6 +318,10 @@
 17031=macOS si avvia questa volta senza Bluetooth: è disattivato in Windows, o questo non è un avvio normale.
 17032=Il Bluetooth di macOS cambia al prossimo avvio di macOS.
 17033=Windows ha bisogno di molta memoria in questo momento, quindi macOS riceve questa volta {} GB invece di {} GB.
+17034=Windows non permette alle app desktop di usare il microfono. Attivalo nelle impostazioni di privacy di Windows.
+17035=Il servizio di rete di Windows è bloccato. Ora viene terminato e si riavvia da solo.
+17036=Hyper-V ha rifiutato la connessione a un dispositivo di macOS. macOS viene avviato di nuovo.
+17037=Hyper-V ha rifiutato la connessione a un dispositivo di macOS, che dovrà quindi farne a meno. Riavviare Windows per risolvere.
 17012={} è condivisa con macOS: «My Shared Files» nel Finder.
 17013={} non è più condivisa con macOS.
 18000=Salva un rapporto per l’assistenza

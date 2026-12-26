@@ -49,6 +49,9 @@ bool IsElevated();
 // user can only elevate with another account's credentials, which makes it that account's process.
 bool CanElevate();
 
+// Switches on a privilege that an administrator has, but not at work (SE_DEBUG_NAME).
+void EnablePrivilege(const wchar_t* privilege);
+
 // Whether `token` (TOKEN_QUERY) belongs to the Windows user this process runs as.
 bool SameUser(void* token);
 

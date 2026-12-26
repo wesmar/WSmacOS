@@ -31,6 +31,9 @@ public:
 
     // Possible from the start callback of a device on. The first device that asks opens it for all.
     void Open(HDV_DEVICE device);
+    // Whether a device refuses to start without it, so that the machine can be tried in another way.
+    void Demand(bool demanded) noexcept { m_demanded = demanded; }
+    [[nodiscard]] bool demanded() const noexcept { return m_demanded; }
     // Before the device host is torn down, with every device detached.
     void Close();
 
@@ -46,7 +49,7 @@ private:
 
     std::vector<Range> m_ranges;  // the addresses here are set while it is open
     std::mutex m_lock;            // Open and Close
-    std::atomic<bool> m_open = false;
+    std::atomic<bool> m_open = false, m_demanded = false;
     HDV_DEVICE m_device = nullptr;
     HRESULT m_error = S_OK;
     void* m_handler = nullptr;

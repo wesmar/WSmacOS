@@ -24,10 +24,12 @@ inline constexpr std::array<UINT32, 17> kCapabilities = [] {
         word(2, 20, 0), 0, 0x200, 0x100, 4};         // notifications, 4 bytes a queue
 }();
 
-// The PCI identity of a kind of virtio device; `serial` tells our devices apart.
-constexpr Pci::Identity Identity(UINT16 kind, UINT8 baseClass, UINT8 subClass, UINT8 serial) {
+// The PCI identity of a kind of virtio device; `serial` tells our devices apart. Hyper-V takes the number that
+// a device has for its interrupts from the second and third part of `instance`, so a second device of the same
+// kind needs another `series`, or the machine does not start.
+constexpr Pci::Identity Identity(UINT16 kind, UINT8 baseClass, UINT8 subClass, UINT8 serial, UINT16 series = 0x1a00) {
     return {.emulator = {0x7d6f3c52, 0x1af4, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, serial}},
-            .instance = {0x7d6f3c52, static_cast<UINT16>(0x1a00 + kind), static_cast<UINT16>(0x4b20 + kind), {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, serial}},
+            .instance = {0x7d6f3c52, static_cast<UINT16>(series + kind), static_cast<UINT16>(0x4b20 + kind), {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, serial}},
             .ids = {.VendorID = 0x1AF4, .DeviceID = static_cast<UINT16>(0x1040 + kind), .RevisionID = 1, .ProgIf = 0, .SubClass = subClass, .BaseClass = baseClass,
                     .SubVendorID = 0x1AF4, .SubSystemID = static_cast<UINT16>(0x1040 + kind)},
             .bars = {0xFFFFF000u},

@@ -17,9 +17,9 @@ inline constexpr std::uint32_t kDiskSizesGb[] = {256, 512, 1024, 2048, 4096};
 // What a machine gets when the user has not chosen: about half of the computer, Windows keeps the greater part.
 [[nodiscard]] std::uint32_t DefaultMemoryMb();
 [[nodiscard]] std::uint32_t DefaultProcessors();
-// The memory for a start right now: less than the default when the programs of Windows need so much that macOS
-// would push them out to the drive.
-[[nodiscard]] std::uint32_t FittingMemoryMb();
+// The memory for a start right now: less than wanted when the programs of Windows need so much that macOS would push
+// them out to the drive. With far too little macOS waits for its memory until it panics.
+[[nodiscard]] std::uint32_t FittingMemoryMb(std::uint32_t wanted);
 
 // The names in the folder of a machine.
 struct Files {
@@ -56,6 +56,7 @@ public:
     void SetClipboard(bool shared);
     void SetDrive(bool mapped);
     void SetCamera(bool given);
+    void SetMicrophone(bool given);
     void SetCards(bool given);
     void SetBluetooth(bool given);
     void SetUsb(const std::wstring& id, bool given);
@@ -63,7 +64,7 @@ public:
 
     [[nodiscard]] const std::filesystem::path& folder() const noexcept { return m_folder; }
     [[nodiscard]] std::uint32_t memoryMb() const { return m_memoryMb ? m_memoryMb : DefaultMemoryMb(); }
-    [[nodiscard]] std::uint32_t memoryForStart() const { return m_memoryMb ? m_memoryMb : FittingMemoryMb(); }
+    [[nodiscard]] std::uint32_t memoryForStart() const { return FittingMemoryMb(memoryMb()); }
     [[nodiscard]] std::uint32_t processors() const { return m_processors ? m_processors : DefaultProcessors(); }
     [[nodiscard]] bool memoryAuto() const noexcept { return !m_memoryMb; }
     [[nodiscard]] bool processorsAuto() const noexcept { return !m_processors; }
@@ -72,6 +73,7 @@ public:
     [[nodiscard]] bool clipboard() const noexcept { return m_clipboard; }  // shared by Windows and macOS
     [[nodiscard]] bool drive() const noexcept { return m_drive; }          // the files of macOS have a drive letter in Windows
     [[nodiscard]] bool camera() const noexcept { return m_camera; }        // macOS has the cameras of Windows
+    [[nodiscard]] bool microphone() const noexcept { return m_microphone; }
     [[nodiscard]] bool cards() const noexcept { return m_cards; }          // and its smart card readers
     [[nodiscard]] bool bluetooth() const noexcept { return m_bluetooth; }
     [[nodiscard]] const std::vector<std::wstring>& usb() const noexcept { return m_usb; }  // and these USB devices, Usb::Found::id
@@ -86,7 +88,7 @@ private:
     std::vector<Share::Wanted> m_folders;
     std::vector<std::wstring> m_usb;
     std::wstring m_card;
-    bool m_clipboard = true, m_drive = false, m_camera = true, m_cards = false, m_bluetooth = false, m_keeps = false;
+    bool m_clipboard = true, m_drive = false, m_camera = true, m_microphone = true, m_cards = false, m_bluetooth = false, m_keeps = false;
 };
 
 }  // namespace WM::Vmm

@@ -19,9 +19,11 @@
 12007=Die Grafik konnte nicht gestartet werden: {}
 12008=ihr gemeinsamer Speicher fehlt
 12010=Der Speicher von macOS konnte der Grafik nicht bereitgestellt werden
+12011=Die virtuelle Maschine konnte für den Ruhezustand von Windows nicht angehalten werden
 12020=Die komprimierten Daten sind beschädigt
 12021=Apples Installationspaket kann nicht gelesen werden
 12022=Der Netzwerkadapter konnte nicht erstellt werden, macOS läuft ohne Netzwerk
+12023=Der Netzwerkdienst von Windows antwortet nicht. macOS läuft ohne Netzwerk, bis Windows neu gestartet wird.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Smartcard- und NFC-Leser
 11051=Schließe ein USB-Gerät an, um es hier zu sehen
 11052=Bluetooth (ab dem nächsten Start)
+11053=Mikrofon
 11032=macOS-Wiederherstellung starten
 11033=Symbol im Infobereich
 11034=Freigegebene Ordner
@@ -315,6 +318,10 @@
 17031=macOS startet diesmal ohne Bluetooth: Es ist in Windows aus, oder dies ist kein gewöhnlicher Start.
 17032=Bluetooth in macOS ändert sich beim nächsten Start von macOS.
 17033=Windows braucht gerade viel von seinem Speicher, deshalb bekommt macOS diesmal {} GB statt {} GB.
+17034=Windows lässt Desktop-Apps das Mikrofon nicht benutzen. Schalte es in den Datenschutzeinstellungen von Windows ein.
+17035=Der Netzwerkdienst von Windows hängt. Er wird jetzt beendet und startet von selbst neu.
+17036=Hyper-V hat einem Gerät von macOS die Verbindung verweigert. macOS wird noch einmal gestartet.
+17037=Hyper-V hat einem Gerät von macOS die Verbindung verweigert, macOS muss also ohne dieses Gerät auskommen. Ein Neustart von Windows behebt das.
 17012={} ist für macOS freigegeben: „My Shared Files“ im Finder.
 17013={} ist für macOS nicht mehr freigegeben.
 18000=Bericht für den Support speichern

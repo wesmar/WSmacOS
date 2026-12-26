@@ -63,6 +63,7 @@ std::vector<HelpRow> HelpRows() {
         command(L"--no-network", L"without a network adapter"),
         command(L"--no-clipboard", L"Windows and macOS each keep a clipboard of their own"),
         command(L"--no-camera", L"macOS does not see the cameras of Windows"),
+        command(L"--no-microphone", L"macOS records silence instead of the microphone of Windows"),
         command(L"--card-readers", L"macOS sees the smart card and NFC readers of Windows"),
         command(L"--bluetooth", L"macOS uses the Bluetooth of Windows, if its boot disk was made for that"),
         command(L"--share <folder>", L"show this folder in macOS, under \"My Shared Files\"; may be repeated"),

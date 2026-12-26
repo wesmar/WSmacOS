@@ -19,9 +19,11 @@
 12007=De grafische weergave kon niet worden gestart: {}
 12008=het gedeelde geheugen ervan ontbreekt
 12010=Het geheugen van macOS kon niet worden gedeeld met de grafische weergave
+12011=De virtuele machine kon niet worden gepauzeerd voor de slaapstand van Windows
 12020=De gecomprimeerde gegevens zijn beschadigd
 12021=Het installatiepakket van Apple kan niet worden gelezen
 12022=De netwerkadapter kon niet worden gemaakt, macOS draait zonder netwerk
+12023=De netwerkservice van Windows reageert niet. macOS werkt zonder netwerk totdat Windows opnieuw is opgestart.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Smartcard- en NFC-lezers
 11051=Sluit een USB-apparaat aan om het hier te zien
 11052=Bluetooth (vanaf de volgende start)
+11053=Microfoon
 11032=macOS-herstel starten
 11033=Pictogram in het systeemvak
 11034=Gedeelde mappen
@@ -315,6 +318,10 @@
 17031=macOS start deze keer zonder Bluetooth: het is uitgeschakeld in Windows, of dit is geen gewone start.
 17032=Bluetooth in macOS verandert bij de volgende start van macOS.
 17033=Windows heeft nu veel geheugen nodig, dus macOS krijgt deze keer {} GB in plaats van {} GB.
+17034=Windows staat desktop-apps niet toe de microfoon te gebruiken. Schakel dit in bij de privacyinstellingen van Windows.
+17035=De netwerkservice van Windows hangt. Die wordt nu beëindigd en start vanzelf opnieuw.
+17036=Hyper-V weigerde een apparaat van macOS de verbinding. macOS wordt nog een keer gestart.
+17037=Hyper-V weigerde een apparaat van macOS de verbinding, dus macOS moet het zonder dit apparaat doen. Start Windows opnieuw op, dat verhelpt het.
 17012={} wordt gedeeld met macOS: “My Shared Files” in Finder.
 17013={} wordt niet meer gedeeld met macOS.
 18000=Rapport voor ondersteuning opslaan

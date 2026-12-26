@@ -6,6 +6,7 @@
 #include <Windows.h>
 #include <intrin.h>
 #include <iphlpapi.h>
+#include <winternl.h>
 #include <algorithm>
 #include <cstring>
 #include <format>
@@ -14,6 +15,7 @@
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "ntdll.lib")
 
 namespace WM::Vmm {
 namespace {
@@ -156,6 +158,19 @@ std::vector<std::wstring> GreedyAdapters() {
     return names;
 }
 
+std::uint64_t LockableMb() {
+    // winternl.h knows the older part of the structure; since Windows 8.1 four fields of 64 bits follow, this is the third.
+    constexpr std::size_t kResidentAvailable = sizeof(SYSTEM_PERFORMANCE_INFORMATION) + 2 * sizeof(std::uint64_t);
+    alignas(std::uint64_t) std::array<std::byte, 1024> room{};
+    ULONG size = 0;
+    std::uint64_t pages = 0;
+    if (NtQuerySystemInformation(SystemPerformanceInformation, room.data(), static_cast<ULONG>(room.size()), &size) < 0 || size < kResidentAvailable + sizeof pages) return 0;
+    std::memcpy(&pages, room.data() + kResidentAvailable, sizeof pages);
+    SYSTEM_INFO system{};
+    GetSystemInfo(&system);
+    return pages * system.dwPageSize >> 20;
+}
+
 std::vector<std::wstring> Facts() {
     std::vector<std::wstring> lines{WindowsName()};
     const unsigned id = static_cast<unsigned>(Cpuid(1)[0]), family = (id >> 8 & 15) + ((id >> 8 & 15) == 15 ? id >> 20 & 255 : 0), model = (id >> 4 & 15) | (id >> 12 & 240);
@@ -165,7 +180,7 @@ std::vector<std::wstring> Facts() {
     GlobalMemoryStatusEx(&memory);
     SYSTEM_POWER_STATUS power{};
     GetSystemPowerStatus(&power);
-    lines.push_back(std::format(L"memory: {} MB, {} MB free, {} MB may still be used; {}", memory.ullTotalPhys >> 20, memory.ullAvailPhys >> 20, memory.ullAvailPageFile >> 20,
+    lines.push_back(std::format(L"memory: {} MB, {} MB free, {} MB may still be used, {} MB may still be locked; {}", memory.ullTotalPhys >> 20, memory.ullAvailPhys >> 20, memory.ullAvailPageFile >> 20, LockableMb(),
                                 power.ACLineStatus == 0 ? L"on battery" : L"on mains"));
     AddDisplayDrivers(lines);
     return lines;

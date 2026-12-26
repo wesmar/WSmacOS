@@ -19,9 +19,11 @@
 12007=Grafik başlatılamadı: {}
 12008=paylaşılan belleği eksik
 12010=macOS’in belleği grafikle paylaşılamadı
+12011=Sanal makine Windows uykusu için duraklatılamadı
 12020=Sıkıştırılmış veriler bozuk
 12021=Apple’ın yükleme paketi okunamıyor
 12022=Ağ bağdaştırıcısı oluşturulamadı, macOS ağ olmadan çalışıyor
+12023=Windows ağ hizmeti yanıt vermiyor. Windows yeniden başlatılana kadar macOS ağ olmadan çalışır.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Akıllı kart ve NFC okuyucuları
 11051=Burada görmek için bir USB aygıtı takın
 11052=Bluetooth (bir sonraki başlatmadan itibaren)
+11053=Mikrofon
 11032=macOS Kurtarma’yı başlat
 11033=Bildirim alanında simge
 11034=Paylaşılan klasörler
@@ -315,6 +318,10 @@
 17031=macOS bu kez Bluetooth olmadan başlıyor. Özellik Windows’ta kapalı veya bu normal bir başlatma değil.
 17032=macOS’teki Bluetooth ayarı macOS bir dahaki sefere başladığında değişir.
 17033=Windows şu anda belleğin büyük bölümüne ihtiyaç duyuyor. Bu nedenle macOS bu kez {} GB bellek alıyor; normalde {} GB alırdı.
+17034=Windows, masaüstü uygulamalarının mikrofonu kullanmasına izin vermiyor. Bunu Windows’un gizlilik ayarlarından açın.
+17035=Windows ağ hizmeti takıldı. Şimdi sonlandırılıyor ve kendiliğinden yeniden başlayacak.
+17036=Hyper-V, macOS’un bir aygıtının bağlantısını reddetti. macOS bir kez daha başlatılıyor.
+17037=Hyper-V, macOS’un bir aygıtının bağlantısını reddetti; macOS bu aygıt olmadan çalışacak. Windows’u yeniden başlatmak bunu giderir.
 17012={} macOS ile paylaşılıyor: Finder’da “My Shared Files”.
 17013={} artık macOS ile paylaşılmıyor.
 18000=Destek için raporu kaydet

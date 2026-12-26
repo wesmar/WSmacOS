@@ -5,11 +5,13 @@
 #include "support/Text.h"
 #include <Windows.h>
 #include <bcrypt.h>
+#include <algorithm>
 #include <array>
 #include <format>
 #include <iterator>
 #include <optional>
 #include <span>
+#include <utility>
 
 #pragma comment(lib, "bcrypt.lib")
 
@@ -17,7 +19,10 @@ namespace WM::Bridges {
 namespace {
 
 constexpr wchar_t kShare[] = L"macOS";
-constexpr DWORD kAgainMs = 1000, kLastMs = 16000;
+constexpr DWORD kAgainMs = 1000, kLongestMs = 8000;
+// While macOS logs the user in, a hundred programs want its processors. Its service for passwords, a modest one, gets
+// nothing for up to half a minute with two processors, and macOS writes the keys of the account anew in that time.
+constexpr ULONGLONG kPatienceMs = 300'000;
 constexpr DWORD kFarewellMs = 5000;  // for macOS to put its settings back
 constexpr DWORD kRestMs = 3000;
 
@@ -98,25 +103,36 @@ void Drive::Serve() {
     std::optional<DriveLetter> drive;
     std::wstring remote, user;  // empty: the server is not there yet
     m_resting = false;
+    ULONGLONG since = 0, due = 0;  // the first try, and the next one; 0: there is none
+    DWORD wait = 0;
+    std::wstring told;
     const auto leave = [&](DWORD patience) {
+        due = 0;
         if (drive) drive->Hurry(patience);
         drive.reset();
         SetEvent(m_rested.get());
     };
-    const auto arrive = [&] {
-        // Windows remembers for some seconds that there was no answer from this address, when the last macOS was cut off.
-        for (DWORD wait = kAgainMs; !drive && !remote.empty() && !m_resting; wait *= 2) {
-            auto mapped = DriveLetter::Map(remote, user, password, kShare);
-            if (mapped) {
-                drive.emplace(std::move(*mapped));
-                ResetEvent(m_rested.get());
-                return say(Text::Format(IDS_LOG_DRIVE, drive->letter()));
-            }
-            if (wait > kLastMs) return say(Text::Format(IDS_LOG_NO_DRIVE, mapped.error()));
-            say(std::format(L"drive: again in {} ms: {}", wait, mapped.error()));
-            const HANDLE instead[]{m_end.get(), m_turn.get()};
-            if (WaitForMultipleObjects(static_cast<DWORD>(std::size(instead)), instead, FALSE, wait) == WAIT_OBJECT_0) return;
+    const auto attempt = [&] {
+        due = 0;
+        if (drive || remote.empty() || m_resting) return;
+        auto mapped = DriveLetter::Map(remote, user, password, kShare);
+        if (mapped) {
+            drive.emplace(std::move(*mapped));
+            ResetEvent(m_rested.get());
+            return say(Text::Format(IDS_LOG_DRIVE, drive->letter()));
         }
+        const ULONGLONG now = GetTickCount64();
+        if (now - since > kPatienceMs) return say(Text::Format(IDS_LOG_NO_DRIVE, mapped.error()));
+        if (told != mapped.error()) say(L"drive: not yet: " + mapped.error());
+        told = std::move(mapped.error());
+        due = now + wait;
+        wait = std::min(wait * 2, kLongestMs);
+    };
+    const auto arrive = [&] {
+        since = GetTickCount64();
+        wait = kAgainMs;
+        told.clear();
+        attempt();
     };
     // "at <address> <user>", "leaves" (macOS begins to turn off; "at" again: it stays on), "note: <for the log>", or what
     // went wrong.
@@ -134,7 +150,15 @@ void Drive::Serve() {
     const HANDLE events[]{m_end.get(), m_turn.get(), process->out().readable()};
     std::string line;
     bool gone = false;
-    for (DWORD event = kEnd; !gone && (event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) - WAIT_OBJECT_0) != kEnd;) {
+    const auto left = [&] {
+        const ULONGLONG now = GetTickCount64();
+        return !due ? INFINITE : due > now ? static_cast<DWORD>(due - now) : 0;
+    };
+    for (DWORD event = kEnd; !gone && (event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, left()) - WAIT_OBJECT_0) != kEnd;) {
+        if (event == WAIT_TIMEOUT) {
+            attempt();
+            continue;
+        }
         if (event == kTurn) {
             m_resting ? leave(DriveLetter::kLeavingMs) : arrive();
             continue;

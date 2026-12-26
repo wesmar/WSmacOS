@@ -41,6 +41,15 @@ The [film on kvc.pl](https://kvc.pl/wsmacos) has all 60 pictures a second, this 
 3. macOS starts by itself when it is ready. Later starts show the Dock after 12 to 16 seconds. Updates of macOS install as
    on a Mac, in System Settings.
 
+**Your user in macOS.** The name and the password are your choice, none come with WSmacOS. This user is the administrator of
+macOS, and macOS logs in with it by itself. You change the password in macOS, in **System Settings › Users & Groups**. At the
+next start macOS then shows its login window, where you type the new one, and **Automatically log in as** on the same page of
+the settings brings the automatic login back.
+
+For that login macOS keeps the password in the file `/etc/kcpassword`, hardly scrambled. This is Apple's own way. In macOS only
+the administrator can read the file, but the disk of macOS is not encrypted: whoever can open `macos.vhdx` on your computer can
+read it as well. So take a password that you use nowhere else.
+
 ```mermaid
 %%{init: {"flowchart": {"curve": "basis"}} }%%
 flowchart LR
@@ -85,7 +94,8 @@ architectures. An ARM64 version would be a port of its own and needs people with
 
 - **Metal 3** on the graphics card of the computer
 - **Films** decoded by the card: H.264, HEVC, and VP9 in Safari, which is YouTube's format, up to 4K at 60 pictures a second
-- **Sound**, network, keyboard, mouse and two-finger scrolling
+- **Sound and microphone**, network, keyboard, mouse and two-finger scrolling. The microphone of Windows is opened only while
+  a program of macOS records, and the menu turns it off
 - **Folders of Windows** in macOS, under `My Shared Files`. Git, compilers and databases work in them. Share a folder, make
   it read-only or take it back while macOS runs
 - **Files of macOS in Windows** - your folder in macOS as a drive with a letter of its own, when you turn it on in the menu.
@@ -110,6 +120,7 @@ architectures. An ARM64 version would be a port of its own and needs people with
 - **Updates of WSmacOS** - it looks once a day whether there is a new version and installs it when you press **Update**.
   You can turn that off in the menu **Help**
 - **Commands** - `WSmacOS.exe shell` runs a program of macOS in the terminal of Windows, as `wsl` does for Linux
+- **Sleep** - when Windows goes to sleep, macOS waits, and goes on with the right time when Windows is back
 - **A clean end** - closing the window asks macOS to turn off, unsaved work is asked about, and Windows waits for it when
   it shuts down itself. When a program of macOS does not end, you see which one
 - **21 languages**, light and dark. A language is one text file in the folder `language`, so a better word for yours is
@@ -125,7 +136,7 @@ architectures. An ARM64 version would be a port of its own and needs people with
 
 ## What does not, yet
 
-Files through the clipboard, sleep and resume, more than one display, hardware video for Chrome and Firefox, AV1, a microphone.
+Files through the clipboard, more than one display, hardware video for Chrome and Firefox, AV1.
 FileVault cannot be turned on. iCloud, iMessage and the App Store depend on Apple and are not promised.
 
 ## What I measured
@@ -276,6 +287,7 @@ src/                      WSmacOS.exe, C++23
   gui/  app/  support/    the window, the command line, logs and settings
 loader/                   WSBoot, the UEFI loader
 boot/ACPI/                tables that describe the devices of Hyper-V to macOS
+kext/                     SHA-256 for the kernel of macOS with the instructions of the processor, in assembly
 installer/                texts of the Setup
 third_party/              my patches to other projects, with their licences
 build.ps1  build_msi.ps1  build the program, and the Setup with the ZIP

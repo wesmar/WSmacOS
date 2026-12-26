@@ -346,6 +346,21 @@ void Commands::RunScript(const std::string& script, const HeardFn& heard) {
     ReadLines(*process, nullptr, heard);
 }
 
+void Commands::SetClock() {
+    if (WaitForSingleObject(m_agent.listening(), 0) != WAIT_OBJECT_0) return;
+    m_clock = std::jthread([this] {
+        FILETIME file{};
+        GetSystemTimePreciseAsFileTime(&file);
+        ULARGE_INTEGER now{{file.dwLowDateTime, file.dwHighDateTime}};
+        now.QuadPart += 5'000'000;  // `date` takes whole seconds; the nearest one. macOS corrects the rest by its own server
+        file = {now.LowPart, now.HighPart};
+        SYSTEMTIME t{};
+        FileTimeToSystemTime(&file, &t);
+        const auto set = RunLine(std::format(L"date -u {:02}{:02}{:02}{:02}{:04}.{:02} >/dev/null", t.wMonth, t.wDay, t.wHour, t.wMinute, t.wYear, t.wSecond));
+        if (m_log) m_log(set ? std::format(L"sleep: the clock of macOS is set to {:02}:{:02}:{:02} UTC", t.wHour, t.wMinute, t.wSecond) : L"sleep: the clock of macOS: " + set.error());
+    });
+}
+
 Result<std::string> Commands::RunLine(std::wstring line) {
     auto process = Process::Start(m_agent, m_sockets, {.words = {L"/bin/sh", L"-c", std::move(line)}, .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, .terminal = {}});
     if (!process) return Fail(process.error());

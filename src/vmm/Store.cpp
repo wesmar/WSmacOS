@@ -16,7 +16,7 @@
 namespace WM::Vmm {
 namespace {
 
-constexpr wchar_t kFolder[] = L"MachineFolder", kMemory[] = L"MemoryMB", kProcessors[] = L"Processors", kFolders[] = L"SharedFolders", kCard[] = L"GraphicsCard", kClipboard[] = L"SharedClipboard", kDrive[] = L"Drive", kCamera[] = L"Camera", kCards[] = L"CardReader", kUsb[] = L"UsbDevices", kBluetooth[] = L"Bluetooth", kKeeps[] = L"KeepRunning";
+constexpr wchar_t kFolder[] = L"MachineFolder", kMemory[] = L"MemoryMB", kProcessors[] = L"Processors", kFolders[] = L"SharedFolders", kCard[] = L"GraphicsCard", kClipboard[] = L"SharedClipboard", kDrive[] = L"Drive", kCamera[] = L"Camera", kMicrophone[] = L"Microphone", kCards[] = L"CardReader", kUsb[] = L"UsbDevices", kBluetooth[] = L"Bluetooth", kKeeps[] = L"KeepRunning";
 constexpr wchar_t kReadOnly = L'<';  // in front of a shared folder: no path begins so
 
 std::filesystem::path DefaultFolder() { return KnownFolder(FOLDERID_ProgramData) / Config::kAppTitle; }
@@ -61,12 +61,12 @@ std::uint32_t DefaultMemoryMb() {
     return Offered(kMemorySizesGb, std::clamp(half, kOurs, kPlenty + kOurs) - kOurs) * 1024;
 }
 
-std::uint32_t FittingMemoryMb() {
+std::uint32_t FittingMemoryMb(std::uint32_t wanted) {
     constexpr std::uint64_t kSpared = 3072;  // for what is opened in Windows later
     MEMORYSTATUSEX memory{sizeof memory};
     GlobalMemoryStatusEx(&memory);
     const std::uint64_t free = memory.ullAvailPhys >> 20;
-    return std::min(DefaultMemoryMb(), Offered(kMemorySizesGb, (std::max(free, kSpared) - kSpared) / 1024) * 1024);
+    return std::min(wanted, Offered(kMemorySizesGb, (std::max(free, kSpared) - kSpared) / 1024) * 1024);
 }
 
 std::uint32_t DefaultProcessors() {
@@ -92,11 +92,12 @@ Store Store::Load() {
     store.m_folder = folder.empty() ? DefaultFolder() : std::filesystem::path(folder);
     store.m_memoryMb = Settings::ReadDword(kMemory, 0) & ~1u;
     if (store.m_memoryMb) store.m_memoryMb = std::clamp(store.m_memoryMb, 2048u, 1u << 20);
-    store.m_processors = std::min<DWORD>(Settings::ReadDword(kProcessors, 0), 64);
+    store.m_processors = std::min(Settings::ReadDword(kProcessors, 0), GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
     store.m_card = Settings::Read(kCard);
     store.m_clipboard = Settings::ReadDword(kClipboard, 1) != 0;
     store.m_drive = Settings::ReadDword(kDrive, 0) != 0;
     store.m_camera = Settings::ReadDword(kCamera, 1) != 0;
+    store.m_microphone = Settings::ReadDword(kMicrophone, 1) != 0;
     store.m_cards = Settings::ReadDword(kCards, 0) != 0;
     store.m_bluetooth = Settings::ReadDword(kBluetooth, 0) != 0;
     store.m_usb = Settings::ReadList(kUsb);
@@ -141,6 +142,11 @@ void Store::SetDrive(bool mapped) {
 void Store::SetCamera(bool given) {
     m_camera = given;
     Settings::WriteDword(kCamera, given);
+}
+
+void Store::SetMicrophone(bool given) {
+    m_microphone = given;
+    Settings::WriteDword(kMicrophone, given);
 }
 
 void Store::SetCards(bool given) {

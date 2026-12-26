@@ -19,9 +19,11 @@
 12007=Không thể khởi động đồ họa: {}
 12008=thiếu bộ nhớ dùng chung của nó
 12010=Không thể chia sẻ bộ nhớ của macOS với đồ họa
+12011=Không thể tạm dừng máy ảo khi Windows ngủ
 12020=Dữ liệu nén bị hỏng
 12021=Không thể đọc gói cài đặt của Apple
 12022=Không thể tạo bộ điều hợp mạng, macOS chạy không có mạng
+12023=Dịch vụ mạng của Windows không phản hồi. macOS chạy không có mạng cho đến khi Windows được khởi động lại.
 
 # This computer
 13000=Windows
@@ -86,6 +88,7 @@
 11050=Đầu đọc thẻ thông minh và NFC
 11051=Cắm một thiết bị USB để xem nó ở đây
 11052=Bluetooth (từ lần khởi động tiếp theo)
+11053=Micrô
 11032=Khởi động chế độ khôi phục macOS
 11033=Biểu tượng ở khu vực thông báo
 11034=Thư mục dùng chung
@@ -315,6 +318,10 @@
 17031=Lần này macOS khởi động không có Bluetooth: nó đang tắt trong Windows hoặc đây không phải lần khởi động thông thường.
 17032=Bluetooth trong macOS sẽ thay đổi ở lần khởi động macOS tiếp theo.
 17033=Windows đang cần nhiều bộ nhớ nên lần này macOS nhận {} GB thay vì {} GB.
+17034=Windows không cho phép ứng dụng máy tính dùng micrô. Hãy bật quyền này trong cài đặt quyền riêng tư của Windows.
+17035=Dịch vụ mạng của Windows bị treo. Dịch vụ được kết thúc ngay bây giờ và sẽ tự khởi động lại.
+17036=Hyper-V đã từ chối kết nối của một thiết bị macOS. macOS được khởi động lại một lần nữa.
+17037=Hyper-V đã từ chối kết nối của một thiết bị macOS, nên macOS phải hoạt động mà không có thiết bị này. Hãy khởi động lại Windows để khắc phục.
 17012={} được chia sẻ với macOS: “My Shared Files” trong Finder.
 17013={} không còn được chia sẻ với macOS.
 18000=Lưu báo cáo hỗ trợ
