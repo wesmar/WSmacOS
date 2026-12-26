@@ -406,8 +406,14 @@ Arc 140V, in every layout of the texture (50 blended layers: 586 to 588 pictures
 | 50 blended full screen layers | 330 pictures/s | 380 |
 
 All **[measured]**. The runs have to last seconds: in a test of 80 ms the copies looked faster, because they had already
-raised the clock of the card. UHD 630 has none of the three and keeps the copies. Iris Xe gets the same driver as Arc, but
-nobody has measured it there yet **[open]**.
+raised the clock of the card. UHD 630 has none of the three and keeps the copies.
+
+Iris Xe (Gen12, driver 32.0.101.7095) has the first two as well, and there the read in place is wrong: in pictures from a user of 0.1.2
+([#2](https://github.com/wesmar/WSmacOS/issues/2)) round corners and the buttons of windows had blocks of a few pixels in the colour from
+before the last draws. The log of that session counts 1,871,811 such reads. The driver answers the same as on Arc, so only the
+generation tells them apart: Xe2 has no threads of 8 lanes, and its smallest subgroup is 16. Since 0.1.3 Intel graphics with a smaller one
+copy again (`DriverBug::LoopReads`), the path that 0.1.1 took on the same computer. The cause is read from the pictures and the log, the
+result on an Iris Xe is not confirmed yet **[open]**.
 
 ### Shaders the first time
 

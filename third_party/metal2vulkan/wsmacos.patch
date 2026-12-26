@@ -5371,7 +5371,7 @@ diff
      /// in which every use of the image is as fast as in its own (Vulkan's `unifiedImageLayouts`);
 diff
 --- a/crates/metal2vulkan-runtime/src/driver_bugs.rs	2026-12-23 21:19:29.437530600 +0100
-+++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs	2026-12-26 11:29:35.592130400 +0100
++++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs	2026-12-26 22:52:24.768491000 +0100
 @@ -150,15 +150,17 @@
      // under full barriers and with no validation message, where the copy of a depth or a colour is
      // whole; an RTX 5080 Laptop GPU copies every texel. In the runtime the same came of a copy of
@@ -5395,7 +5395,7 @@ diff
      },
      // Qualcomm's driver: an input attachment read by a pipeline with
      // `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT` misses
-@@ -224,6 +226,50 @@
+@@ -224,6 +226,66 @@
          versions: 0x8034_a003..,
          repro: "crates/metal2vulkan-devtools/examples/drawless_resolve_repro.rs",
      },
@@ -5443,6 +5443,22 @@ diff
 +        versions: 0..,
 +        repro: "crates/metal2vulkan-devtools/examples/slow_shuffles_repro.rs",
 +    },
++    // WSmacOS's local change. Intel's driver for Windows, on its graphics before Xe2: a colour read
++    // through the feedback loop gives, in blocks of a few pixels, the colour from before the draws
++    // ahead of it in the pass. Seen on an Iris Xe (8086:9a49) at 101.7095: rounded corners and the
++    // round buttons of windows with blocks of the old background, in a session of 1,871,811 such
++    // reads, the first version of WSmacOS that read so on this driver. The pictures and the log are
++    // the report; no such card was at hand, so there is no repro of the runtime's own. An Arc 140V
++    // (Xe2) at 101.8991 reads right in the runtime's tests and in WSmacOS. The driver is one
++    // for all of these cards and the versions do not tell them apart, so the row is the whole of the
++    // driver and `floor::decide` leaves out the devices of Xe2 by their smallest subgroup. A missed
++    // card draws a wrong picture and one too many costs a copy.
++    DriverBug {
++        bug: DriverBug::LoopReads,
++        driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
++        versions: 0..,
++        repro: "https://github.com/wesmar/WSmacOS/issues/2",
++    },
  };
  
  /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's
@@ -5481,7 +5497,7 @@ diff
                          bytes[at..at + 32].copy_from_slice(stage_in);
 diff
 --- a/crates/metal2vulkan-runtime/src/floor.rs	2026-12-23 21:19:29.447752200 +0100
-+++ b/crates/metal2vulkan-runtime/src/floor.rs	2026-12-26 11:29:35.592130400 +0100
++++ b/crates/metal2vulkan-runtime/src/floor.rs	2026-12-26 22:52:24.768491000 +0100
 @@ -162,8 +162,10 @@
  /// through the loop, none for any other, and `VK_KHR_dynamic_rendering_local_read`, through which
  /// a by-region barrier inside the rendering orders a read through the loop at the fragment's own
@@ -5515,7 +5531,16 @@ diff
              enables.features.insert(name);
          }
      }
-@@ -1367,10 +1374,10 @@
+@@ -1307,6 +1314,8 @@
+     pub(crate) version: u32,
+     pub(crate) limits: vk::PhysicalDeviceLimits,
+     pub(crate) vulkan12: vk::PhysicalDeviceVulkan12Properties<'static>,
++    /// `VkPhysicalDeviceVulkan13Properties::minSubgroupSize`.
++    pub(crate) min_subgroup: u32,
+     pub(crate) features: Features,
+     pub(crate) extensions: Vec<CString>,
+     pub(crate) families: Vec<vk::QueueFamilyProperties>,
+@@ -1367,10 +1376,10 @@
      /// with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fails on every other device of it.
      /// Measured on a UHD Graphics 630 at 101.2140.
      CaptureReplay,
@@ -5529,10 +5554,11 @@ diff
      /// The contents of a multisample texture with a stencil are refused there
      /// ([`Limit::TextureContentsSamples`](crate::Limit::TextureContentsSamples)), as their samples
      /// pass through such a copy.
-@@ -1401,6 +1408,28 @@
+@@ -1401,7 +1410,39 @@
      /// draws nothing. The encoder resolves such colours by `vkCmdResolveImage`
      /// where both images support the transfer in the attachment format.
      DrawlessResolve,
+-}
 +    /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`): a rendering's colour resolve into a view
 +    /// of another format than its image's encodes for the image's format, so an sRGB view of a
 +    /// UNORM image gets linear codes, a picture too dark. Measured on a GTX 1650 at 555.99; the row
@@ -5555,10 +5581,21 @@ diff
 +    /// 101.2127. A kernel's simdgroup sums and products there use the device's subgroup arithmetic
 +    /// (`LoweringInputs::device_sums`).
 +    SlowShuffles,
- }
++    /// WSmacOS's local change: Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`),
++    /// every version, on its graphics before Xe2: a colour read through the attachment feedback loop
++    /// can miss the draws before it, in blocks of a few pixels. Seen on an Iris Xe at 101.7095, and
++    /// not on an Arc 140V at 101.8991. A device whose smallest subgroup is below [`XE2_LANES`] reads
++    /// attachments through a copy there ([`Capabilities::feedback_loop`] is false).
++    LoopReads,
++}
++
++/// The smallest subgroup of Intel's Xe2, which has no threads of 8 lanes; every Intel graphics
++/// before it reports 8 ([`DriverBug::LoopReads`]).
++const XE2_LANES: u32 = 16;
  
  /// No Metal counterpart: one item of the floor that a device lacks.
-@@ -1554,17 +1583,23 @@
+ #[derive(Clone, Debug, PartialEq, Eq)]
+@@ -1554,17 +1595,23 @@
      /// fragment's pixel can use an input attachment and other reads use a copy of the image.
      /// Kept for the consumers that report it; the runtime reads it nowhere.
      pub attachment_reads: bool,
@@ -5587,7 +5624,7 @@ diff
      /// The device reports `bufferDeviceAddressCaptureReplay`, and its driver is not one of
      /// [`DriverBug::CaptureReplay`]: device creation enables the feature, every allocation of the
      /// pool and its buffer are made with the capture-replay flags, and a block of the pool can be
-@@ -1663,6 +1698,7 @@
+@@ -1663,6 +1710,7 @@
              dual_source_blend,
              attachment_reads,
              feedback_loop,
@@ -5595,7 +5632,7 @@ diff
              buffer_device_address_capture_replay,
              tile_image_color_read,
              unified_layouts,
-@@ -1691,6 +1727,7 @@
+@@ -1691,6 +1739,7 @@
              .field("dual_source_blend", dual_source_blend)
              .field("attachment_reads", attachment_reads)
              .field("feedback_loop", feedback_loop)
@@ -5603,7 +5640,36 @@ diff
              .field(
                  "buffer_device_address_capture_replay",
                  buffer_device_address_capture_replay,
-@@ -2117,12 +2154,20 @@
+@@ -1789,6 +1838,7 @@
+             version,
+             limits: vk::PhysicalDeviceLimits::default(),
+             vulkan12: vk::PhysicalDeviceVulkan12Properties::default(),
++            min_subgroup: 0,
+             features: Features::default(),
+             extensions: Vec::new(),
+             families: Vec::new(),
+@@ -1816,8 +1866,10 @@
+             .any(|name| name.as_c_str() == ash::ext::shader_tile_image::NAME);
+         let library_listed = (queried.extensions.iter())
+             .any(|name| name.as_c_str() == ash::ext::graphics_pipeline_library::NAME);
+-        let mut properties =
+-            vk::PhysicalDeviceProperties2::default().push_next(&mut queried.vulkan12);
++        let mut vulkan13 = vk::PhysicalDeviceVulkan13Properties::default();
++        let mut properties = vk::PhysicalDeviceProperties2::default()
++            .push_next(&mut queried.vulkan12)
++            .push_next(&mut vulkan13);
+         if generated_listed {
+             properties = properties.push_next(&mut queried.generated_commands);
+         }
+@@ -1830,6 +1882,7 @@
+         instance.get_physical_device_properties2(physical, &mut properties);
+         let read = properties.properties;
+         queried.limits = read.limits;
++        queried.min_subgroup = vulkan13.min_subgroup_size;
+         queried.vulkan12.p_next = std::ptr::null_mut();
+         queried.driver_bugs = crate::driver_bugs::applying(&read, &queried.vulkan12);
+         queried.generated_commands.p_next = std::ptr::null_mut();
+@@ -2117,12 +2170,21 @@
      // The floor's limits hold the sampled-texture array's second elements
      // (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads attachments.
      let attachment_reads = true;
@@ -5615,7 +5681,8 @@ diff
 +    let feedback_loop = (ATTACHMENT_READ_EXTENSIONS.iter())
 +        .all(|&name| name == dynamic || listed(name))
 +        && reported.feedback_loop.attachment_feedback_loop_layout == vk::TRUE
-+        && reported.local_read.dynamic_rendering_local_read == vk::TRUE;
++        && reported.local_read.dynamic_rendering_local_read == vk::TRUE
++        && !(device.driver_bugs.contains(&DriverBug::LoopReads) && device.min_subgroup < XE2_LANES);
 +    loop_dynamic &= feedback_loop;
      if feedback_loop {
          for feature in ATTACHMENT_READS {
@@ -5627,7 +5694,7 @@ diff
      }
      let tile_image_color_read = feedback_loop
          && TILE_IMAGE_EXTENSIONS.iter().all(|&name| listed(name))
-@@ -2223,6 +2268,7 @@
+@@ -2223,6 +2285,7 @@
          dual_source_blend: features.core.dual_src_blend == vk::TRUE,
          attachment_reads,
          feedback_loop,
@@ -5635,7 +5702,7 @@ diff
          buffer_device_address_capture_replay: capture_replay,
          tile_image_color_read,
          unified_layouts,
-@@ -2235,9 +2281,16 @@
+@@ -2235,9 +2298,16 @@
              .chain(
                  OPTIONAL_EXTENSIONS
                      .iter()
@@ -6573,7 +6640,7 @@ diff
                  }
 diff
 --- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs	2026-12-23 21:19:29.541698300 +0100
-+++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs	2026-12-26 11:36:09.804793600 +0100
++++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs	2026-12-26 22:52:16.205151800 +0100
 @@ -23,10 +23,14 @@
      (major << 22) | (minor << 14) | (patch << 6)
  }
@@ -6591,7 +6658,7 @@ diff
  /// The first reported version of the input attachment reads row, 0x80320040.
  const QUALCOMM_512_800_64: u32 = (512 << 22) | (800 << 12) | 64;
  
-@@ -40,18 +44,29 @@
+@@ -40,19 +44,34 @@
  /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
  /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
  /// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
@@ -6606,6 +6673,9 @@ diff
 -        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
 -        vk::DriverId::INTEL_PROPRIETARY_WINDOWS if version < INTEL_101_2140 => {
 -            &[DriverBug::CaptureReplay]
+-        }
+-        vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
+-            &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy]
 +        vk::DriverId::NVIDIA_PROPRIETARY => {
 +            &[DriverBug::CaptureReplay, DriverBug::ResolveViewFormat]
          }
@@ -6614,19 +6684,23 @@ diff
 +            DriverBug::MultisampleStencilCopy,
 +            DriverBug::RasterIndexes,
 +            DriverBug::SlowShuffles,
++            DriverBug::LoopReads,
 +        ],
 +        vk::DriverId::INTEL_PROPRIETARY_WINDOWS if version < INTEL_101_8991 => &[
 +            DriverBug::CaptureReplay,
 +            DriverBug::MultisampleStencilCopy,
 +            DriverBug::SlowShuffles,
++            DriverBug::LoopReads,
 +        ],
-         vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
--            &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy]
-+            &[DriverBug::CaptureReplay, DriverBug::SlowShuffles]
-         }
++        vk::DriverId::INTEL_PROPRIETARY_WINDOWS => &[
++            DriverBug::CaptureReplay,
++            DriverBug::SlowShuffles,
++            DriverBug::LoopReads,
++        ],
          vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY => {
              &[DriverBug::PipelineLibraries]
-@@ -83,8 +98,10 @@
+         }
+@@ -83,8 +102,10 @@
  /// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where
  /// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
  /// drives the same cards under Linux. The multisample stencil copy row applies to Intel's driver for
@@ -6639,7 +6713,7 @@ diff
  /// raster-order writes row applies to Qualcomm's driver at 512.842.3, where a read missed a draw's
  /// writes, and at every version below and past it, and not to Turnip's ID, which drives the same
  /// GPUs. The drawless resolve row starts at 512.842.3 and stays open.
-@@ -112,6 +129,9 @@
+@@ -112,6 +133,9 @@
          INTEL_101_2140 - 1,
          INTEL_101_2140,
          INTEL_101_2140 + 1,
@@ -6676,8 +6750,16 @@ diff
          let Ok(with) =
 diff
 --- a/crates/metal2vulkan-runtime/src/tests/floor.rs	2026-12-23 21:19:29.551976000 +0100
-+++ b/crates/metal2vulkan-runtime/src/tests/floor.rs	2026-12-26 07:12:35.500039700 +0100
-@@ -2136,11 +2136,22 @@
++++ b/crates/metal2vulkan-runtime/src/tests/floor.rs	2026-12-26 22:52:24.775027800 +0100
+@@ -149,6 +149,7 @@
+             .max_descriptor_set_update_after_bind_samplers(3 * 8000)
+             .max_per_stage_update_after_bind_resources(6 * 65_536 + 8)
+             .max_update_after_bind_descriptors_in_all_pools(6 * 65_536 + 3 * 8000),
++        min_subgroup: 0,
+         features,
+         extensions: DEVICE_EXTENSIONS
+             .iter()
+@@ -2136,11 +2137,30 @@
          .attachment_feedback_loop_dynamic_state = vk::FALSE;
      assert_eq!(
          answer(&device),
@@ -6697,6 +6779,14 @@ diff
 +         flag"
 +    );
 +    assert!(!decide(&device).unwrap_or_else(|below| panic!("{below}")).loop_dynamic);
++    // The driver-bug row `LoopReads`: subgroups of 8, as an Iris Xe reports, read through the copy,
++    // subgroups from 16 on, as an Arc 140V, through the loop; without the row 8 lanes loop as well.
++    device.min_subgroup = 8;
++    assert_eq!(answer(&device), (true, true, 2, 2), "no row: the loop");
++    device.driver_bugs.push(DriverBug::LoopReads);
++    assert_eq!(answer(&device), (true, false, 0, 0), "8 lanes and the row: the copy");
++    device.min_subgroup = 16;
++    assert_eq!(answer(&device), (true, true, 2, 2), "Xe2 and the row: the loop");
 +    let mut device = at_the_floor();
 +    layout(&mut device);
      dynamic(&mut device);
