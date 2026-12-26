@@ -55,6 +55,7 @@ I have not tried.
 
 `Graft.kext`, `ReimsGraphics.kext` and `RgfxGate.kext` are built on a Mac, also on one that runs in WSmacOS, with Apple's
 command line tools: `make set` in the folder `guest` of reims-vgpu, after the patch. `MacHyperVSupportMonterey.kext` has an Xcode project
-of its own. I build it with clang, ld64 and MacKernelSDK, for x86-64 and macOS 12 or newer.
+of its own. I build it with clang, ld64 and MacKernelSDK, for x86-64 and macOS 12 or newer. `kext/HyperVSha256Blocks.S` of WSmacOS goes
+into its folder `MacHyperVSupport/CPU` first.
 
 Nothing of Apple's is part of WSmacOS. The user's own computer loads macOS from Apple's servers.

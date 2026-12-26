@@ -6,6 +6,11 @@
 # The patches keep the line endings of the projects they are for.
 *.patch -text
 
+# GitHub cannot tell the assembly dialects apart by the extension
+*.S linguist-language=Assembly
+# Made by a script from RootCanal's packet description
+src/bluetooth/Opcodes.inc linguist-generated=true
+
 # Binary
 *.ico binary
 *.png binary
