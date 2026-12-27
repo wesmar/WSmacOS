@@ -95,7 +95,9 @@ architectures. An ARM64 version would be a port of its own and needs people with
 
 - **Metal 3** on the graphics card of the computer
 - **Films** decoded by the card: H.264 and HEVC in every program, VP9 and AV1, the formats of YouTube, in Safari, Chrome and
-  Firefox, up to 4K at 60 pictures a second. AV1 needs a card that has it, and Firefox loses pictures in 4K at 60
+  Firefox, up to 4K at 60 pictures a second. AV1 needs a card that has it, and Firefox loses pictures in 4K at 60.
+  See for yourself: right-click a film on YouTube and choose *Stats for nerds*. YouTube shows there which format it sends,
+  `av01` or `vp09`, and how many pictures were dropped
 - **Films encoded** by the card: H.264 and HEVC for every program that asks macOS for its hardware encoder, and HEIC
   pictures, on Intel and NVIDIA cards alike
 - **Sound and microphone**, network, keyboard, mouse and two-finger scrolling. The microphone of Windows is opened only while
