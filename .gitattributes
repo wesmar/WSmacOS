@@ -8,6 +8,7 @@
 
 # GitHub cannot tell the assembly dialects apart by the extension
 *.S linguist-language=Assembly
+*.asm linguist-language=Assembly
 # Made by a script from RootCanal's packet description
 src/bluetooth/Opcodes.inc linguist-generated=true
 
