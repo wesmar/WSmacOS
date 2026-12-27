@@ -51,7 +51,8 @@ Results with macOS Tahoe 26 (recovery) on the same machine, 2026-12-23:
 | Pictures copied because a program reads what it draws, a session of the desktop on Arc 140V | none; 0.5 to 8.5 GB before (section "Reading the picture that is being drawn") **[measured]** |
 | `commit` of a Metal command buffer, its doorbell an event that Hyper-V sets by itself | 5-14 us, and 35-50 us after 8 ms of rest; 31-35 and 140-165 us when the write came to our process **[measured]** |
 | Moving desktop | 58-60 pictures/s; the chip takes 13-16 W, 4.4 W idle **[measured]** |
-| Films decoded by the card inside macOS: H.264, HEVC, and VP9 in Safari (section "Films") | bit-exact **[measured]** |
+| Films decoded by the card inside macOS: H.264 and HEVC everywhere, VP9 and AV1 in Safari, Chrome and Firefox (section "Films") | bit-exact **[measured]** |
+| Films encoded by the card inside macOS: H.264 and HEVC (section "Films") | on Intel and NVIDIA alike, each picture decoded back and held against its source **[measured]** |
 | The guest's RAM mapped into our process (`HdvCreateGuestMemoryAperture`) | 24 GB/s and coherent; the HDV read and write calls cost 54-75 us each **[measured]** |
 | Folders of Windows in `/Volumes/My Shared Files`, through Apple's own virtiofs driver (section "Shared folders") | git, clang, SQLite and disk images work; 68 us for a question that Windows answers with no **[measured]** |
 | Clipboard | works **[proven]**: text and pictures, both ways (`bridges/Clipboard`) |
@@ -399,16 +400,56 @@ the GPU into the texture macOS's surface lies on, so the CPU touches none of it.
 | A Windows whose Direct3D offers no HEVC, as on some laptops | macOS finds no decoder in the card and decodes itself, all pictures equal: 300 a second at 720p, 37 at 4K, with 4 processors **[measured]** |
 | AMD, uneven HEVC tiles | **[open]** |
 
-VP9, YouTube's format, has no way through the graphics driver of an x86-64 Mac. It goes through VideoToolbox's
-paravirtual service instead, which our guest driver publishes and opens to WebKit's processes only: whoever is refused
-keeps the driver's hardware H.264 and HEVC. The host copies the rows into the surface's pages, because Hyper-V gives no
-contiguous view of scattered guest pages.
+VP9 and AV1, the formats of YouTube, have no way through the graphics driver of an x86-64 Mac. They go through
+VideoToolbox's paravirtual service instead, which our guest driver publishes. A program that opens it loses the driver's
+hardware H.264 and must decode asynchronously, so only the processes of browsers get in: WebKit's, those of every browser
+built on Chromium, and Firefox's. The sandbox of a browser asks every device above a connection for its class. The service
+hangs below the graphics device for that reason, where all three are let in with their sandboxes on. The host copies the
+rows into the surface's pages, because Hyper-V gives no contiguous view of scattered guest pages.
 
-| VP9 in macOS on Arc 140V | Result |
+AV1 is decoded with the same Direct3D 11 decoder where the card has it: Intel since the 11th generation and Arc, NVIDIA
+since RTX 30, AMD in most cards since RX 6000. Elsewhere macOS is not told of AV1, and sites send VP9 or H.264. Up to three pictures are
+in the card at once, so the next one does not wait for the last one to be copied.
+
+| VP9 and AV1 in macOS on Arc 140V | Result |
 |---|---|
-| 16 streams of one size, 8 and 10 bits, to 4K, against libvpx | all equal **[measured]** |
-| Safari's web process, 1080p / 4K at 60 pictures/s | 8.8 / 9.8 % of a core; 31-35 / 115-120 % with its software decoder **[measured]** |
-| Chrome, Firefox, AV1, the NVIDIA path of the row copy | **[open]** |
+| 16 streams of VP9 against libvpx, 37 of AV1 against dav1d, 8 and 10 bits, to 4K | all 16 and 35 equal; the two of AV1 that change their size are scaled, 47 to 138 dB **[measured]** |
+| Decoding alone at 4K, pictures a second, one at a time and three at once | AV1 of 10 bits 69 and 216, VP9 120 and 391, HEVC 138 and 293 **[measured]** |
+| Safari, VP9 at 60 pictures a second, 1080p / 4K | 8.8 / 9.8 % of a core; 31-35 / 115-120 % with its software decoder **[measured]** |
+| Chrome at 60 pictures a second: VP9 and AV1 in 4K, H.264 in 1080p | no picture lost, 9 to 15 % of a core **[measured]** |
+| Firefox on the GTX 1650, film of 60 pictures a second: VP9 in 1080p / HEVC and VP9 in 4K | no picture lost / about 45 of 60 shown **[measured]** |
+| GTX 1650: H.264, HEVC and VP9 in Safari; it has no AV1, and macOS is not offered it | play at 60 pictures a second **[measured]** |
+
+**Encoding.** Finder, QuickTime, `avconvert` and every program that asks VideoToolbox for a hardware encoder get one: H.264
+Baseline, Main and High, HEVC Main and Main 10. The host encodes with Direct3D 12's video encoder, which is part of
+Windows 11, so here too nothing of a card's vendor is in the package. macOS does the rate control itself and hands us each
+picture with its QP. Drivers do not always do what the interface says, and this is what we do about it:
+
+- Intel's driver writes 0 as the order count of every H.264 picture. We write each slice header again.
+- It codes the pictures after one that is no reference from the wrong textures. It is told that every picture is one, and
+  the bit is taken back in the finished slice.
+- It takes no new bitrate in the middle of a stream. A stream with a bitrate of its own starts again with a key frame;
+  macOS's own streams have a QP for each picture and do not need that.
+- NVIDIA's driver keeps one HEVC picture as reference, not two. HEVC is offered there without reordered frames.
+- It loses its place in H.264 when an order count has more than 8 bits, 128 pictures after a key frame. It gets the count
+  modulo 256, as the stream has it.
+- Intel's driver takes no H.264 level over 5.2, although it encodes the sizes. It gets the highest level it knows.
+
+macOS scales pictures in Apple's own driver code where a driver lists a function for it. The guest driver lists that
+function because video calls need it, and has no scaler behind it. It refuses such a request, and macOS scales with Metal.
+The encoder of video calls asks for the same function for itself, which is told apart and taken.
+
+| Encoding in macOS | Result |
+|---|---|
+| 1080p, H.264 / HEVC / HEVC Main 10, pictures a second | Arc 140V 52-80 / 44-75 / 69, GTX 1650 117-131 / 84-90 / 77 **[measured]** |
+| The same with macOS's software encoder, H.264 / HEVC | 34 / 6 beside the Arc, HEVC 7.5 beside the GTX **[measured]** |
+| 4K, H.264 / HEVC | Arc 140V 37 / 27, GTX 1650 53 / 28 **[measured]** |
+| 600 pictures of 720p with one key frame at the start, H.264 at 5 Mbit/s | 35.6 dB on the Arc, 35.2 dB on the GTX, every picture decoded **[measured]** |
+| Largest sizes tried in macOS | H.264 4096x2304 on both, 3840x3840 and HEVC 7680x4320 on the Arc **[measured]** |
+| Export of a film in 4K to 1080p, and of one in 1080p to 720p | lowest picture 40 dB and 38 dB against the source, on both **[measured]** |
+| Intel UHD 630, driver 31.0.101.2127 | its driver has no Direct3D 12 encoder, so macOS encodes in software as before **[measured]** |
+| Browsers of macOS | encode in software: Apple's service for them waits wrongly on x86-64 for each picture **[measured]** |
+| AMD, and Windows 10 | **[open]** |
 
 ### Reading the picture that is being drawn
 

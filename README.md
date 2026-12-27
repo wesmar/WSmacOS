@@ -94,7 +94,10 @@ architectures. An ARM64 version would be a port of its own and needs people with
 ## What works
 
 - **Metal 3** on the graphics card of the computer
-- **Films** decoded by the card: H.264, HEVC, and VP9 in Safari, which is YouTube's format, up to 4K at 60 pictures a second
+- **Films** decoded by the card: H.264 and HEVC in every program, VP9 and AV1, the formats of YouTube, in Safari, Chrome and
+  Firefox, up to 4K at 60 pictures a second. AV1 needs a card that has it, and Firefox loses pictures in 4K at 60
+- **Films encoded** by the card: H.264 and HEVC for every program that asks macOS for its hardware encoder, and HEIC
+  pictures, on Intel and NVIDIA cards alike
 - **Sound and microphone**, network, keyboard, mouse and two-finger scrolling. The microphone of Windows is opened only while
   a program of macOS records, and the menu turns it off
 - **Folders of Windows** in macOS, under `My Shared Files`. Git, compilers and databases work in them. Share a folder, make
@@ -144,7 +147,7 @@ architectures. An ARM64 version would be a port of its own and needs people with
 
 ## What does not, yet
 
-Files through the clipboard, more than one display, hardware video for Chrome and Firefox, AV1.
+Files through the clipboard, more than one display.
 FileVault cannot be turned on. iCloud, iMessage and the App Store depend on Apple and are not promised.
 
 Homebrew's installer stops on every Mac without Apple Silicon, so it does here. [MacPorts](https://www.macports.org) works.
@@ -158,8 +161,9 @@ On the laptop with the Core Ultra 7 258V and Arc 140V, unless it says otherwise.
 | Moving desktop, with a compiler busy beside it | 15,001 pictures in 250 seconds, 60.0 a second, not one late |
 | Memory copied for each picture | 90 MB before my changes to the graphics library, 1.73 MB after them |
 | Interrupts of the graphics device in one run of 94 minutes, GTX 1650 | 700,319 sent, 700,319 delivered |
-| Decoding of films, compared bit by bit | H.264 21 of 21, HEVC 29 of 29, VP9 16 of 16 |
+| Decoding of films, compared bit by bit | H.264 21 of 21, HEVC 29 of 29, VP9 16 of 16, AV1 35 of 35 |
 | 4K film at 60 pictures a second in Safari | 10 % of one processor core, 115 to 120 % without the graphics card |
+| Encoding a 1080p film in macOS, H.264 / HEVC | GTX 1650: 120 / 85 pictures a second, Arc 140V: 50-80 / 45-75, on the processor: 34 / 6 |
 | From a command of Metal in macOS to the graphics library | 5 to 14 microseconds, 31 to 35 before Hyper-V woke the library by itself |
 | Reading files of the system | 670 MB a second, 330 before macOS got a faster SHA-256 from me |
 | Apple's 9x9 filter for a colour picture, 0.1.3 against 0.1.2 | 12 times faster on the Arc 140V, 4 to 5 times on a UHD 630 |
@@ -223,8 +227,8 @@ Programs of macOS talk Metal. The drivers in macOS put their commands into share
 library directly, and the library translates them to Vulkan on your card. The translation comes from
 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) and its shader translator
 [metal2vulkan](https://github.com/steelbrain/metal2vulkan), both by Anees Iqbal. My part is the device of Hyper-V under it, the way of
-the memory, the decoding of films and the faults I found on Intel and NVIDIA. H.264, HEVC and VP9 are decoded with Direct3D 11, so
-there is no codec library in WSmacOS.
+the memory, the decoding of films and the faults I found on Intel and NVIDIA. Films are decoded with Direct3D 11 and
+encoded with Direct3D 12, so there is no codec library in WSmacOS.
 
 `WSmacOS.dll` is built from these two projects with my own changes: faster shaders, fewer copies of pictures, and fixes for how the
 library treats the drivers of Windows and talks with macOS. All of them are in the open as patches in `third_party`. What I say

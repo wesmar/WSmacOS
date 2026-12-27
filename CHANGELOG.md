@@ -2,6 +2,24 @@
 
 When reporting a problem, **Help › Save a report for support** collects the version and everything else that helps.
 
+## 0.1.4
+
+- **Films in Chrome and Firefox are decoded by the graphics card.** Up to 0.1.3 only Safari got the card for VP9, the format of
+  YouTube. Now every browser built on Chromium and Firefox get it too, with their sandboxes on. Chrome plays VP9 and AV1 in 4K at
+  60 pictures a second on my Arc 140V without losing one. Firefox plays VP9 in 1080p at 60 just as evenly on my GTX 1650, and in
+  4K at 60 it shows about 45 of them.
+- **AV1.** YouTube and others send it more and more. Where the graphics card decodes AV1, macOS now uses it in Safari, Chrome and
+  Firefox. My Arc 140V does, the GTX 1650 and the UHD 630 do not, and there macOS gets VP9 or H.264 as before. I compared 35 films
+  bit by bit with a software decoder, and all are equal. Two more change their size on the way and are scaled as they should be.
+- **The graphics card encodes films.** Programs of macOS that ask for a hardware encoder get one for H.264 and HEVC: exports of
+  films from Finder and QuickTime, HEIC pictures, video calls. In 1080p my GTX 1650 makes about 120 pictures a second in H.264 and
+  85 in HEVC, the Arc 140V 50 to 80 and 45 to 75. macOS on the processor makes 34 and 6. It works with the drivers of Intel and
+  NVIDIA through Windows itself, so nothing has to be installed. The UHD 630 has no such encoder in its driver, and macOS encodes
+  on the processor there, as before. Browsers encode on the processor too.
+- **Films in 4K keep their pace.** The card now works on up to three pictures at once instead of one after the other. Alone,
+  without macOS around it, that is 2 to 3 times faster: 391 instead of 120 pictures a second for VP9 in 4K, 216 instead of 69 for
+  AV1.
+
 ## 0.1.3
 
 - **A report of a slow macOS says what is slow.** Save it while macOS stutters: WSmacOS then watches the picture for five seconds and
