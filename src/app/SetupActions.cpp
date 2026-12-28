@@ -1,6 +1,8 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "app/SetupActions.h"
 #include "apps/FileTypes.h"
+#include "apps/Shortcut.h"
+#include "apps/Thumbnails.h"
 #include "gui/Dialogs.h"
 #include "gui/MainWindow.h"
 #include "setup/Removal.h"
@@ -125,6 +127,7 @@ int CloseAll() {
         if (WaitForSingleObject(copy.process.get(), now < until ? static_cast<DWORD>(until - now) : 0) == WAIT_OBJECT_0) continue;
         if (!TerminateProcess(copy.process.get(), ERROR_PROCESS_ABORTED) || WaitForSingleObject(copy.process.get(), kPatience) != WAIT_OBJECT_0) return kFailed;
     }
+    Apps::LetGoOfPictures();
     return kOk;
 }
 
@@ -140,8 +143,6 @@ int CloseMine() {
 // Windows' own list of programs asks nothing before it removes one.
 bool KeepsMacOS(const std::filesystem::path& folder, std::uint64_t bytes) {
     Text::UseSaved();
-    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    const ScopeExit end([com] { if (SUCCEEDED(com)) CoUninitialize(); });
     Ui::DialogSpec spec;
     spec.heading = Text::Get(IDS_KEEP_HEADING);
     spec.message = Text::Format(IDS_KEEP_MESSAGE, FormatBytes(bytes), folder.wstring());
@@ -152,11 +153,14 @@ bool KeepsMacOS(const std::filesystem::path& folder, std::uint64_t bytes) {
 }
 
 int RemoveMine(std::wstring_view choice) {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);  // for the question, and for the shortcuts
+    const ScopeExit end([com] { if (SUCCEEDED(com)) CoUninitialize(); });
     const std::filesystem::path folder = Vmm::Store::Load().folder();
     const std::uint64_t bytes = Setup::Removable(folder);
     const bool all = choice == L"--all" || !bytes || (choice == L"--ask" && !KeepsMacOS(folder, bytes));
     const bool removed = !all || Setup::Remove(folder);
     Apps::ForgetFiles();
+    Apps::RemoveShortcuts();  // they open this program; those in the Start menu come back with the next one
     if (all && removed) Setup::ForgetUser();  // a macOS that stays is found by its settings later
     return removed ? kOk : kFailed;
 }

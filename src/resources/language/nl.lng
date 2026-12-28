@@ -90,6 +90,7 @@
 11052=Bluetooth (vanaf de volgende start)
 11053=Microfoon
 11055=Locatie
+11056=Meldingen van macOS in Windows
 11032=macOS-herstel starten
 11033=Pictogram in het systeemvak
 11034=Gedeelde mappen
@@ -283,6 +284,7 @@
 16041=Apps
 16042=Een app installeren in macOS…
 16043=Openen
+16051=Openen op het bureaublad van macOS
 16044=Tonen in Finder
 16045=Snelkoppeling op het bureaublad
 16046=De id kopiëren
@@ -290,6 +292,7 @@
 16048=Lijst opnieuw lezen
 16049=Meer
 16050=.dmg- en .pkg-bestanden openen met WSmacOS
+16052=macOS-programma's in het menu Start
 16060={} wordt geopend in macOS
 16061={} staat in de prullenbak van macOS
 16062={} is geïnstalleerd in macOS

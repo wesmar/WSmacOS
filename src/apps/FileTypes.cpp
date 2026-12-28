@@ -1,5 +1,6 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "apps/FileTypes.h"
+#include "apps/Thumbnails.h"
 #include "support/Settings.h"
 #include "support/Text.h"
 #include <Windows.h>
@@ -50,6 +51,10 @@ Result<> Register(bool take) {
         write(Key(kType), nullptr, Text::Get(IDS_FILE_TYPE));
         write(Key(kType) + L"\\DefaultIcon", nullptr, L"\"" + ModulePath() + L"\",0");
         write(Key(kType) + L"\\shell\\open\\command", nullptr, Command());
+        // The picture of the file is its icon already: no small one in its corner, no frame, and from 16 pixels on.
+        write(Key(kType), L"TypeOverlay", {});
+        for (const auto& [name, value] : {std::pair(L"Treatment", DWORD{0}), std::pair(L"ThumbnailCutoff", DWORD{1})})
+            if (status == ERROR_SUCCESS) status = RegSetKeyValueW(HKEY_CURRENT_USER, Key(kType).c_str(), name, REG_DWORD, &value, sizeof value);
     } else RegDeleteTreeW(HKEY_CURRENT_USER, Key(kType).c_str());
     for (const wchar_t* kind : kKinds) {
         const std::wstring owner = Default(kind), others = Key(kind) + L"\\OpenWithProgids";
@@ -63,6 +68,7 @@ Result<> Register(bool take) {
             RemoveEmpty(Key(kind));
         }
     }
+    ShowPictures(take);
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return status == ERROR_SUCCESS ? Result<>{} : Fail(ErrorText(Text::Get(IDS_MI_TAKE_FILES), static_cast<unsigned long>(status)));
 }
@@ -77,7 +83,7 @@ Result<> TakeFiles(bool take) {
 void ForgetFiles() { (void)Register(false); }
 
 void TakeFilesAtFirst() {
-    if (Settings::ReadDword(kSetting, 1) && !TakesFiles()) (void)TakeFiles(true);
+    if (Settings::ReadDword(kSetting, 1) && (!TakesFiles() || !ShowsPictures())) (void)TakeFiles(true);
 }
 
 }  // namespace WM::Apps

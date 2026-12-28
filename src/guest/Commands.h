@@ -30,6 +30,7 @@ struct StartRequest {
     std::optional<Size> terminal;
     std::wstring open;  // instead of a line: see CanOpen. All that is allowed without administrator rights
     bool patient = false;  // waits until macOS listens; `open` always does
+    bool apart = false;    // `open` is an application by its identifier, and its windows become windows of Windows
 
     [[nodiscard]] std::string Write() const;
     static std::optional<StartRequest> Read(std::string_view text);
@@ -40,9 +41,9 @@ struct StartRequest {
 [[nodiscard]] std::string WriteSize(Size size);
 [[nodiscard]] std::optional<Size> ReadSize(const Json::Value& value);
 [[nodiscard]] std::wstring ShellPipe();
-// As a parameter for the shell.
-[[nodiscard]] std::wstring Quote(std::wstring_view text);
-// The identifier of an application (com.apple.Safari), its path, or an address of the web.
+// Of an application: com.apple.Safari.
+[[nodiscard]] bool IsIdentifier(std::wstring_view what);
+// The identifier of an application, its path, or an address of the web.
 [[nodiscard]] bool CanOpen(std::wstring_view what);
 // Opens it in the session of the user of macOS, as soon as there is one. For the shell of root.
 [[nodiscard]] std::wstring OpenLine(std::wstring_view what);
@@ -58,6 +59,8 @@ class Commands {
 public:
     // `heard`: a line that the script of the start wrote.
     using HeardFn = std::function<void(std::string_view line)>;
+    // Opens an application in windows of its own.
+    using ApartFn = std::function<void(std::wstring app)>;
     // Runs a line in a shell of root and returns all that it writes. Fails when the line does.
     using RunFn = std::function<Result<std::string>(std::wstring line)>;
     using GreetedFn = std::function<void()>;
@@ -73,6 +76,7 @@ public:
     Commands& operator=(const Commands&) = delete;
 
     Result<> Open();
+    void Apart(ApartFn open) { m_apart = std::move(open); }  // before Start; without it they open on the desktop of macOS
     // `always`: the script runs at each start of macOS, not only at the first.
     // `greeted`: called at each start of macOS, as soon as it listens, by a thread of its own.
     void Start(std::string script, bool always, HeardFn heard, GreetedFn greeted);
@@ -99,6 +103,7 @@ private:
     SocketDevice& m_sockets;
     LogFn m_log;
     FarewellFn m_told;
+    ApartFn m_apart;
     KernelHandle m_end, m_again;  // everything ends; macOS is asked once more to turn off
     std::unique_ptr<Session> m_next;  // waits for a client
     std::list<std::unique_ptr<Session>> m_sessions;

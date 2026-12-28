@@ -5,7 +5,7 @@
 // "names" as the second parameter all are left out.
 ObjC.import('AppKit');
 const files = $.NSFileManager.defaultManager;
-const kIcon = 128, kDeepest = 3;
+const kIcon = 320, kDeepest = 3;
 const kFolders = ['/Applications', $('~/Applications').stringByExpandingTildeInPath.js, '/System/Applications', '/System/Cryptexes/App/System/Applications'];
 
 // A picture as PNG, or nothing when it is an empty frame. A full square gets the shape that macOS gives to icons.

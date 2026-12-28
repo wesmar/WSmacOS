@@ -206,7 +206,7 @@ private:
     float m_previewBottom = 0;
     AppsPanel m_apps{m_fonts, AppsHooks()};
     std::vector<std::filesystem::path> m_offered;
-    std::wstring m_openFirst;  // an app of macOS, once this computer has been examined
+    std::vector<std::wstring> m_openFirst;  // apps of macOS, once this computer has been examined
     bool m_leaving = false;    // the program ends with macOS
     std::wstring m_stays;      // the program in macOS that did not end, as last told
     std::optional<Settings::Watch> m_watch;

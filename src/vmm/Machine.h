@@ -29,6 +29,7 @@ struct Shared {
     bool camera = true, cards = false;   // the cameras and the smart card readers of Windows, as USB devices
     bool microphone = true;              // that of Windows; without it macOS records silence
     bool location = true;                // where Windows is, for the Location Services of macOS
+    bool notices = true;                 // the notifications of macOS come in Windows, too
     bool bluetooth = false;              // that of Windows, as a USB adapter, from a start of macOS to its end
     std::vector<std::wstring> usb;       // the USB devices that Windows gives away, Usb::Found::id
 };
@@ -53,6 +54,7 @@ struct Settings {
     std::vector<Input::TypedStep> typing;  // typed on the keyboard after the first start
     std::string script;  // for a shell of root in macOS, as soon as macOS answers for the first time
     bool scriptAlways = false;  // and after every restart
+    std::wstring open;          // an application (its windows alone) or an address, once somebody is logged in
     std::function<void(std::string_view line)> heard;  // what it writes; called by a thread of its own
     std::function<bool()> keeps;            // whether macOS runs on when its window is closed; empty: no
     std::function<Result<>()> restarting;   // makes the boot disk anew when macOS restarts
@@ -62,6 +64,8 @@ struct Settings {
     std::function<bool()> talks;      // whether the kernel of the next run writes its messages to the serial port: they go to the log
     Guest::Commands::GreetedFn greeted;  // at each start of macOS, as soon as it answers
     bool installing = false;  // there is no macOS yet that could turn itself off
+    std::filesystem::path folder;       // of the machine
+    std::filesystem::path windowAgent;  // the program for macOS that hands out single windows; empty: they stay on its desktop
     Guest::Commands::FarewellFn farewell;
     // Puts a question to the person, by a thread of its own; it is over when a stop is requested. Without it
     // the answer is yes.

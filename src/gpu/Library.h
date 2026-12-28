@@ -32,6 +32,15 @@ struct Library {
     decltype(&rvg_quiesce_for_exit) quiesce = nullptr;
     decltype(&rvg_window_host) speak = nullptr;  // ours as well: we speak with the person, not the library
     decltype(&rvg_gpus) cards = nullptr;  // ours
+    decltype(&rvg_graphics_device_scanouts_open) secondOpen = nullptr;
+    decltype(&rvg_graphics_device_set_display_connected) plug = nullptr;
+    // Ours: parts of a display drawn into textures of Direct3D 11, and the pointer over them.
+    decltype(&rvg_graphics_device_watch) watch = nullptr;
+    decltype(&rvg_graphics_device_cut_target) target = nullptr;
+    decltype(&rvg_cut_target_release) releaseTarget = nullptr;
+    decltype(&rvg_graphics_device_cut) cut = nullptr;
+    decltype(&rvg_graphics_device_pointer_at) pointerAt = nullptr;
+    decltype(&rvg_graphics_device_scroll) scroll = nullptr;
     decltype(&rvg_write_counts) counts = nullptr;
     decltype(&rvg_compile_helper) compile = nullptr;  // ours: this program as the library's helper, see main.cpp
 

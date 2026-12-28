@@ -1,0 +1,5 @@
+; WSmacOS © 2026 Marek Wesołowski - wesmar
+LIBRARY WSmacOSThumb
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

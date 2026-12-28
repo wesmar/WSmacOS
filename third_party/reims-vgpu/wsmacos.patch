@@ -101,7 +101,7 @@ index 9047bc873..1f409275b 100644
  # `exception::catch` around every call of a host function (`ffi::host_call`, `ffi/catch/macos.rs`).
  objc2.workspace = true
 diff --git a/crates/reims-vgpu-c/include/reims_vgpu.h b/crates/reims-vgpu-c/include/reims_vgpu.h
-index 70c17ead3..199ea7c4a 100644
+index 70c17ead3..f08732f26 100644
 --- a/crates/reims-vgpu-c/include/reims_vgpu.h
 +++ b/crates/reims-vgpu-c/include/reims_vgpu.h
 @@ -74,6 +74,14 @@
@@ -119,7 +119,38 @@ index 70c17ead3..199ea7c4a 100644
  // The most pixels the step of a window's ratio may be either way (RvgWindowConfig's
  // `ratio_width`): a ratio whose step is more is refused.
  #define RVG_WINDOW_RATIO_STEP_MAX 256
-@@ -430,9 +438,10 @@ typedef void (*RvgCursorMoveFn)(void *ctx, uint32_t display);
+@@ -270,6 +278,30 @@
+ // The Bluetooth device.
+ typedef struct RvgBluetoothDevice RvgBluetoothDevice;
+ 
++// A Direct3D 11 texture of the host's that parts of a display are drawn into.
++typedef struct RvgCutTarget RvgCutTarget;
++
++// WSmacOS's local change, as all below of cuts: `shown(ctx, display)`: display `display` shows
++// something else. Thread: one of the library's, with its locks held. It must not block. May call:
++// nothing of the library's.
++typedef void (*RvgDisplayShownFn)(void *ctx, uint32_t display);
++
++// `done(ctx, width, height)`: the cuts of one rvg_graphics_device_cut lie in their targets, of a
++// picture of the display `width` by `height`: a cut not all inside it was not drawn. 0 and 0: the
++// GPU ended the draw with an error. Thread: one of the library's. It must not block. May call:
++// nothing of the library's.
++typedef void (*RvgCutDoneFn)(void *ctx, uint32_t width, uint32_t height);
++
++// One cut: the pixels of a display from column `x` and row `y`, as many as `target` has.
++typedef struct RvgCut {
++  // Where they are drawn.
++  const RvgCutTarget *target;
++  // The first column.
++  uint32_t x;
++  // The first row.
++  uint32_t y;
++} RvgCut;
++
+ // What a display showed at one moment, in memory the host shows and reads as it is
+ // (rvg_graphics_device_display_frame_at).
+ typedef struct RvgDisplayFrame RvgDisplayFrame;
+@@ -430,9 +462,10 @@ typedef void (*RvgCursorMoveFn)(void *ctx, uint32_t display);
  // writes all come through there. With `bell` -1, drop route `route` (of `ring_id`), whose queue
  // ended, before returning: no write reaches the host's copy once the call returns, as the ring
  // may be a later queue's; the answer is not read. The device offers the reims-graphics wire's
@@ -133,7 +164,7 @@ index 70c17ead3..199ea7c4a 100644
  // the guest's driver took it, whose write for a command buffer
  // the device may answer at its doorbell holds bit 0 beside the ring's id and so matches no
  // route; at most RVG_GRAPHICS_DOORBELL_ROUTES at once; and it drops none at its end: the host
-@@ -628,6 +637,26 @@ typedef void (*RvgWindowWheelFn)(void *ctx, int32_t dy, int32_t dx);
+@@ -628,6 +661,26 @@ typedef void (*RvgWindowWheelFn)(void *ctx, int32_t dy, int32_t dx);
  // Thread, and what it may call: as RvgWindowPointerFn. Without it, keys go nowhere.
  typedef void (*RvgWindowKeyFn)(void *ctx, uint16_t usage, bool down);
  
@@ -160,7 +191,7 @@ index 70c17ead3..199ea7c4a 100644
  // `close(ctx)`: the person closed the window, or chose Quit, and chose Turn Off at the question
  // the window asks first, in the OS's own dialog over it: "Turn off the VM?", with Turn Off and
  // Cancel, the default. Cancel calls nothing. Where the OS shows no question, the close calls it
-@@ -1168,6 +1197,19 @@ void rvg_graphics_device_release(RvgGraphicsDevice *device);
+@@ -1168,6 +1221,19 @@ void rvg_graphics_device_release(RvgGraphicsDevice *device);
  // with the first answer. Calls back: never.
  bool rvg_quiesce_for_exit(uint64_t timeout_ms);
  
@@ -180,7 +211,7 @@ index 70c17ead3..199ea7c4a 100644
  // Writes the library's counts on stderr now, as a device's reset and the process's exit do:
  // `reims-vgpu: degradation counts: <code> <n>, ...`, every degradation counted since the process
  // began, and after it `reims-vgpu: counts: <code> <n>, ...`, every measure of its work, where any
-@@ -1183,6 +1225,29 @@ bool rvg_quiesce_for_exit(uint64_t timeout_ms);
+@@ -1183,6 +1249,29 @@ bool rvg_quiesce_for_exit(uint64_t timeout_ms);
  // back: never.
  void rvg_write_counts(void);
  
@@ -210,8 +241,88 @@ index 70c17ead3..199ea7c4a 100644
  // The device's region: its first byte, page-aligned, and, through `size` where it is not NULL,
  // its size, a power of two. The host maps it into the guest as BAR 2, once; it is memory of the
  // host's process (on Linux a shared mapping of a memfd of the library's, on macOS private
+@@ -1428,6 +1517,79 @@ RvgStatus rvg_graphics_device_display_frame_at(RvgGraphicsDevice *device,
+                                                uint32_t *width,
+                                                uint32_t *height);
+ 
++// Has `shown` told of each change of what display `display` shows; NULL for nobody. Once it
++// returns, the function given before is not called any more. RVG_ERR_INVALID_ARGUMENT for a
++// display at or past the device's count.
++//
++// # Safety
++// `device` is NULL or a live graphics device handle; `shown` may be called with `ctx` until the
++// next call for the display, or the device's release.
++RvgStatus rvg_graphics_device_watch(RvgGraphicsDevice *device,
++                                    uint32_t display,
++                                    RvgDisplayShownFn shown,
++                                    void *ctx);
++
++// Makes a target over the Direct3D 11 texture that the NT handle `texture` shares, which stays
++// the caller's: DXGI_FORMAT_B8G8R8A8_UNORM, `width` by `height`, one level and slice, made on the
++// GPU the library draws on with `bind_flags` (a render target's and a shader resource's) and
++// D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE. RVG_ERR_METAL where the GPU's
++// driver refuses it.
++//
++// # Safety
++// `device` is NULL or a live graphics device handle, `texture` a live handle, `target` writable.
++RvgStatus rvg_graphics_device_cut_target(RvgGraphicsDevice *device,
++                                         void *texture,
++                                         uint32_t width,
++                                         uint32_t height,
++                                         uint32_t bind_flags,
++                                         RvgCutTarget **target);
++
++// Lets go of a target; the texture stays the host's. Not while a cut into it is under way. A
++// release of NULL does nothing.
++//
++// # Safety
++// `target` is NULL or a target of rvg_graphics_device_cut_target not yet released.
++void rvg_cut_target_release(RvgCutTarget *target);
++
++// Draws the `count` cuts at `cuts` of what display `display` shows now and calls `done` once they
++// are done. Until then the host leaves the targets alone. RVG_ERR_METAL, and no call of `done`,
++// where there is nothing to draw: the display shows nothing, its panel is off, or the GPU's driver
++// refuses the draw. Not from a callback of the library's.
++//
++// # Safety
++// `device` is NULL or a live graphics device handle; `cuts` points at `count` cuts of live
++// targets; `done` may be called with `ctx` until it was.
++RvgStatus rvg_graphics_device_cut(RvgGraphicsDevice *device,
++                                  uint32_t display,
++                                  const RvgCut *cuts,
++                                  uint32_t count,
++                                  RvgCutDoneFn done,
++                                  void *ctx);
++
++// The host's pointer is over a cut: at pixel (`x`, `y`) of display `display`, with the
++// RVG_WINDOW_BUTTON_* bits of `buttons` held. The guest moves its cursor onto that display. Whether
++// the host gives the position to the guest's pointing device now: false for up to a second while
++// the cursor is on its way there, as the device would put it at that place of the display it is
++// still on. Calls back: never.
++//
++// # Safety
++// `device` is a live graphics device handle.
++bool rvg_graphics_device_pointer_at(const RvgGraphicsDevice *device,
++                                    uint32_t display,
++                                    uint32_t x,
++                                    uint32_t y,
++                                    uint32_t buttons);
++
++// The host's wheel turned over a cut, by `up` and `right`: whole notches, or with `fine` 1/256 of a
++// point, scrolled as a trackpad's. Whether the guest takes it. Calls back: never.
++//
++// # Safety
++// `device` is a live graphics device handle.
++bool rvg_graphics_device_scroll(const RvgGraphicsDevice *device,
++                                int32_t up,
++                                int32_t right,
++                                bool fine);
++
+ // Gives back a frame of rvg_graphics_device_display_frame_at, whose pixels the host reads no
+ // more. A release of NULL does nothing. Before or after its device's release, but before
+ // rvg_quiesce_for_exit, and before the release of the process's last device where that is to let
 diff --git a/crates/reims-vgpu-c/src/graphics.rs b/crates/reims-vgpu-c/src/graphics.rs
-index 72663503f..1223c2bed 100644
+index 72663503f..2b590575b 100644
 --- a/crates/reims-vgpu-c/src/graphics.rs
 +++ b/crates/reims-vgpu-c/src/graphics.rs
 @@ -14,7 +14,6 @@ use reims_vgpu::{
@@ -236,7 +347,29 @@ index 72663503f..1223c2bed 100644
  /// the guest's driver took it, whose write for a command buffer
  /// the device may answer at its doorbell holds bit 0 beside the ring's id and so matches no
  /// route; at most RVG_GRAPHICS_DOORBELL_ROUTES at once; and it drops none at its end: the host
-@@ -696,29 +696,28 @@ unsafe fn create(
+@@ -642,8 +642,10 @@ unsafe fn create(
+         return refuse(RVG_ERR_INVALID_ARGUMENT);
+     }
+     // Windows given exactly where display 0's is: one for each display from 1, none without it.
++    // WSmacOS's change: or for none of those of a connected state, whose cuts the host shows.
+     let windows_given = !c.display_windows.is_null();
+-    let windows_wanted = window.is_some() && count > 1;
++    let windows_wanted =
++        window.is_some() && count > 1 && (windows_given || c.connected_displays == 0);
+     if count > RVG_GRAPHICS_DISPLAYS_MAX
+         || windows_given != windows_wanted
+         || display_windows.iter().any(Option::is_none)
+@@ -671,7 +673,8 @@ unsafe fn create(
+         _ => return refuse(RVG_ERR_INVALID_ARGUMENT),
+     };
+     // Each display's own headless mode, one for each of the `count` displays checked above.
+-    let headless_modes = (window.is_none() && !c.headless_modes.is_null()).then(|| {
++    let bare = window.is_none() || (count > 1 && !windows_given);
++    let headless_modes = (bare && !c.headless_modes.is_null()).then(|| {
+         // SAFETY: the config's contract: `display_count` readable sizes, one where it is 0.
+         let modes = unsafe { std::slice::from_raw_parts(c.headless_modes, count as usize) };
+         modes.iter().map(|m| (m.x, m.y)).collect()
+@@ -696,29 +699,28 @@ unsafe fn create(
          });
          raise
      });
@@ -272,7 +405,7 @@ index 72663503f..1223c2bed 100644
              })
          });
          route
-@@ -994,6 +993,52 @@ pub extern "C" fn rvg_write_counts() {
+@@ -994,6 +996,52 @@ pub extern "C" fn rvg_write_counts() {
      })
  }
  
@@ -325,7 +458,7 @@ index 72663503f..1223c2bed 100644
  /// The device's region: its first byte, page-aligned, and, through `size` where it is not NULL,
  /// its size, a power of two. The host maps it into the guest as BAR 2, once; it is memory of the
  /// host's process (on Linux a shared mapping of a memfd of the library's, on macOS private
-@@ -1016,6 +1061,25 @@ pub unsafe extern "C" fn rvg_graphics_device_region(
+@@ -1016,6 +1064,25 @@ pub unsafe extern "C" fn rvg_graphics_device_region(
      })
  }
  
@@ -351,7 +484,7 @@ index 72663503f..1223c2bed 100644
  /// The device's scanouts, those of displays 1 and up on a device whose displays have a connected
  /// state (RvgGraphicsDeviceConfig's `connected_displays`): their first byte, page-aligned, right
  /// past the region's last (rvg_graphics_device_region), and, through `size` where it is not NULL,
-@@ -1281,6 +1345,39 @@ pub unsafe extern "C" fn rvg_graphics_device_reset(device: *mut RvgGraphicsDevic
+@@ -1281,6 +1348,39 @@ pub unsafe extern "C" fn rvg_graphics_device_reset(device: *mut RvgGraphicsDevic
      })
  }
  
@@ -391,6 +524,287 @@ index 72663503f..1223c2bed 100644
  /// Asks the guest to shut down: 1 where the guest's driver took the wire's STOP_REQUEST since the
  /// device's last reset, which our kexts do, and the device then posts the request to the
  /// guest once, at display 0's next refresh after the driver's start; 0, with nothing posted, where
+@@ -1342,6 +1442,233 @@ pub unsafe extern "C" fn rvg_graphics_device_disk_full(device: *mut RvgGraphicsD
+     })
+ }
+ 
++/// WSmacOS's local change, as all below of cuts: `shown(ctx, display)`: display `display` shows
++/// something else. Thread: one of the library's, with its locks held. It must not block. May call:
++/// nothing of the library's.
++#[cfg(windows)]
++pub type RvgDisplayShownFn = Option<unsafe extern "C-unwind" fn(ctx: *mut c_void, display: u32)>;
++
++/// `done(ctx, width, height)`: the cuts of one rvg_graphics_device_cut lie in their targets, of a
++/// picture of the display `width` by `height`: a cut not all inside it was not drawn. 0 and 0: the
++/// GPU ended the draw with an error. Thread: one of the library's. It must not block. May call:
++/// nothing of the library's.
++#[cfg(windows)]
++pub type RvgCutDoneFn =
++    Option<unsafe extern "C-unwind" fn(ctx: *mut c_void, width: u32, height: u32)>;
++
++/// A Direct3D 11 texture of the host's that parts of a display are drawn into.
++#[cfg(windows)]
++pub struct RvgCutTarget {
++    target: reims_vgpu::CutTarget<Plat>,
++}
++
++/// One cut: the pixels of a display from column `x` and row `y`, as many as `target` has.
++#[cfg(windows)]
++#[repr(C)]
++#[derive(Clone, Copy)]
++pub struct RvgCut {
++    /// Where they are drawn.
++    pub target: *const RvgCutTarget,
++    /// The first column.
++    pub x: u32,
++    /// The first row.
++    pub y: u32,
++}
++
++/// The host's ctx on its way to another thread.
++#[cfg(windows)]
++struct Ctx(*mut c_void);
++// SAFETY: the host gives it for calls on the library's threads.
++#[cfg(windows)]
++unsafe impl Send for Ctx {}
++// SAFETY: as above.
++#[cfg(windows)]
++unsafe impl Sync for Ctx {}
++
++/// Has `shown` told of each change of what display `display` shows; NULL for nobody. Once it
++/// returns, the function given before is not called any more. RVG_ERR_INVALID_ARGUMENT for a
++/// display at or past the device's count.
++///
++/// # Safety
++/// `device` is NULL or a live graphics device handle; `shown` may be called with `ctx` until the
++/// next call for the display, or the device's release.
++#[cfg(windows)]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rvg_graphics_device_watch(
++    device: *mut RvgGraphicsDevice,
++    display: u32,
++    shown: RvgDisplayShownFn,
++    ctx: *mut c_void,
++) -> RvgStatus {
++    ffi::export(|| {
++        let ctx = Ctx(ctx);
++        let watch = shown.map(|f| -> reims_vgpu::Watch {
++            Arc::new(move || {
++                let ctx = &ctx;
++                // SAFETY: the host's function over its ctx.
++                ffi::host_call("shown", || unsafe { f(ctx.0, display) });
++            })
++        });
++        // SAFETY: the caller's contract.
++        unsafe { pool_call(device, |d| d.watch_display(display, watch)) }
++    })
++}
++
++/// Makes a target over the Direct3D 11 texture that the NT handle `texture` shares, which stays
++/// the caller's: DXGI_FORMAT_B8G8R8A8_UNORM, `width` by `height`, one level and slice, made on the
++/// GPU the library draws on with `bind_flags` (a render target's and a shader resource's) and
++/// D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE. RVG_ERR_METAL where the GPU's
++/// driver refuses it.
++///
++/// # Safety
++/// `device` is NULL or a live graphics device handle, `texture` a live handle, `target` writable.
++#[cfg(windows)]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rvg_graphics_device_cut_target(
++    device: *mut RvgGraphicsDevice,
++    texture: *mut c_void,
++    width: u32,
++    height: u32,
++    bind_flags: u32,
++    target: *mut *mut RvgCutTarget,
++) -> RvgStatus {
++    ffi::export(|| {
++        if texture.is_null() || target.is_null() {
++            return RVG_ERR_INVALID_ARGUMENT;
++        }
++        // SAFETY: the caller's contract.
++        let texture = unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(texture) };
++        // SAFETY: the caller's contract.
++        unsafe {
++            pool_call(device, |d| {
++                let made = d.cut_target(texture, (width, height), bind_flags)?;
++                handle::write_out(target, handle::new(RvgCutTarget { target: made }));
++                Ok(())
++            })
++        }
++    })
++}
++
++/// Lets go of a target; the texture stays the host's. Not while a cut into it is under way. A
++/// release of NULL does nothing.
++///
++/// # Safety
++/// `target` is NULL or a target of rvg_graphics_device_cut_target not yet released.
++#[cfg(windows)]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rvg_cut_target_release(target: *mut RvgCutTarget) {
++    ffi::export(|| {
++        // SAFETY: the caller's contract.
++        unsafe { handle::release(target) };
++    })
++}
++
++/// Draws the `count` cuts at `cuts` of what display `display` shows now and calls `done` once they
++/// are done. Until then the host leaves the targets alone. RVG_ERR_METAL, and no call of `done`,
++/// where there is nothing to draw: the display shows nothing, its panel is off, or the GPU's driver
++/// refuses the draw. Not from a callback of the library's.
++///
++/// # Safety
++/// `device` is NULL or a live graphics device handle; `cuts` points at `count` cuts of live
++/// targets; `done` may be called with `ctx` until it was.
++#[cfg(windows)]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rvg_graphics_device_cut(
++    device: *mut RvgGraphicsDevice,
++    display: u32,
++    cuts: *const RvgCut,
++    count: u32,
++    done: RvgCutDoneFn,
++    ctx: *mut c_void,
++) -> RvgStatus {
++    ffi::export(|| {
++        let Some(done) = done else {
++            return RVG_ERR_INVALID_ARGUMENT;
++        };
++        if cuts.is_null() || count == 0 {
++            return RVG_ERR_INVALID_ARGUMENT;
++        }
++        // SAFETY: the caller's contract.
++        let cuts = unsafe { std::slice::from_raw_parts(cuts, count as usize) };
++        let Some(cuts) = (cuts.iter())
++            .map(|cut| {
++                // SAFETY: the caller's contract.
++                let target = unsafe { handle::get(cut.target) }?;
++                Some(reims_vgpu::Cut {
++                    target: &target.target,
++                    x: u64::from(cut.x),
++                    y: u64::from(cut.y),
++                })
++            })
++            .collect::<Option<Vec<_>>>()
++        else {
++            return RVG_ERR_INVALID_ARGUMENT;
++        };
++        let ctx = Ctx(ctx);
++        let ended = Box::new(move |frame: Option<(u64, u64)>| {
++            let ctx = &ctx;
++            let side = |side: u64| u32::try_from(side).unwrap_or(0);
++            let (width, height) = frame.map_or((0, 0), |(w, h)| (side(w), side(h)));
++            // SAFETY: the host's function over its ctx.
++            ffi::host_call("done", || unsafe { done(ctx.0, width, height) });
++        });
++        // SAFETY: the caller's contract.
++        unsafe {
++            pool_call(device, |d| match d.cut(display, &cuts, ended)? {
++                true => Ok(()),
++                false => Err(reims_vgpu::Error::Metal),
++            })
++        }
++    })
++}
++
++/// The host's pointer is over a cut: at pixel (`x`, `y`) of display `display`, with the
++/// RVG_WINDOW_BUTTON_* bits of `buttons` held. The guest moves its cursor onto that display. Whether
++/// the host gives the position to the guest's pointing device now: false for up to a second while
++/// the cursor is on its way there, as the device would put it at that place of the display it is
++/// still on. Calls back: never.
++///
++/// # Safety
++/// `device` is a live graphics device handle.
++#[cfg(windows)]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rvg_graphics_device_pointer_at(
++    device: *const RvgGraphicsDevice,
++    display: u32,
++    x: u32,
++    y: u32,
++    buttons: u32,
++) -> bool {
++    ffi::export(|| {
++        let at = |at: u32| i32::try_from(at).unwrap_or(i32::MAX);
++        // SAFETY: the caller's contract.
++        unsafe { live(device, "rvg_graphics_device_pointer_at") }
++            .device
++            .pointer_at(display, at(x), at(y), buttons)
++    })
++}
++
++/// The host's wheel turned over a cut, by `up` and `right`: whole notches, or with `fine` 1/256 of a
++/// point, scrolled as a trackpad's. Whether the guest takes it. Calls back: never.
++///
++/// # Safety
++/// `device` is a live graphics device handle.
++#[cfg(windows)]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rvg_graphics_device_scroll(
++    device: *const RvgGraphicsDevice,
++    up: i32,
++    right: i32,
++    fine: bool,
++) -> bool {
++    ffi::export(|| {
++        // SAFETY: the caller's contract.
++        unsafe { live(device, "rvg_graphics_device_scroll") }
++            .device
++            .scroll(up, right, fine)
++    })
++}
++
+ /// What a display showed at one moment, in memory the host shows and reads as it is
+ /// (rvg_graphics_device_display_frame_at).
+ pub struct RvgDisplayFrame {
+diff --git a/crates/reims-vgpu-c/src/graphics/tests.rs b/crates/reims-vgpu-c/src/graphics/tests.rs
+index 5bc776e38..fb0cdbea0 100644
+--- a/crates/reims-vgpu-c/src/graphics/tests.rs
++++ b/crates/reims-vgpu-c/src/graphics/tests.rs
+@@ -584,8 +584,8 @@ fn refused_display_configs() {
+ /// connected state: it offers DISPLAY_CONNECT, has scanouts of 256 MiB right past its region,
+ /// which open as the guest's write that takes the bit returns and close as a reset returns, and
+ /// takes plugs and unplugs; 0 makes a device without one, which has no scanouts and refuses a plug.
+-/// Refused: a mask without display 0, with a bit past the count, on a device of one display or an
+-/// arm64 guest's, and a `connected` other than 0 or 1
++/// Refused: a mask without display 0, with a bit past the count, on a device of one display, of
++/// more than the scanouts have rooms for or an arm64 guest's, and a `connected` other than 0 or 1
+ #[test]
+ fn the_connected_displays_make_a_connected_state() {
+     use reims_vgpu_graphics::wire;
+@@ -604,7 +604,7 @@ fn the_connected_displays_make_a_connected_state() {
+         (status, device)
+     };
+     let mut c = config(&cb);
+-    c.display_count = 4;
++    c.display_count = 3;
+     c.connected_displays = 0b0011;
+     let (status, device) = made(&c);
+     assert_eq!(status, RVG_OK);
+@@ -652,7 +652,7 @@ fn the_connected_displays_make_a_connected_state() {
+             RVG_ERR_INVALID_ARGUMENT
+         );
+         assert_eq!(
+-            rvg_graphics_device_set_display_connected(device, 4, 1),
++            rvg_graphics_device_set_display_connected(device, 3, 1),
+             RVG_ERR_INVALID_ARGUMENT
+         );
+         assert_eq!(
+@@ -680,10 +680,11 @@ fn the_connected_displays_make_a_connected_state() {
+     c.connected_displays = 0;
+     assert_eq!(without(&c), plain);
+     for (count, mask, arch) in [
+-        (4, 0b0010, RVG_GUEST_ARCH_X86_64),
++        (3, 0b0010, RVG_GUEST_ARCH_X86_64),
++        (4, 0b0001, RVG_GUEST_ARCH_X86_64),
+         (2, 0b0101, RVG_GUEST_ARCH_X86_64),
+         (1, 0b0001, RVG_GUEST_ARCH_X86_64),
+-        (4, 0b0001, RVG_GUEST_ARCH_ARM64),
++        (3, 0b0001, RVG_GUEST_ARCH_ARM64),
+     ] {
+         c.display_count = count;
+         c.connected_displays = mask;
 diff --git a/crates/reims-vgpu-c/src/lib.rs b/crates/reims-vgpu-c/src/lib.rs
 index 44b85bf2f..44ad565f6 100644
 --- a/crates/reims-vgpu-c/src/lib.rs
@@ -519,10 +933,87 @@ index 9b6e71041..4e59419db 100644
  #[cfg(test)]
  mod tests;
 diff --git a/crates/reims-vgpu-c/tests/c/harness.c b/crates/reims-vgpu-c/tests/c/harness.c
-index c3d92334d..3d02c1c31 100644
+index c3d92334d..cf8e085db 100644
 --- a/crates/reims-vgpu-c/tests/c/harness.c
 +++ b/crates/reims-vgpu-c/tests/c/harness.c
-@@ -724,6 +724,8 @@ static int refused_create(void) {
+@@ -12,6 +12,9 @@
+  * QEMU makes them there; elsewhere a pipe and a shared mapping of a file.
+  *
+  * Usage: harness             run every check; exit 0 on success
++ *        harness compile-helper
++ *                            the compile helper's main, asked for a GPU that is none; exit 0 where
++ *                            it refuses
+  *        harness die-null    a NULL device given to a function without a status (the process
+  *                            aborts)
+  */
+@@ -119,6 +122,58 @@ static void on_graphics_cursor_move(void *ctx, uint32_t display) {
+     graphics_moved++;
+ }
+ 
++#if defined(_WIN32)
++static _Atomic int graphics_shown;
++
++static void on_graphics_shown(void *ctx, uint32_t display) {
++    CHECK(display == 0);
++    atomic_fetch_add((_Atomic int *)ctx, 1);
++}
++
++static void on_graphics_cut(void *ctx, uint32_t width, uint32_t height) {
++    (void)width;
++    (void)height;
++    atomic_fetch_add((_Atomic int *)ctx, 1);
++}
++
++/* What cuts of a display refuse, on a device `d` of one display that shows nothing: a display past
++ * the count, a target of no texture, a handle that is no texture's, and a cut with nobody to tell,
++ * with no cuts, of no target. None of them calls `done`. The pointer over a cut goes on to the
++ * guest's own device where there is one display; no driver takes the wheel. */
++static void check_cuts(RvgGraphicsDevice *d) {
++    _Atomic int done = 0;
++    CHECK_STATUS(rvg_graphics_device_watch(NULL, 0, on_graphics_shown, &graphics_shown),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_watch(d, 1, on_graphics_shown, &graphics_shown),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_watch(d, 0, on_graphics_shown, &graphics_shown), RVG_OK);
++    CHECK_STATUS(rvg_graphics_device_watch(d, 0, NULL, NULL), RVG_OK);
++    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
++    RvgCutTarget *target = NULL;
++    CHECK_STATUS(rvg_graphics_device_cut_target(d, NULL, 16, 16, 0, &target),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_cut_target(d, event, 16, 16, 0, NULL),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_cut_target(NULL, event, 16, 16, 0, &target),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_cut_target(d, event, 16, 16, 0, &target), RVG_ERR_METAL);
++    CHECK(target == NULL);
++    CloseHandle(event);
++    rvg_cut_target_release(NULL);
++    RvgCut nowhere = {NULL, 0, 0};
++    CHECK_STATUS(rvg_graphics_device_cut(d, 0, &nowhere, 1, NULL, &done), RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_cut(d, 0, NULL, 1, on_graphics_cut, &done),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_cut(d, 0, &nowhere, 0, on_graphics_cut, &done),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK_STATUS(rvg_graphics_device_cut(d, 0, &nowhere, 1, on_graphics_cut, &done),
++                 RVG_ERR_INVALID_ARGUMENT);
++    CHECK(done == 0);
++    CHECK(rvg_graphics_device_pointer_at(d, 0, 1, 1, 0));
++    CHECK(!rvg_graphics_device_scroll(d, 1, 0, false));
++}
++#endif
++
+ /* A graphics device with no window, on every host: its registers, its region, its doorbell, a
+  * GET_DISPLAYS the guest writes into the control ring answered with DISPLAYS and an interrupt,
+  * a MOVE_CURSOR the host is told of and reads, a taking write, its doorbell pages (offered, and
+@@ -178,6 +233,7 @@ static void check_graphics(void) {
+     CHECK_STATUS(rvg_graphics_device_set_doorbell(d, NULL), RVG_ERR_INVALID_ARGUMENT);
+     CHECK_STATUS(rvg_graphics_device_set_doorbell(d, bell), RVG_OK);
+     CHECK_STATUS(rvg_graphics_device_set_doorbell(d, bell), RVG_ERR_INVALID_ARGUMENT);
++    check_cuts(d);
+ #else
+     int doorbell[2];
+     CHECK(pipe(doorbell) == 0);
+@@ -724,6 +780,8 @@ static int refused_create(void) {
      RvgGraphicsDevice *d = NULL;
      CHECK_STATUS(rvg_graphics_device_create(&c, &d), RVG_ERR_INVALID_ARGUMENT);
      CHECK(d == NULL && destroyed == 1);
@@ -531,8 +1022,19 @@ index c3d92334d..3d02c1c31 100644
      bool may_exit = rvg_quiesce_for_exit(5000);
      printf("harness: after a refused create, quiesce answered %s\n", may_exit ? "true" : "false");
      fflush(NULL);
+@@ -739,6 +797,10 @@ int main(int argc, char **argv) {
+     if (argc > 1 && strcmp(argv[1], "refused-create") == 0) {
+         return refused_create();
+     }
++    if (argc > 1 && strcmp(argv[1], "compile-helper") == 0) {
++        /* The last argument names no GPU: the helper serves nothing and says so with its code. */
++        return rvg_compile_helper() != 0 ? 0 : 1;
++    }
+     check_status();
+     check_graphics();
+     check_memory_files();
 diff --git a/crates/reims-vgpu-c/tests/c_harness.rs b/crates/reims-vgpu-c/tests/c_harness.rs
-index 9841f6e74..b2cd70c24 100644
+index 9841f6e74..48b4ccd51 100644
 --- a/crates/reims-vgpu-c/tests/c_harness.rs
 +++ b/crates/reims-vgpu-c/tests/c_harness.rs
 @@ -267,7 +267,7 @@ fn c_harness_calls_every_function() {
@@ -540,12 +1042,12 @@ index 9841f6e74..b2cd70c24 100644
      // under `#if !defined(_WIN32)`) is declared once per form, one after the other.
      declared.dedup();
 -    assert_eq!(declared.len(), 43, "{declared:?}");
-+    assert_eq!(declared.len(), 45, "{declared:?}");
++    assert_eq!(declared.len(), 52, "{declared:?}");
      let missing: Vec<&str> = declared
          .iter()
          .copied()
 diff --git a/crates/reims-vgpu-graphics/include/reims_graphics_wire.h b/crates/reims-vgpu-graphics/include/reims_graphics_wire.h
-index 2bcf59f0a..c5783b9eb 100644
+index 2bcf59f0a..4efae495e 100644
 --- a/crates/reims-vgpu-graphics/include/reims_graphics_wire.h
 +++ b/crates/reims-vgpu-graphics/include/reims_graphics_wire.h
 @@ -1786,6 +1786,11 @@
@@ -560,6 +1062,21 @@ index 2bcf59f0a..c5783b9eb 100644
  //
  // A guest that does not take it gets no image made so over a cached surface's pages, and no
  // answer. The host offers it where its GPU's memory is its own. The x86-64 and arm64e kexts
+@@ -2303,10 +2308,10 @@
+ #define RGFX_SCANOUTS_SPAN 268435456
+ 
+ // Each scanout room of displays 1 and up in BAR 5 ([`RGFX_FEATURE_EXT_DISPLAY_CONNECT`]):
+-// [`RGFX_SCANOUTS_SPAN`] split among the three, rounded down to a multiple of
+-// [`RGFX_SCANOUT_ROOM_ALIGN`], 85.3 MiB each, whatever the device's count: 6016 x 3384 fits,
+-// and 7680 x 4320 does not.
+-#define RGFX_SCANOUTS_ROOM 89456640
++// half of [`RGFX_SCANOUTS_SPAN`], 128 MiB each, so that 7680 x 4320 fits (WSmacOS's change: a third
++// of it, for three displays, held 6016 x 3384 at most). A device with a connected state has
++// three displays at most.
++#define RGFX_SCANOUTS_ROOM 134217728
+ 
+ // Device-level object lifecycle (ring 0, which the accelerator kext posts for
+ // the guest's processes). Creates with a guest-picked id or address are
 @@ -3367,6 +3372,11 @@
  // `RGFX_MANAGED_BUFFER_ZERO_OFFSET + size_of::<RgfxManagedBufferZero>()` carries it.
  #define RGFX_MANAGED_BUFFER_ZERO_OFFSET 56
@@ -597,10 +1114,33 @@ index 2bcf59f0a..c5783b9eb 100644
  
  // `SURFACE_HOLD_LOWERED`: the host lowered a cached surface's hold word that a lock waited on
 diff --git a/crates/reims-vgpu-graphics/src/device.rs b/crates/reims-vgpu-graphics/src/device.rs
-index cebb93adc..cd1bfe598 100644
+index cebb93adc..120406fcd 100644
 --- a/crates/reims-vgpu-graphics/src/device.rs
 +++ b/crates/reims-vgpu-graphics/src/device.rs
-@@ -1550,6 +1550,11 @@ struct Pointer {
+@@ -280,7 +280,7 @@
+ use std::collections::{HashMap, VecDeque};
+ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+ use std::sync::{Arc, OnceLock, Weak};
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+ 
+ use parking_lot::{Condvar, Mutex, MutexGuard};
+ use zerocopy::{FromBytes, IntoBytes};
+@@ -353,6 +353,13 @@ const _: () = assert!(RGFX_SCANOUTS_OFFSET == REGION_SIZE);
+ /// whole for as long as it lives (`region.rs`).
+ const REFRESH_SLEEP_PART: Duration = Duration::from_millis(50);
+ 
++/// The time between the refreshes of a display that nobody sees ([`Screen::seen`]): a guest shows
++/// the next frame only once the last one is on the display, so it draws no more often than this.
++/// Not longer: a program that draws from its main thread waits there for its next drawable, and
++/// answers nothing else meanwhile, seen or not. The count of the display's `VBLANK`s goes on at the
++/// mode's rate, as over any refreshes missed.
++const UNSEEN_REST: Duration = Duration::from_millis(66);
++
+ /// How long a post waits for room in a full completion ring before it looks again, where nothing
+ /// wakes it sooner ([`Room`]): the guest makes room by moving the ring's consumer count, which
+ /// rings nothing.
+@@ -1550,6 +1557,11 @@ struct Pointer {
      /// Each display's cursor as the guest's last `MOVE_CURSOR` of it left it: shown, hidden, or
      /// `None` before the guest moved it ([`Shared::cursor_hidden_for`]).
      shown: [Option<bool>; RGFX_DISPLAYS_MAX as usize],
@@ -612,7 +1152,7 @@ index cebb93adc..cd1bfe598 100644
      /// Each display's cursor image, its size and hot spot, as its last `SET_CURSOR` gave them.
      shapes: [Option<CursorShape>; RGFX_DISPLAYS_MAX as usize],
      /// Each display whose last `MOVE_CURSOR` that showed its cursor showed only the part of the
-@@ -1801,6 +1806,9 @@ impl Pointer {
+@@ -1801,6 +1813,9 @@ impl Pointer {
              shown,
              shapes: _,
              over_edge,
@@ -622,7 +1162,7 @@ index cebb93adc..cd1bfe598 100644
              // Counted from the load, where the displays' cursors are hidden.
              hidden_since: _,
              places,
-@@ -1869,6 +1877,7 @@ impl Pointer {
+@@ -1869,6 +1884,7 @@ impl Pointer {
          if !shown.contains(&Some(true)) && shown.contains(&Some(false)) {
              pointer.hidden_since = Some(now);
          }
@@ -630,7 +1170,7 @@ index cebb93adc..cd1bfe598 100644
          pointer
      }
  
-@@ -2061,6 +2070,15 @@ impl PointerLink {
+@@ -2061,6 +2077,15 @@ impl PointerLink {
          self.shared.upgrade()?.cursor_hidden_for()
      }
  
@@ -646,7 +1186,7 @@ index cebb93adc..cd1bfe598 100644
      /// The host's pointing device moved by (`dx`, `dy`) of its counts, turned its wheel `wheel`
      /// notches up, and holds the `RGFX_POINTER_BUTTON_*` `buttons` after it: where the guest took
      /// [`RGFX_FEATURE_POINTER_MOTION`], it is sent `POINTER_MOTION` ([`RgfxPointerMotion`]).
-@@ -2776,6 +2794,13 @@ impl Device {
+@@ -2776,6 +2801,13 @@ impl Device {
          Some(Device { shared })
      }
  
@@ -660,7 +1200,7 @@ index cebb93adc..cd1bfe598 100644
      /// The region's first byte, which the host maps into the guest as BAR 2.
      pub fn region_base(&self) -> *mut u8 {
          self.shared.region.base()
-@@ -3186,8 +3211,8 @@ impl Device {
+@@ -3186,8 +3218,8 @@ impl Device {
      }
  
      /// Sets how long [`Self::quiesce`] waits for the device's work under way, in place of 5 s: for
@@ -671,7 +1211,7 @@ index cebb93adc..cd1bfe598 100644
      pub(crate) fn set_quiesce_within(&self, within: Duration) {
          *self.shared.quiesce_within.lock() = within;
      }
-@@ -4669,10 +4694,15 @@ impl Shared {
+@@ -4669,10 +4701,15 @@ impl Shared {
              .iter()
              .all(|shown| *shown != Some(true));
          if !hidden {
@@ -688,7 +1228,7 @@ index cebb93adc..cd1bfe598 100644
              pointer.place = HiddenPlace::default();
          } else if hidden_move && moved {
              pointer.place.followed = true;
-@@ -4755,6 +4785,15 @@ impl Shared {
+@@ -4755,6 +4792,15 @@ impl Shared {
          Some(now_ns().saturating_sub(since))
      }
  
@@ -704,11 +1244,108 @@ index cebb93adc..cd1bfe598 100644
      /// [`PointerLink::motion`]: the motion joins the last owed `POINTER_MOTION` where that holds
      /// the same buttons, else is owed after it, and the owed go out in order. Whether the guest
      /// takes it.
+@@ -7306,6 +7352,9 @@ impl Shared {
+                 held = Some(period);
+                 continue;
+             }
++            if self.rest_unseen(shown) {
++                grid.pass(period, now_ns());
++            }
+             let now = now_ns();
+             let wait = |tick| self.sleep_to_tick(shown, now, tick);
+             if !self.refresh_on_grid(display, &mut grid, period, now, wait) {
+@@ -7314,6 +7363,30 @@ impl Shared {
+         }
+     }
+ 
++    /// While nobody sees display `shown` ([`Screen::seen`]), waits [`UNSEEN_REST`], or until it is
++    /// seen again; the ticks of its grid pass meanwhile. Whether it waited.
++    fn rest_unseen(&self, shown: &Display) -> bool {
++        let until = Instant::now() + UNSEEN_REST;
++        let mut waited = false;
++        loop {
++            let nudged = shown.nudges.load(Ordering::Acquire);
++            if self.ending() || shown.screen.seen() {
++                break;
++            }
++            let mut state = shown.state.lock();
++            if shown.nudges.load(Ordering::Acquire) != nudged {
++                continue;
++            }
++            waited = true;
++            let late = shown.woken.wait_until(&mut state, until).timed_out();
++            shown.woke();
++            if late {
++                break;
++            }
++        }
++        waited
++    }
++
+     /// One step of display `display`'s refresh thread on its grid (`grid`), asked at `now` on the
+     /// monotonic clock at the display's period `period`: the grid's next tick
+     /// ([`RefreshGrid::advance`]), `wait` until it (the thread's sleep, [`Self::sleep_to_tick`],
 diff --git a/crates/reims-vgpu-graphics/src/device/tests.rs b/crates/reims-vgpu-graphics/src/device/tests.rs
-index 1c5645671..6a4ac76be 100644
+index 1c5645671..0a084611a 100644
 --- a/crates/reims-vgpu-graphics/src/device/tests.rs
 +++ b/crates/reims-vgpu-graphics/src/device/tests.rs
-@@ -4960,7 +4960,7 @@ fn a_guest_without_doorbell_asks_is_answered_at_any_doorbell_and_not_routed() {
+@@ -83,6 +83,8 @@ struct TestScreen {
+     shows: Arc<AtomicBool>,
+     /// Its modes are its own (`Screen::settled`), which the test sets: true at first.
+     settled: Arc<AtomicBool>,
++    /// Nobody sees it (`Screen::seen`), which the test sets: false at first.
++    unseen: Arc<AtomicBool>,
+ }
+ 
+ impl Screen for TestScreen {
+@@ -108,6 +110,9 @@ impl Screen for TestScreen {
+     fn settled(&self) -> bool {
+         self.settled.load(Ordering::SeqCst)
+     }
++    fn seen(&self) -> bool {
++        !self.unseen.load(Ordering::SeqCst)
++    }
+     fn present(&self) {
+         self.told.lock().push(Told::Present);
+     }
+@@ -253,6 +258,8 @@ struct Rig {
+     shows: Arc<AtomicBool>,
+     /// Display 0's screen's modes are its own (`Screen::settled`): true at first.
+     settled: Arc<AtomicBool>,
++    /// Nobody sees display 0's screen (`Screen::seen`): false at first.
++    unseen: Arc<AtomicBool>,
+     /// What the host was asked of the scanout's pages, and its log, which a test keeps.
+     scanout_log: Arc<Mutex<ScanoutLog>>,
+     /// The time of its next refresh ([`Self::refresh`]).
+@@ -378,6 +385,7 @@ impl Rig {
+         let fixed = Arc::new(Mutex::new(None));
+         let shows = Arc::new(AtomicBool::new(true));
+         let settled = Arc::new(AtomicBool::new(true));
++        let unseen = Arc::new(AtomicBool::new(false));
+         let shown = (screens.iter().enumerate())
+             .map(|(i, (mode, told))| {
+                 let screen: Arc<dyn Screen> = Arc::new(TestScreen {
+@@ -404,6 +412,11 @@ impl Rig {
+                     } else {
+                         Arc::new(AtomicBool::new(true))
+                     },
++                    unseen: if i == 0 {
++                        Arc::clone(&unseen)
++                    } else {
++                        Arc::default()
++                    },
+                 });
+                 screen
+             })
+@@ -432,6 +445,7 @@ impl Rig {
+             by_display: Arc::new(Mutex::new(Vec::new())),
+             shows,
+             settled,
++            unseen,
+             scanout_log: Arc::default(),
+             clock: AtomicU64::new(RIG_FIRST_REFRESH),
+             produced: 0,
+@@ -4960,7 +4974,7 @@ fn a_guest_without_doorbell_asks_is_answered_at_any_doorbell_and_not_routed() {
  /// Waits, [`PATIENCE`] polls at most, for queue `obj_id`'s service thread to have asked for its
  /// doorbell's route and had the host's answer, taken or not: the route is its thread's, after
  /// the create's answer.
@@ -717,7 +1354,7 @@ index 1c5645671..6a4ac76be 100644
  fn wait_route_asked(rig: &Rig, obj_id: u64) {
      assert!(
          eventually(|| (rig.device.shared.queues.lock().by_obj.get(&obj_id))
-@@ -4993,12 +4993,36 @@ fn bell_holds(fd: &wake::Doorbell) -> bool {
+@@ -4993,12 +5007,36 @@ fn bell_holds(fd: &wake::Doorbell) -> bool {
      unsafe { libc::poll(fds.as_mut_ptr(), 1, 0) == 1 }
  }
  
@@ -755,7 +1392,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_routed_doorbell_wakes_its_queue_which_takes_every_buffer_published() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5056,7 +5080,7 @@ fn a_routed_doorbell_wakes_its_queue_which_takes_every_buffer_published() {
+@@ -5056,7 +5094,7 @@ fn a_routed_doorbell_wakes_its_queue_which_takes_every_buffer_published() {
  /// A queue made while the device routes `MAX_DOORBELL_ROUTES` queues' doorbells, and one whose
  /// route the host refuses, keeps its doorbell on the device's write, which wakes its thread as
  /// before; the route count is back where it was. One made below the bound is routed again.
@@ -764,7 +1401,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_queue_past_the_routes_or_refused_keeps_its_doorbell_on_the_write() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5095,7 +5119,7 @@ fn a_queue_past_the_routes_or_refused_keeps_its_doorbell_on_the_write() {
+@@ -5095,7 +5133,7 @@ fn a_queue_past_the_routes_or_refused_keeps_its_doorbell_on_the_write() {
  }
  
  /// A reset ends every queue and drops each one's route, on the thread that resets.
@@ -773,7 +1410,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_reset_drops_the_queues_routes() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5117,7 +5141,7 @@ fn a_reset_drops_the_queues_routes() {
+@@ -5117,7 +5155,7 @@ fn a_reset_drops_the_queues_routes() {
  /// "Routed doorbells"). The route the queue took meanwhile goes once the lock is let go, the
  /// reset having ended its queue. A deadlock ends the test process after 20 s rather than hanging
  /// it.
@@ -782,7 +1419,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn the_host_s_lock_held_around_its_calls_while_a_route_waits_for_it_holds_up_nothing() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5186,7 +5210,7 @@ fn the_host_s_lock_held_around_its_calls_while_a_route_waits_for_it_holds_up_not
+@@ -5186,7 +5224,7 @@ fn the_host_s_lock_held_around_its_calls_while_a_route_waits_for_it_holds_up_not
  /// queue's own thread; the test thread is the lock's owner, as the BQL's holder is. A watchdog
  /// ends the test process where the calls under the lock have not returned within 20 s: a
  /// deadlock. The lock, the create's seqno, and the watchdog's word to stop.
@@ -791,7 +1428,7 @@ index 1c5645671..6a4ac76be 100644
  fn routing_under_the_host_s_lock<'a>(
      taking: &'a Arc<Taking>,
      rig: &mut Rig,
-@@ -5221,7 +5245,7 @@ fn routing_under_the_host_s_lock<'a>(
+@@ -5221,7 +5259,7 @@ fn routing_under_the_host_s_lock<'a>(
  /// inside `route_doorbell`, not on the lane that made it: the create is answered while the route
  /// waits, and so is another context's control message. The route is taken once the host lets its
  /// lock go.
@@ -800,7 +1437,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_queue_s_create_is_answered_while_its_route_waits_for_the_host_s_lock() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5264,7 +5288,7 @@ fn a_queue_s_create_is_answered_while_its_route_waits_for_the_host_s_lock() {
+@@ -5264,7 +5302,7 @@ fn a_queue_s_create_is_answered_while_its_route_waits_for_the_host_s_lock() {
  /// answer to its route are counted, and the host is told them with the answer
  /// ([`Host::queue_routed`]): a walk reads from them how long each queue ran unrouted. A write that
  /// asks, which no route takes, is not counted.
@@ -809,7 +1446,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_queue_s_doorbells_before_its_route_are_told_to_the_host_with_the_route() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5310,7 +5334,7 @@ fn a_queue_s_doorbells_before_its_route_are_told_to_the_host_with_the_route() {
+@@ -5310,7 +5348,7 @@ fn a_queue_s_doorbells_before_its_route_are_told_to_the_host_with_the_route() {
  /// for that route, and the route goes before the lane's job ends, so before the context's next
  /// message, which may make a queue over the same ring: that queue gets every write of its own.
  /// The lane waits for the host's lock through the queue's route alone.
@@ -818,7 +1455,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_queue_destroyed_while_its_route_waits_loses_the_route_within_the_destroy() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5356,7 +5380,7 @@ fn a_queue_destroyed_while_its_route_waits_loses_the_route_within_the_destroy()
+@@ -5356,7 +5394,7 @@ fn a_queue_destroyed_while_its_route_waits_loses_the_route_within_the_destroy()
  /// route lands once the lock goes, with the guest's queue made again over the same ring: until
  /// the queue's thread drops it, a doorbell of the ring (KVM's write) reaches the ended queue's
  /// bell, and none is lost: the drop wakes the ring's new queue, which takes the buffer.
@@ -827,7 +1464,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_route_that_lands_after_a_reset_loses_no_doorbell_of_the_ring_s_new_queue() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5439,7 +5463,7 @@ fn a_route_that_lands_after_a_reset_loses_no_doorbell_of_the_ring_s_new_queue()
+@@ -5439,7 +5477,7 @@ fn a_route_that_lands_after_a_reset_loses_no_doorbell_of_the_ring_s_new_queue()
  /// queue's thread waits for that lock inside `route_doorbell` waits for no lane: the create was
  /// answered, and the quiesce stops the device. Once the host lets its lock go the route is
  /// taken, and the queue's thread sleeps with the device quiesced.
@@ -836,7 +1473,7 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_quiesce_while_a_queue_s_route_waits_for_the_host_s_lock_stops_the_device() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
-@@ -5473,7 +5497,7 @@ fn a_quiesce_while_a_queue_s_route_waits_for_the_host_s_lock_stops_the_device()
+@@ -5473,7 +5511,7 @@ fn a_quiesce_while_a_queue_s_route_waits_for_the_host_s_lock_stops_the_device()
  /// A reset that comes while a queue's thread waits for the host's lock inside `route_doorbell`
  /// waits for no lane, and neither does a quiesce the host calls under that lock after it: the
  /// device stops. Once the host lets its lock go the ended queue's route lands and goes.
@@ -845,6 +1482,99 @@ index 1c5645671..6a4ac76be 100644
  #[test]
  fn a_quiesce_after_a_reset_while_a_queue_s_route_waits_stops_the_device() {
      const QUEUE: u64 = (5 << RGFX_CONTEXT_OBJ_ID_SHIFT) | 1;
+diff --git a/crates/reims-vgpu-graphics/src/device/tests/connect.rs b/crates/reims-vgpu-graphics/src/device/tests/connect.rs
+index c547c02a8..9a4a69eae 100644
+--- a/crates/reims-vgpu-graphics/src/device/tests/connect.rs
++++ b/crates/reims-vgpu-graphics/src/device/tests/connect.rs
+@@ -231,9 +231,9 @@ fn a_guest_that_did_not_take_display_connect_sees_display_0_alone() {
+ }
+ 
+ /// With `DISPLAY_CONNECT` taken, display 0's room is the whole scanout span, and display `i` of 1
+-/// to 3 scans out in its own room of the scanouts' tail, `RGFX_SCANOUTS_ROOM` bytes at
++/// and 2 scans out in its own room of the scanouts' tail, `RGFX_SCANOUTS_ROOM` bytes at
+ /// `RGFX_SCANOUTS_OFFSET + (i - 1) * RGFX_SCANOUTS_ROOM`, plugged in or not: a scanout outside
+-/// its own room is refused
++/// its own room is refused. The tail has no room for display 3, whose scanouts are all refused
+ #[test]
+ fn later_displays_scan_out_in_their_rooms_of_bar_5() {
+     let mut rig = connected_rig(0b0011);
+@@ -246,7 +246,7 @@ fn later_displays_scan_out_in_their_rooms_of_bar_5() {
+         (s, RGFX_STATUS_OK),
+         "display 0's whole span"
+     );
+-    for display in 1..4u32 {
++    for display in 1..3u32 {
+         let start = RGFX_SCANOUTS_OFFSET + u64::from(display - 1) * RGFX_SCANOUTS_ROOM;
+         let s = rig.send(scanout_on(display, 16, 128, start));
+         assert_eq!(rig.complete(), (s, RGFX_STATUS_OK), "display {display}");
+@@ -275,6 +275,14 @@ fn later_displays_scan_out_in_their_rooms_of_bar_5() {
+             "display {display} in display 0's room"
+         );
+     }
++    for start in [RGFX_SCANOUTS_OFFSET, RGFX_SCANOUTS_OFFSET + RGFX_SCANOUTS_SPAN - 4096] {
++        let s = rig.send(scanout_on(3, 16, 128, start));
++        assert_eq!(
++            rig.complete(),
++            (s, RGFX_STATUS_INVALID_ARGUMENT),
++            "display 3"
++        );
++    }
+     let s = rig.send(scanout_on(0, 16, 128, RGFX_SCANOUTS_OFFSET));
+     assert_eq!(
+         rig.complete(),
+diff --git a/crates/reims-vgpu-graphics/src/device/tests/idle.rs b/crates/reims-vgpu-graphics/src/device/tests/idle.rs
+index 1220c1c89..189a448be 100644
+--- a/crates/reims-vgpu-graphics/src/device/tests/idle.rs
++++ b/crates/reims-vgpu-graphics/src/device/tests/idle.rs
+@@ -195,3 +195,48 @@ fn a_present_of_an_idle_display_has_a_refresh_after_it() {
+     );
+     assert!(eventually(|| waits_idle(&rig)), "then it waits again");
+ }
++
++/// A display that nobody sees (`Screen::seen`) refreshes once in [`UNSEEN_REST`], its `VBLANK`s on
++/// the grid and counting every tick of it, so the guest's vblank clock keeps the display's period;
++/// seen again, with its screen's wake, it refreshes at each tick from the next one on
++#[test]
++fn a_display_that_nobody_sees_refreshes_now_and_then() {
++    let rest = u64::try_from(super::super::UNSEEN_REST.as_nanos()).unwrap();
++    let mut rig = Rig::at_rate(RATE_MHZ);
++    rig.start();
++    let s = rig.send(vblank(1));
++    up_to_answer(&mut rig, s);
++    next_vblank(&mut rig);
++    rig.unseen.store(true, Ordering::SeqCst);
++    // Those posted before it read that nobody sees it, and the first after that.
++    let mut last = next_vblank(&mut rig);
++    let mut next = next_vblank(&mut rig);
++    while next.host_time_ns - last.host_time_ns < rest {
++        last = std::mem::replace(&mut next, next_vblank(&mut rig));
++    }
++    for _ in 0..3 {
++        let (gap, counted) = (
++            next.host_time_ns - last.host_time_ns,
++            next.count - last.count,
++        );
++        assert!(gap >= rest, "no sooner than its rest: {gap}");
++        assert_eq!(gap, counted * PERIOD, "on the grid, every tick counted");
++        last = std::mem::replace(&mut next, next_vblank(&mut rig));
++    }
++    let shown = crate::clock::now_ns();
++    rig.unseen.store(false, Ordering::SeqCst);
++    ScreenWake {
++        shared: Arc::downgrade(&rig.device.shared),
++        display: 0,
++    }
++    .wake();
++    while next.host_time_ns < shown {
++        last = std::mem::replace(&mut next, next_vblank(&mut rig));
++    }
++    let late = next.host_time_ns - shown;
++    assert!(late < rest, "at once: {late}");
++    assert_eq!(
++        next.host_time_ns - last.host_time_ns,
++        (next.count - last.count) * PERIOD
++    );
++}
 diff --git a/crates/reims-vgpu-graphics/src/device/tests/motion.rs b/crates/reims-vgpu-graphics/src/device/tests/motion.rs
 index 628144213..6652e4279 100644
 --- a/crates/reims-vgpu-graphics/src/device/tests/motion.rs
@@ -882,6 +1612,67 @@ index 628144213..6652e4279 100644
  /// A crossing's hide is the cursor going from one display to the next: while a `POINTER_OVER`
  /// has yet to show the cursor on the pointer's display, the cursor hidden on every display counts
  /// from a second after it at the earliest, so a slow guest's crossing (an arm64 guest under TCG
+diff --git a/crates/reims-vgpu-graphics/src/display.rs b/crates/reims-vgpu-graphics/src/display.rs
+index 8d352dff4..4c4a08bb7 100644
+--- a/crates/reims-vgpu-graphics/src/display.rs
++++ b/crates/reims-vgpu-graphics/src/display.rs
+@@ -580,6 +580,14 @@ pub trait Screen: Send + Sync + 'static {
+         true
+     }
+ 
++    /// Whether somebody may see the screen: false for a window that is hidden, minimized or fully
++    /// covered. The display then refreshes only now and then (`device::UNSEEN_REST`), so a guest
++    /// draws little of what nobody sees; a change to true wakes the thread ([`Screen::watch`]).
++    /// True by default.
++    fn seen(&self) -> bool {
++        true
++    }
++
+     /// The device's handle to wake the display's refresh thread ([`ScreenWake`]), given once,
+     /// as the device is made, before the thread asks anything. A screen whose answers to
+     /// [`Screen::mode`], [`Screen::rates`], [`Screen::fixed_rate`], [`Screen::shape_step`] or
+@@ -720,16 +728,16 @@ mod tests {
+     }
+ 
+     /// With a connected state, display 0's room is the whole scanout span, as one display's is,
+-    /// and each later display's is a room of its own in BAR 5, 0x555_0000 bytes, none past the
+-    /// BAR's end: the rooms are those of no count
++    /// and display 1's and 2's are rooms of their own in BAR 5, half of it each, where the largest
++    /// picture of a display of single windows fits: the rooms are those of no count
+     #[test]
+     fn connected_displays_rooms_are_the_whole_span_then_bar_5() {
+-        use crate::wire::{RGFX_DISPLAYS_MAX, RGFX_SCANOUTS_SPAN};
++        use crate::wire::RGFX_SCANOUTS_SPAN;
+         assert_eq!(ScanoutRoom::connected(0), ScanoutRoom::split(0, 1));
+         assert!(!ScanoutRoom::connected(0).fitted);
+-        assert_eq!(RGFX_SCANOUTS_ROOM, 0x555_0000);
++        assert_eq!(RGFX_SCANOUTS_ROOM, 0x800_0000);
+         let mut end = RGFX_SCANOUTS_OFFSET;
+-        for display in 1..RGFX_DISPLAYS_MAX {
++        for display in 1..=2 {
+             let room = ScanoutRoom::connected(display);
+             assert!(room.fitted);
+             assert_eq!(
+@@ -744,8 +752,8 @@ mod tests {
+         assert!(room.holds(room.start, room.bytes));
+         assert!(!room.holds(room.start - 4, 8));
+         assert!(!room.holds(room.start + room.bytes - 4, 8));
+-        assert!(laid_out(6016, 3384) <= room.bytes);
+-        assert!(laid_out(7680, 4320) > room.bytes);
++        assert!(laid_out(7680, 4320) <= room.bytes);
++        assert!(laid_out(8192, 4320) > room.bytes);
+     }
+ 
+     /// A display whose window keeps a shape offers whole numbers of the shape's step alone: its
+@@ -838,7 +846,7 @@ mod tests {
+             offered_modes(mode, &[], 1, true)
+         );
+         let modes = offered_modes_in(mode, &[], ScanoutRoom::connected(2), true);
+-        assert_eq!((modes[0].width, modes[0].height), (6272, 3528));
++        assert_eq!((modes[0].width, modes[0].height), (7680, 4320));
+         for m in &modes {
+             assert!(laid_out(m.width, m.height) <= RGFX_SCANOUTS_ROOM, "{m:?}");
+         }
 diff --git a/crates/reims-vgpu-graphics/src/region.rs b/crates/reims-vgpu-graphics/src/region.rs
 index 277cb1f1f..71dc4f08e 100644
 --- a/crates/reims-vgpu-graphics/src/region.rs
@@ -1072,7 +1863,7 @@ index 4f58de4b7..8e1f8e43a 100644
  
  /// Resets `event` where it is set: takes the signal that woke the sleep. Whether it was set.
 diff --git a/crates/reims-vgpu-graphics/src/wire.rs b/crates/reims-vgpu-graphics/src/wire.rs
-index ff4252d79..6e64b0b10 100644
+index ff4252d79..22ddf3a71 100644
 --- a/crates/reims-vgpu-graphics/src/wire.rs
 +++ b/crates/reims-vgpu-graphics/src/wire.rs
 @@ -742,6 +742,11 @@ pub const RGFX_FEATURE_EXT_SHARED_TEXTURE_NAMES: u32 = 1 << 0;
@@ -1087,6 +1878,21 @@ index ff4252d79..6e64b0b10 100644
  ///
  /// A guest that does not take it gets no image made so over a cached surface's pages, and no
  /// answer. The host offers it where its GPU's memory is its own. The x86-64 and arm64e kexts
+@@ -1227,10 +1232,10 @@ pub const RGFX_SCANOUTS_OFFSET: u64 = 0x4000_0000;
+ /// 0x4000_0000).
+ pub const RGFX_SCANOUTS_SPAN: u64 = 0x1000_0000;
+ /// Each scanout room of displays 1 and up in BAR 5 ([`RGFX_FEATURE_EXT_DISPLAY_CONNECT`]):
+-/// [`RGFX_SCANOUTS_SPAN`] split among the three, rounded down to a multiple of
+-/// [`RGFX_SCANOUT_ROOM_ALIGN`], 85.3 MiB each, whatever the device's count: 6016 x 3384 fits,
+-/// and 7680 x 4320 does not.
+-pub const RGFX_SCANOUTS_ROOM: u64 = 0x555_0000;
++/// half of [`RGFX_SCANOUTS_SPAN`], 128 MiB each, so that 7680 x 4320 fits (WSmacOS's change: a third
++/// of it, for three displays, held 6016 x 3384 at most). A device with a connected state has
++/// three displays at most.
++pub const RGFX_SCANOUTS_ROOM: u64 = 0x800_0000;
+ 
+ // ---------------------------------------------------------------------------
+ // Stage 3: the Metal-call stream (docs/graphics-kext/design.md, "Stage 3 wire
 @@ -3895,10 +3900,15 @@ pub struct RgfxTextureDescriptor {
      /// The four `MTLTextureSwizzle` channels, one byte each, red lowest: Metal's default is
      /// 0x05040302, and 0 is four Zeros, not the default.
@@ -1118,6 +1924,16 @@ index ff4252d79..6e64b0b10 100644
  }
  
  /// [`RgfxSurfaceFacts::ycbcr_matrix`] of a surface with no
+@@ -6335,8 +6347,7 @@ const _: () = {
+     // The scanouts' BAR: three rooms, each the BAR split among them in 64 KiB steps.
+     assert!(
+         RGFX_SCANOUTS_ROOM
+-            == RGFX_SCANOUTS_SPAN / (RGFX_DISPLAYS_MAX as u64 - 1) / RGFX_SCANOUT_ROOM_ALIGN
+-                * RGFX_SCANOUT_ROOM_ALIGN
++            == RGFX_SCANOUTS_SPAN / 2 / RGFX_SCANOUT_ROOM_ALIGN * RGFX_SCANOUT_ROOM_ALIGN
+     );
+     assert!(RGFX_PCI_BAR_SCANOUTS > RGFX_PCI_BAR_DOORBELLS);
+     // Pipeline creates and reflection.
 diff --git a/crates/reims-vgpu-video/examples/d3d12-encode.rs b/crates/reims-vgpu-video/examples/d3d12-encode.rs
 new file mode 100644
 index 000000000..3f19c1323
@@ -11100,7 +11916,7 @@ index 1782251d9..99d9ff3d4 100644
  //! AppKit hands the application every ⌘ chord the shell leaves, and the window takes each before
  //! the menu does (`native/macos/input.rs`); the system's own (⌘Tab, ⌘Space, Mission Control, the
 diff --git a/crates/reims-vgpu-window/src/handle.rs b/crates/reims-vgpu-window/src/handle.rs
-index 5f189aaf2..fb8742c7e 100644
+index 5f189aaf2..b48e95e23 100644
 --- a/crates/reims-vgpu-window/src/handle.rs
 +++ b/crates/reims-vgpu-window/src/handle.rs
 @@ -64,13 +64,15 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -11123,6 +11939,30 @@ index 5f189aaf2..fb8742c7e 100644
      }
  }
  
+@@ -649,12 +651,23 @@ impl Window {
+         }
+         *on = screen;
+         drop(on);
++        self.seen_changed();
++    }
++
++    /// The display looks again at the window ([`Window::watch_screen`]): at its screen, and at
++    /// whether it is seen ([`Window::seen`]).
++    pub(crate) fn seen_changed(&self) {
+         let told = self.screen_told.lock().clone();
+         if let Some(told) = told {
+             told();
+         }
+     }
+ 
++    /// Whether any part of the window shows. One that did not open yet is not seen.
++    pub fn seen(&self) -> bool {
++        self.surface.is_visible()
++    }
++
+     /// Has `told` called at each tell of the window's screen by the OS's side
+     /// ([`Window::is_on`], [`Window::fills`]), once the screen is stored: what the display offers
+     /// its guest follows that screen ([`Window::screen`], [`Window::filled_screen`]), so the
 diff --git a/crates/reims-vgpu-window/src/host.rs b/crates/reims-vgpu-window/src/host.rs
 new file mode 100644
 index 000000000..99854acac
@@ -11595,6 +12435,18 @@ index bf4ce20a1..40caed11c 100644
      FALSE as LRESULT
  }
  
+diff --git a/crates/reims-vgpu-window/src/sdl/shell.rs b/crates/reims-vgpu-window/src/sdl/shell.rs
+index 74204c6b2..ebb3af6d7 100644
+--- a/crates/reims-vgpu-window/src/sdl/shell.rs
++++ b/crates/reims-vgpu-window/src/sdl/shell.rs
+@@ -356,6 +356,7 @@ pub(crate) fn batch_over() {
+                 } else {
+                     shell.window.surface().set_visible(false);
+                 }
++                shell.window.seen_changed();
+             }
+         }
+     });
 diff --git a/crates/reims-vgpu-window/src/switcher.rs b/crates/reims-vgpu-window/src/switcher.rs
 new file mode 100644
 index 000000000..e6b66cd82
@@ -11779,10 +12631,36 @@ index 000000000..e6b66cd82
 +    }
 +}
 diff --git a/crates/reims-vgpu/src/graphics.rs b/crates/reims-vgpu/src/graphics.rs
-index 5a12a2070..cc7526a9f 100644
+index 5a12a2070..fda9fa2ee 100644
 --- a/crates/reims-vgpu/src/graphics.rs
 +++ b/crates/reims-vgpu/src/graphics.rs
-@@ -208,6 +208,8 @@ mod device_info;
+@@ -70,6 +70,7 @@ use parking_lot::{RawRwLock, RwLock};
+ use reims_vgpu_graphics::ops::RgfxCommandBuffer;
+ use reims_vgpu_graphics::region::Region;
+ use reims_vgpu_graphics::snapshot::DisplaySnapshot;
++use reims_vgpu_graphics::wire::RGFX_SCANOUTS_ROOM;
+ use reims_vgpu_graphics::wire::{
+     RGFX_CMD_ARGUMENT_LAYOUT, RGFX_CMD_BUFFER_OVER_PAGES, RGFX_CMD_COMMAND_BUFFER,
+     RGFX_CMD_COMPUTE_PIPELINE_CREATE, RGFX_CMD_DYNAMIC_LIBRARY_CREATE,
+@@ -175,6 +176,8 @@ use crate::graphics::device_info::device_info;
+ use crate::graphics::fault_walk::HostObject;
+ use crate::graphics::present::{Drawing, LetGo, PresentAnswers, PresentQueue};
+ pub use crate::graphics::read::DisplayFrame;
++#[cfg(windows)]
++pub use crate::graphics::cuts::{Cut, CutTarget, Watch};
+ use crate::graphics::read::DisplayRead;
+ use crate::graphics::slow_answers::{
+     CloseFrees, CloseMarks, Freed, ReleaseMarks, Split, answering, writing_back,
+@@ -198,6 +201,8 @@ mod compile;
+ mod completion;
+ mod copy_counts;
+ mod create_waits;
++#[cfg(windows)]
++mod cuts;
+ #[cfg(any(windows, test))]
+ mod d3d_removed;
+ mod decode;
+@@ -208,6 +213,8 @@ mod device_info;
  mod direct;
  #[cfg(windows)]
  mod drawn;
@@ -11791,7 +12669,7 @@ index 5a12a2070..cc7526a9f 100644
  mod every;
  mod fault_walk;
  #[cfg(any(target_os = "linux", windows, test))]
-@@ -216,6 +218,7 @@ mod guest_drivers;
+@@ -216,6 +223,7 @@ mod guest_drivers;
  #[cfg(any(target_os = "linux", windows))]
  mod nvidia;
  mod present;
@@ -11799,7 +12677,7 @@ index 5a12a2070..cc7526a9f 100644
  mod read;
  mod rt_window;
  mod sink;
-@@ -297,12 +300,13 @@ pub type ScanoutWrittenFn = Arc<dyn Fn(u32, Option<(u64, u64)>) -> bool + Send +
+@@ -297,12 +305,13 @@ pub type ScanoutWrittenFn = Arc<dyn Fn(u32, Option<(u64, u64)>) -> bool + Send +
  
  /// Whether the device offers `DOORBELL_ASKS`, on which it routes its queues' plain doorbells to
  /// the host ([`GraphicsCallbacks::route_doorbell`]): where the host gives the route function, on
@@ -11815,7 +12693,36 @@ index 5a12a2070..cc7526a9f 100644
  }
  
  /// A graphics device's callbacks. `raise_interrupt` is called on the thread that posts the event
-@@ -668,8 +672,7 @@ fn pool_source<P: ApiPlatform>(
+@@ -537,7 +546,10 @@ fn display_count(config: &GraphicsConfig) -> Result<usize, Error> {
+         return Err(Error::InvalidArgument);
+     }
+     let count = count as usize;
+-    let windows = if config.window.is_some() {
++    // WSmacOS's change: with a connected state, displays 1 and up may have no window beside
++    // display 0's. The host shows cuts of them (`cuts`), at their headless modes.
++    let bare = config.connected_displays.is_some() && config.display_windows.is_empty();
++    let windows = if config.window.is_some() && !bare {
+         count - 1
+     } else {
+         0
+@@ -545,7 +557,7 @@ fn display_count(config: &GraphicsConfig) -> Result<usize, Error> {
+     if config.display_windows.len() != windows {
+         return Err(Error::InvalidArgument);
+     }
+-    if config.window.is_none()
++    if (config.window.is_none() || bare)
+         && let Some(modes) = &config.headless_modes
+         && modes.len() != count
+     {
+@@ -553,6 +565,7 @@ fn display_count(config: &GraphicsConfig) -> Result<usize, Error> {
+     }
+     if let Some(mask) = config.connected_displays
+         && (count < 2
++            || (count - 1) as u64 * RGFX_SCANOUTS_ROOM > RGFX_SCANOUTS_SPAN
+             || mask & 1 == 0
+             || mask >> count != 0
+             || config.guest_arch != GuestArch::X86_64)
+@@ -668,8 +681,7 @@ fn pool_source<P: ApiPlatform>(
  /// Why the device offers the guest no Shared pool, of a device whose host gave it addresses for
  /// one (`given`, [`GraphicsConfig::pool`]) and whose GPU's memory heaps took a range of them
  /// (`ranged`, [`pool_range`]); `None` where it offers one. The device writes it once, at its
@@ -11825,7 +12732,17 @@ index 5a12a2070..cc7526a9f 100644
  /// machine that is neither a PC machine (an x86 target whose PCI host answers `pci-hole64-end`)
  /// nor vmapple, on a vmapple machine whose room is 0, and on a PC machine where no whole GiB of
  /// addresses lies from the end of the PCI host's 64-bit window to the top quarter of the guest's
-@@ -943,8 +946,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -714,6 +726,9 @@ pub struct GraphicsDevice<P: ApiPlatform = DefaultPlatform> {
+     platform: PhantomData<fn() -> P>,
+     /// What a device made to load a snapshot puts off until its load.
+     awaits: Awaits<P>,
++    /// The draws of the displays' cuts, display `i`'s at index `i`.
++    #[cfg(windows)]
++    cuts: cuts::Draws<P>,
+ }
+ 
+ /// What a device made to load a snapshot ([`GraphicsConfig::loads_snapshot`]) puts off until the
+@@ -943,8 +958,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
              // The one line of a device with no pool, whatever kept it from one.
              if let Some(why) = no_pool(config.pool.is_some(), shared_pool.is_some()) {
                  log::warn!(
@@ -11835,7 +12752,7 @@ index 5a12a2070..cc7526a9f 100644
                  );
              }
              // `Managed` resources are one copy where the platform answers that the GPU shares the
-@@ -995,8 +997,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -995,8 +1009,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
              // those a host does not always offer.
              let when = |offered: bool, bits: u64| if offered { bits } else { 0 };
              let view_imports = platform.view_imports();
@@ -11845,7 +12762,7 @@ index 5a12a2070..cc7526a9f 100644
                  | RGFX_FEATURE_ICB_SLOTS_IN_PAGES
                  | RGFX_FEATURE_READ_ONLY_PAGES
                  | RGFX_FEATURE_UNCHANGING_PAGES
-@@ -1010,6 +1011,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1010,6 +1023,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
                      view_imports.is_some() && !platform.imports_write_pages(),
                      u64::from(RGFX_FEATURE_IMPORT_ADDRESSES_LATER),
                  );
@@ -11859,7 +12776,7 @@ index 5a12a2070..cc7526a9f 100644
              let features = u64::from(RGFX_FEATURE_CB_SUBMITTED)
                  | u64::from(RGFX_FEATURE_QUIET_SCHEDULED)
                  | u64::from(RGFX_FEATURE_SURFACE_ORDER)
-@@ -1056,7 +1064,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1056,7 +1076,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
                  )
                  | when(meshes, u64::from(RGFX_FEATURE_MESH_PIPELINES))
                  // A `Managed` buffer at its CPU copy's address ([`managed_at_copy`]).
@@ -11868,7 +12785,7 @@ index 5a12a2070..cc7526a9f 100644
                  | when(
                      pool_ledger.is_some(),
                      RGFX_FEATURE_POOL | RGFX_FEATURE_POOL_ADDRESSES,
-@@ -1078,14 +1086,14 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1078,14 +1098,14 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
              // (**measured** on a MacBook Pro's UHD 630, docs/graphics-kext/design.md, Decided
              // 14): its textures over the surfaces the GPU draws and the CPU never locks (the
              // compositor's) lie in its own memory rather than over the guest's pages. A platform
@@ -11886,7 +12803,7 @@ index 5a12a2070..cc7526a9f 100644
              } else {
                  0
              };
-@@ -1248,8 +1256,9 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1248,8 +1268,9 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
                      let mut decoders =
                          (video.guest_decoder_list()).unwrap_or_else(|| vt_decoders(&caps));
                      decoders.extend(video.guest_av1().map(|_| av1::vt_decoder()));
@@ -11897,7 +12814,25 @@ index 5a12a2070..cc7526a9f 100644
                      vt = paravirt::Host::with_backend(decoders, Arc::new(backend), runtime);
                      if !encoders.is_empty() {
                          let backend = vt::VtEncoderBackend::new(
-@@ -1613,6 +1622,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1386,6 +1407,8 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+                 Some(first) => std::iter::once(first)
+                     .chain(config.display_windows)
+                     .map(Some)
++                    .chain(std::iter::repeat_with(|| None))
++                    .take(count)
+                     .collect(),
+                 None => (0..count).map(|_| None).collect(),
+             };
+@@ -1539,6 +1562,8 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+                     blocks: AtomicBool::new(config.loads_snapshot),
+                     video: Mutex::new(awaited_video),
+                 },
++                #[cfg(windows)]
++                cuts: cuts::Draws::new(count),
+             })
+         })
+     }
+@@ -1613,6 +1638,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
          }
      }
  
@@ -11911,7 +12846,7 @@ index 5a12a2070..cc7526a9f 100644
      /// The region's first byte: BAR 2's memory, which the host maps into the guest, write-back.
      /// It stays mapped until the device and its window's GPU work have ended.
      pub fn region_base(&self) -> *mut u8 {
-@@ -1962,6 +1978,20 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1962,6 +1994,20 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
          entry::run(|| self.device.reset());
      }
  
@@ -11932,7 +12867,37 @@ index 5a12a2070..cc7526a9f 100644
      /// Where the guest last put display `display`'s cursor's hot spot, in the display's pixels,
      /// each axis kept to 0 to 65535: (0, 0) before it moved it, after a reset, and for a display at
      /// or past the device's count. The host reads it at its `cursor_move`
-@@ -5941,6 +5971,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -3221,6 +3267,9 @@ pub(crate) struct Presented<P: Platform> {
+     /// The display's view of the copy it shows, or showed last, by which a release finds that
+     /// copy among the textures it showed before (`retired`) ([`Self::copy_for_release`]).
+     copy_view: Mutex<Weak<ShownView<P>>>,
++    /// Who is told of each change of what it shows ([`Self::changed`]), for the display's cuts.
++    #[cfg(windows)]
++    watch: Mutex<Option<cuts::Watch>>,
+ }
+ 
+ /// For the tests: the timing lines' clock stays at 0.
+@@ -3250,6 +3299,8 @@ impl<P: Platform> Presented<P> {
+             color: Mutex::new((0, Arc::default())),
+             copies: OnceLock::new(),
+             copy_view: Mutex::new(Weak::new()),
++            #[cfg(windows)]
++            watch: Mutex::new(None),
+         }
+     }
+ 
+@@ -3258,6 +3309,10 @@ impl<P: Platform> Presented<P> {
+     /// read of the display (`read`'s module doc, "Which frame") that counted before it looks again.
+     fn changed(&self) {
+         self.changes.fetch_add(1, Ordering::Release);
++        #[cfg(windows)]
++        if let Some(watch) = self.watch.lock().as_ref() {
++            watch();
++        }
+     }
+ 
+     /// The count of the changes ([`Self::changed`]).
+@@ -5941,6 +5996,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
      ) {
          entry::run(|| {
              let creating = Creating::of(&job, ticket);
@@ -11940,7 +12905,7 @@ index 5a12a2070..cc7526a9f 100644
              let again = if remade { None } else { job.again() };
              let (compiled, fill) = stage::making(|| compile_refusing::<P>(&self.device, job));
              match (fill, again) {
-@@ -5958,7 +5989,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -5958,7 +6014,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
                      if remade && compiled.is_refused() {
                          reims_vgpu_vulkan::answer::count_kind(compile::HELD_CREATE_REFUSED);
                      }
@@ -11949,7 +12914,7 @@ index 5a12a2070..cc7526a9f 100644
                  }
              }
          });
-@@ -6001,6 +6032,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6001,6 +6057,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
              return;
          }
          let what = again.what().to_owned();
@@ -11957,7 +12922,7 @@ index 5a12a2070..cc7526a9f 100644
          let me = Arc::clone(self);
          let settle = move || {
              if end == FillEnd::Filled && me.pending.live(creating.ticket) {
-@@ -6012,7 +6044,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6012,7 +6069,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
                      if end != FillEnd::Filled {
                          reims_vgpu_vulkan::answer::count_kind(compile::HELD_CREATE_REFUSED);
                      }
@@ -11966,7 +12931,7 @@ index 5a12a2070..cc7526a9f 100644
                  });
              }
          };
-@@ -6027,11 +6059,13 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6027,11 +6084,13 @@ impl<P: ApiPlatform> GraphicsControl<P> {
      /// current thread ([`Self::post_reply`]) so ring 0 unblocks immediately, then submitting
      /// [`Self::store_made`] (driver `finish` + table insert) as a lower-priority [`CompileKind::Finish`]
      /// job so synchronous pipeline replies never wait behind unreferenced `vkCreate*Pipelines` work.
@@ -11980,7 +12945,7 @@ index 5a12a2070..cc7526a9f 100644
      ) {
          self.post_reply(&compiled, creating, poster);
          if compiled.is_refused() || !self.pending.live(creating.ticket) {
-@@ -6043,7 +6077,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6043,7 +6102,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
          let me = Arc::clone(self);
          let store: crate::graphics::compile::CompileJob =
              Box::new(move || entry::run(|| me.store_made(compiled, creating)));
@@ -11989,7 +12954,7 @@ index 5a12a2070..cc7526a9f 100644
              store();
          }
      }
-@@ -7418,23 +7452,28 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
+@@ -7418,23 +7477,28 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
  
  /// The decoders and encoders VideoToolbox's paravirtual path lists to a guest of `arch`, of the
  /// host's `decoders` and `encoders`: an arm64 guest's every one, as its hardware video takes this
@@ -12024,7 +12989,29 @@ index 5a12a2070..cc7526a9f 100644
          GuestArch::X86_64 => (Vec::new(), Vec::new()),
      }
  }
-@@ -8388,13 +8427,16 @@ fn scanout_sink<P: ApiPlatform>(
+@@ -7947,6 +8011,10 @@ impl Screen for ScreenSlot {
+         self.state.lock().screen.mode()
+     }
+ 
++    fn seen(&self) -> bool {
++        self.state.lock().screen.seen()
++    }
++
+     fn watch(&self, wake: ScreenWake) {
+         let state = self.state.lock();
+         if self.wake.set(wake.clone()).is_ok() {
+@@ -8279,6 +8347,10 @@ impl Screen for WindowScreen {
+         reims_vgpu_window::env::settings().refresh_mhz
+     }
+ 
++    fn seen(&self) -> bool {
++        self.window.seen()
++    }
++
+     /// Its mode changes with the drawable the window last drew into ([`Shown::drawn`]) and with
+     /// the host screen the window is on (`Window::watch_screen`): each wakes the display's
+     /// refresh thread.
+@@ -8388,13 +8460,16 @@ fn scanout_sink<P: ApiPlatform>(
  }
  
  /// `SURFACE_CACHE_EVERY` where the platform caches every surface in the per-shape form (`shapes`,
@@ -12048,7 +13035,7 @@ index 5a12a2070..cc7526a9f 100644
          RGFX_FEATURE_SURFACE_CACHE_EVERY
      } else {
          0
-@@ -8402,17 +8444,17 @@ fn cache_every(shapes: bool, pool: bool) -> u64 {
+@@ -8402,17 +8477,17 @@ fn cache_every(shapes: bool, pool: bool) -> u64 {
  }
  
  /// `MANAGED_AT_COPY` where the GPU shares the CPU's memory (`unified`), the platform keeps a pin
@@ -12173,6 +13160,189 @@ index 84e38c1bf..a83900b12 100644
  }
  
  /// Logs, where the compile lines are on ([`made_line_on`]), a command buffer's wait on its lane
+diff --git a/crates/reims-vgpu/src/graphics/cuts.rs b/crates/reims-vgpu/src/graphics/cuts.rs
+new file mode 100644
+index 000000000..0f4b8145f
+--- /dev/null
++++ b/crates/reims-vgpu/src/graphics/cuts.rs
+@@ -0,0 +1,177 @@
++//! Cuts of a display, WSmacOS's addition: a host that shows each window of the guest in a window
++//! of its own gives the guest a display nobody sees, lays the guest's windows beside each other on
++//! it, and asks for the part of the picture under each of them.
++//!
++//! **A target** ([`CutTarget`]) is a Direct3D 11 texture of the host's, shared by an NT handle, on
++//! the GPU the library draws on. A cut draws into it by the display's own draw (`sink`), a pixel to
++//! a pixel, so the picture never leaves the GPU and is copied once.
++//!
++//! **When.** The host is told of each change of what the display shows
++//! ([`GraphicsDevice::watch_display`]), on the thread that shows it, and asks for its cuts from a
++//! thread of its own ([`GraphicsDevice::cut`]). It touches a target again once the cut is done:
++//! no lock is shared between the two APIs.
++//!
++//! **The presents** are held as a window's draw holds them, so the guest writes into a surface
++//! only once the cuts of it have read it.
++
++use std::os::windows::io::BorrowedHandle;
++use std::sync::{Arc, OnceLock};
++
++use reims_vgpu_graphics::ScrollStep;
++use reims_vgpu_graphics::wire::RGFX_SCROLL_PHASE_NONE;
++use reims_vgpu_vulkan::core::platform::command::{CommandBuffer as _, CompletedInfo};
++use reims_vgpu_vulkan::core::platform::device::GpuDevice as _;
++use reims_vgpu_vulkan::core::platform::resource::{D3d11PlaneDesc, ImportedSurfaceMemory};
++use reims_vgpu_vulkan::core::platform::types::CommandBufferStatus;
++use reims_vgpu_vulkan::core::raise::OnFault;
++
++use super::GraphicsDevice;
++use super::sink::ScanoutDraw;
++use crate::Error;
++use crate::entry::{self, no_catch};
++use crate::platform::ApiPlatform;
++
++/// Who is told that a display shows something else. It runs on the platform's thread that shows a
++/// present: it waits for nothing and calls nothing of the library's.
++pub type Watch = Arc<dyn Fn() + Send + Sync>;
++
++/// `MTLPixelFormatBGRA8Unorm`, a target's format.
++const FORMAT: u64 = 80;
++/// `MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget`.
++const USAGE: u64 = 0x1 | 0x4;
++
++/// Each display's draw of its cuts, made at the first; `None` within where the platform refused it.
++pub(super) struct Draws<P: ApiPlatform>(Vec<OnceLock<Option<ScanoutDraw<P>>>>);
++
++impl<P: ApiPlatform> Draws<P> {
++    pub(super) fn new(count: usize) -> Draws<P> {
++        Draws((0..count).map(|_| OnceLock::new()).collect())
++    }
++}
++
++/// A texture of the host's that cuts are drawn into.
++pub struct CutTarget<P: ApiPlatform> {
++    texture: P::Texture,
++    /// The import the texture lies in.
++    _memory: Arc<dyn ImportedSurfaceMemory>,
++}
++
++/// One cut: the pixels of the display from column `x` and row `y`, as many as `target` has.
++pub struct Cut<'a, P: ApiPlatform> {
++    /// Where it is drawn.
++    pub target: &'a CutTarget<P>,
++    /// The first column.
++    pub x: u64,
++    /// The first row.
++    pub y: u64,
++}
++
++impl<P: ApiPlatform> GraphicsDevice<P> {
++    /// Has `watch` told of each change of what display `display` shows, in place of the one told
++    /// before, which is not called any more once this returns; `None` for nobody.
++    pub fn watch_display(&self, display: u32, watch: Option<Watch>) -> Result<(), Error> {
++        let presented =
++            (self.plugs.presented.get(display as usize)).ok_or(Error::InvalidArgument)?;
++        let before = std::mem::replace(&mut *presented.watch.lock(), watch);
++        drop(before);
++        Ok(())
++    }
++
++    /// A target over the Direct3D 11 texture `handle` names: BGRA8, `width` by `height`, of one
++    /// level, made with `bind_flags`, a render target's and a shader resource's, and shared by an
++    /// NT handle without a keyed mutex.
++    pub fn cut_target(
++        &self,
++        handle: BorrowedHandle<'_>,
++        (width, height): (u32, u32),
++        bind_flags: u32,
++    ) -> Result<CutTarget<P>, Error> {
++        entry::run(|| {
++            let device = (self.plugs.platform.metal_device(None)).ok_or(Error::Metal)?;
++            let plane = D3d11PlaneDesc {
++                handle,
++                image_format: FORMAT,
++                pixel_format: FORMAT,
++                width: u64::from(width),
++                height: u64::from(height),
++                usage: USAGE,
++                bind_flags,
++            };
++            let made = no_catch(device.import_d3d11_surface(OnFault::Die, &[plane]));
++            let mut made = made.ok_or(Error::Metal)?;
++            let texture = made.planes.pop().ok_or(Error::Metal)?;
++            Ok(CutTarget {
++                texture,
++                _memory: made.memory,
++            })
++        })
++    }
++
++    /// Draws `cuts` of what display `display` shows now, and calls `done` once the GPU has, on a
++    /// thread of the platform's: with the size of the display's picture, past whose edges no cut
++    /// is drawn, or `None` where the GPU ended the draw with an error. False, with `done` dropped,
++    /// where there is nothing to draw: the display shows nothing, is asleep, or the platform
++    /// refused the draw.
++    pub fn cut(
++        &self,
++        display: u32,
++        cuts: &[Cut<'_, P>],
++        done: Box<dyn FnOnce(Option<(u64, u64)>) + Send>,
++    ) -> Result<bool, Error> {
++        entry::run(|| {
++            let at = display as usize;
++            let plugs = &self.plugs;
++            let (Some(draw), Some(slot), Some(presented)) = (
++                self.cuts.0.get(at),
++                plugs.slots.get(at),
++                plugs.presented.get(at),
++            ) else {
++                return Err(Error::InvalidArgument);
++            };
++            let draw = draw.get_or_init(|| {
++                let platform = Arc::clone(&plugs.platform);
++                ScanoutDraw::new(platform, &plugs.region, &slot.shown, presented)
++            });
++            let draw = draw.as_ref().ok_or(Error::Metal)?;
++            let drawn = draw.scoped(|| {
++                let targets = cuts.iter().map(|cut| (&cut.target.texture, (cut.x, cut.y)));
++                let (command_buffer, presents, frame) = draw.encode_cuts(targets)?;
++                presents.after(&command_buffer);
++                let ended = Box::new(move |info: CompletedInfo| {
++                    let completed = info.status == CommandBufferStatus::COMPLETED;
++                    done(completed.then_some(frame));
++                });
++                no_catch(command_buffer.add_completed_handler(OnFault::Die, ended));
++                no_catch(command_buffer.commit(OnFault::Die));
++                Some(())
++            });
++            Ok(drawn.is_some())
++        })
++    }
++
++    /// The host's pointer is over display `display`, at its pixel (`x`, `y`) with `buttons` held:
++    /// the guest moves its cursor onto that display, as for the pointer of a window of the
++    /// library's. Whether the position goes on to the guest's pointing device now.
++    pub fn pointer_at(&self, display: u32, x: i32, y: i32, buttons: u32) -> bool {
++        self.device.pointer_link().pointer_at(display, x, y, buttons)
++    }
++
++    /// The host's wheel turned over a cut, `up` and `right`: whole notches, or, where `fine`,
++    /// 1/256 points, which the guest scrolls as a trackpad's. Whether the guest takes it.
++    pub fn scroll(&self, up: i32, right: i32, fine: bool) -> bool {
++        let (whole, points) = if fine {
++            ((0, 0), (up, right))
++        } else {
++            ((up, right), (0, 0))
++        };
++        self.device.pointer_link().scroll(ScrollStep {
++            notches: whole,
++            fine: points,
++            glide: !fine,
++            end: false,
++            coast: false,
++            phase: RGFX_SCROLL_PHASE_NONE,
++            momentum: RGFX_SCROLL_PHASE_NONE,
++        })
++    }
++}
 diff --git a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs b/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
 index 14cc3acf6..a43ca96da 100644
 --- a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
@@ -14467,6 +15637,167 @@ index 000000000..3e5183f17
 +        assert_eq!(priority(), 0);
 +    }
 +}
+diff --git a/crates/reims-vgpu/src/graphics/sink.rs b/crates/reims-vgpu/src/graphics/sink.rs
+index 8807deb3f..07d1c3b3a 100644
+--- a/crates/reims-vgpu/src/graphics/sink.rs
++++ b/crates/reims-vgpu/src/graphics/sink.rs
+@@ -711,6 +711,9 @@ struct Strip<'a, P: Platform> {
+     pipeline: &'a P::RenderPipeline,
+     /// The binds of the pipeline's fragment function, in their order.
+     binds: Vec<RenderCmd<'a, P>>,
++    /// The frame's columns and rows left of and above the place it is drawn at: none but in a
++    /// cut ([`ScanoutDraw::encode_cuts`]).
++    from: (u64, u64),
+ }
+ 
+ /// The strip's positions and texture coordinates.
+@@ -1609,6 +1612,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+                     texture: Some(surface),
+                     index: 0,
+                 }],
++                from: (0, 0),
+             };
+             self.strip_pass(&command_buffer, texture, place, strip, recorded)?;
+             return Some(command_buffer);
+@@ -1622,11 +1626,103 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+             table,
+             texture,
+             place,
++            (0, 0),
+             recorded,
+         )?;
+         Some(command_buffer)
+     }
+ 
++    /// WSmacOS's addition (`super::cuts`): a command buffer, not committed, that draws of what
++    /// the display shows the part from column and row `from` of its frame into each texture of
++    /// `cuts`, a pixel to a pixel, all of the texture, with the presents it holds as
++    /// [`Self::encode`]'s. What of a cut lies outside the frame stays black, and with the frame's
++    /// size the host knows which part that is: it knows the display's mode later than the guest at
++    /// a change of it. `None` while the display shows nothing or its panel is off, and where the
++    /// platform refuses the draw or a part of it.
++    #[cfg(windows)]
++    pub(crate) fn encode_cuts<'t>(
++        &self,
++        cuts: impl Iterator<Item = (&'t P::Texture, (u64, u64))>,
++    ) -> Option<(P::CommandBuffer, DrawnPresents<P>, (u64, u64))>
++    where
++        P: 't,
++    {
++        self.scoped(|| {
++            self.forget_if_recovered();
++            if self.shown.asleep() {
++                return None;
++            }
++            let presents = self.presented.drawn();
++            let color = self.presented.color();
++            let color = (!color.1.is_identity()).then_some(&color);
++            let shown = self.presented.shown();
++            let over_scanout;
++            let (surface, hold) = match &shown {
++                Some((surface, view, hold)) => (view.of(surface)?, Some(Arc::clone(hold))),
++                None => {
++                    let scanout = (*self.shown.scanout.lock())?;
++                    over_scanout = self.scanout_texture(&scanout)?;
++                    (&over_scanout, None)
++                }
++            };
++            let frame = (surface.width(), surface.height());
++            let converter = self.converter()?;
++            let command_buffer = no_catch(self.queue.command_buffer(OnFault::Die))?;
++            let mut recorded = Encoded::RECORDED;
++            for (texture, from) in cuts {
++                // What lies past the frame's edges stays black.
++                let within = |from: u64, size: u64, frame: u64| size.min(frame.saturating_sub(from));
++                let size = (
++                    within(from.0, texture.width(), frame.0),
++                    within(from.1, texture.height(), frame.1),
++                );
++                if size.0 == 0 || size.1 == 0 {
++                    continue;
++                }
++                let place = ImagePlace {
++                    region: PixelRect {
++                        x: 0,
++                        y: 0,
++                        width: size.0,
++                        height: size.1,
++                    },
++                    cut: (frame.0 - size.0, frame.1 - size.1),
++                };
++                if let Some(color) = color {
++                    self.encode_color_draw(
++                        &command_buffer,
++                        color,
++                        surface,
++                        None,
++                        texture,
++                        place,
++                        from,
++                        &mut recorded,
++                    )?;
++                    continue;
++                }
++                let strip = Strip {
++                    converter: &converter,
++                    pipeline: &converter.pipeline(
++                        &self.device,
++                        Drawn::Frame,
++                        texture.pixel_format(),
++                    )?,
++                    binds: vec![RenderCmd::SetFragmentTexture {
++                        texture: Some(surface),
++                        index: 0,
++                    }],
++                    from,
++                };
++                self.strip_pass(&command_buffer, texture, place, strip, &mut recorded)?;
++            }
++            if !recorded.recorded() {
++                return frame_refused();
++            }
++            Some((command_buffer, presents.over(hold), frame))
++        })
++    }
++
+     /// The colour's buffers for `color`, the colour of `changes` changes, made again where the
+     /// colour changed since the last made; `None` where the platform refuses one.
+     fn color_buffers(&self, changes: u64, color: &DisplayColor) -> Option<ColorBuffers<P>> {
+@@ -1756,6 +1852,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+             None,
+             &texture,
+             whole.into(),
++            (0, 0),
+             &mut recorded,
+         );
+         if !recorded.recorded() {
+@@ -1866,6 +1963,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+         table: Option<&P::Texture>,
+         texture: &P::Texture,
+         place: ImagePlace,
++        from: (u64, u64),
+         recorded: &mut Encoded,
+     ) -> Option<()> {
+         let converter = self.converter()?;
+@@ -1899,6 +1997,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+             converter: &converter,
+             pipeline: &pipeline,
+             binds,
++            from,
+         };
+         self.strip_pass(command_buffer, texture, place, strip, recorded)
+     }
+@@ -1925,8 +2024,8 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+         let at = place.image();
+         #[expect(clippy::as_conversions, reason = "pixel counts far below 2^52")]
+         let viewport = MtlViewport {
+-            origin_x: at.x as f64,
+-            origin_y: at.y as f64,
++            origin_x: at.x as f64 - strip.from.0 as f64,
++            origin_y: at.y as f64 - strip.from.1 as f64,
+             width: at.width as f64,
+             height: at.height as f64,
+             znear: 0.0,
 diff --git a/crates/reims-vgpu/src/graphics/tests.rs b/crates/reims-vgpu/src/graphics/tests.rs
 index ae4aecec9..ecc5a163d 100644
 --- a/crates/reims-vgpu/src/graphics/tests.rs
@@ -14839,10 +16170,19 @@ index 28103d9b5..b5db2b8c7 100644
  }
  
 diff --git a/crates/reims-vgpu/src/lib.rs b/crates/reims-vgpu/src/lib.rs
-index 06ed3c19a..eeeea6934 100644
+index 06ed3c19a..3f86d874c 100644
 --- a/crates/reims-vgpu/src/lib.rs
 +++ b/crates/reims-vgpu/src/lib.rs
-@@ -58,10 +58,14 @@ pub use pool::{BLOCK_LEN, PIECE_ALIGN, PoolAddFn, PoolConfig, PoolRemoveFn, RELE
+@@ -47,6 +47,8 @@ mod window;
+ 
+ pub use cursor::{CursorGlyph, CursorGlyphFn, CursorMoveFn, CursorShowFn};
+ pub use error::Error;
++#[cfg(windows)]
++pub use graphics::{Cut, CutTarget, Watch};
+ pub use graphics::{
+     DisplayFrame, GraphicsCallbacks, GraphicsConfig, GraphicsDevice, GraphicsRaiseFn,
+     GraphicsRouteDoorbellFn, GraphicsRouteDoorbellPageFn, GraphicsVideo, GraphicsVideoSession,
+@@ -58,10 +60,14 @@ pub use pool::{BLOCK_LEN, PIECE_ALIGN, PoolAddFn, PoolConfig, PoolRemoveFn, RELE
  pub use refused::Refused;
  pub use reims_vgpu_graphics::RawDoorbell;
  pub use reims_vgpu_vulkan::RtPlatform;

@@ -1,5 +1,6 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "apps/MacApps.h"
+#include "apps/IconFile.h"
 #include "guest/Remote.h"
 #include "support/Handle.h"
 #include "support/Json.h"
@@ -108,9 +109,8 @@ std::vector<App> Known(const fs::path& machine) {
 
 Result<std::vector<App>> Ask(const fs::path& machine, bool icons, std::stop_token stop) {
     std::wstring here;  // the icons that Windows has
-    std::error_code ignored;
     for (const App& app : Known(machine))
-        if (fs::exists(app.icon, ignored)) here += app.id + L" " + app.version + L"\n";
+        if (IsLarge(app.icon)) here += app.id + L" " + app.version + L"\n";
     const auto answer = Guest::RunInMac({.line = Guest::ScriptLine(L"osascript -l JavaScript -e", EmbeddedText(IDR_APPS), {here, icons ? L"" : L"names"}), .root = false, .terminal = {}, .open = {}, .patient = true}, {}, stop);
     if (!answer) return Fail(answer.error());
     const auto list = Json::Parse(answer->out);
@@ -127,6 +127,8 @@ const App* Find(const std::vector<App>& apps, std::wstring_view what) {
 }
 
 Result<> Open(std::wstring_view what) { return Do({.line = {}, .root = false, .terminal = {}, .open = std::wstring(what)}); }
+
+Result<> OpenApart(std::wstring_view app) { return Do({.line = {}, .root = false, .terminal = {}, .open = std::wstring(app), .patient = true, .apart = true}); }
 
 Result<> ShowInFinder(const App& app) { return Do({.line = L"open -R " + Guest::Quote(app.path), .root = false, .terminal = {}, .open = {}, .patient = true}); }
 

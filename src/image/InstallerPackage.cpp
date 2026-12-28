@@ -1,13 +1,8 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "image/InstallerPackage.h"
+#include "image/Xar.h"
 #include "image/Xz.h"
 #include "support/Text.h"
-extern "C" {
-#include <puff.h>
-}
-#include <shlwapi.h>
-#include <wrl/client.h>
-#include <xmllite.h>
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -15,13 +10,9 @@ extern "C" {
 #include <optional>
 #include <string>
 
-#pragma comment(lib, "xmllite.lib")
-#pragma comment(lib, "shlwapi.lib")
-
 namespace WM::Image {
 namespace {
 
-using Microsoft::WRL::ComPtr;
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::size_t kPayloadLimit = std::size_t{1} << 30;  // today 55 MB unpacked
@@ -37,41 +28,6 @@ std::optional<std::uint64_t> Octal(std::string_view digits) {
     std::uint64_t value = 0;
     const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value, 8);
     return error == std::errc{} && end == digits.data() + digits.size() ? std::optional(value) : std::nullopt;
-}
-
-// The files of a xar table of contents that have data: name, offset in the heap, length.
-struct Entry {
-    std::wstring name;
-    ByteRange range;
-};
-std::vector<Entry> Entries(const Bytes& xml) {
-    std::vector<Entry> list;
-    ComPtr<IStream> stream;
-    stream.Attach(SHCreateMemStream(xml.data(), static_cast<UINT>(xml.size())));
-    ComPtr<IXmlReader> reader;
-    if (!stream || FAILED(CreateXmlReader(IID_PPV_ARGS(reader.GetAddressOf()), nullptr)) ||
-        FAILED(reader->SetProperty(XmlReaderProperty_DtdProcessing, DtdProcessing_Prohibit)) || FAILED(reader->SetInput(stream.Get())))
-        return list;
-    std::vector<std::wstring> path;
-    XmlNodeType type{};
-    while (reader->Read(&type) == S_OK) {
-        const wchar_t* text = nullptr;
-        if (type == XmlNodeType_Element) {
-            reader->GetLocalName(&text, nullptr);
-            path.emplace_back(text);
-            if (path.back() == L"file") list.emplace_back();
-            if (reader->IsEmptyElement()) path.pop_back();
-        } else if (type == XmlNodeType_EndElement && !path.empty()) {
-            path.pop_back();
-        } else if (type == XmlNodeType_Text && path.size() >= 2 && !list.empty()) {
-            reader->GetValue(&text, nullptr);
-            const std::wstring &leaf = path.back(), &parent = path[path.size() - 2];
-            if (leaf == L"name" && parent == L"file") list.back().name = text;
-            if (leaf == L"offset" && parent == L"data") list.back().range.offset = std::wcstoull(text, nullptr, 10);
-            if (leaf == L"length" && parent == L"data") list.back().range.length = std::wcstoull(text, nullptr, 10);
-        }
-    }
-    return list;
 }
 
 void Header(Bytes& tar, std::string_view name, unsigned mode, std::uint64_t size, std::uint64_t time, char type, std::string_view link) {
@@ -125,21 +81,12 @@ Result<InstallerPackage> InstallerPackage::Open(const std::filesystem::path& fil
     InstallerPackage package;
     package.m_file.reset(CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!package.m_file) return Fail(ErrorText(file.wstring(), GetLastError()));
-    const auto header = package.Read({0, 28});
-    if (!header) return Fail(header.error());
-    const std::uint8_t* h = header->data();
-    if (Big<std::uint32_t>(h) != 0x78617221) return Broken();  // "xar!"
-    const std::uint64_t size = Big<std::uint16_t>(h + 4), packed = Big<std::uint64_t>(h + 8), unpacked = Big<std::uint64_t>(h + 16);
-    if (packed < 6 || packed > 1u << 24 || unpacked > 1u << 26) return Broken();
-    const auto table = package.Read({size, packed});
-    if (!table) return Fail(table.error());
-    Bytes xml(static_cast<std::size_t>(unpacked));
-    unsigned long length = static_cast<unsigned long>(unpacked), source = static_cast<unsigned long>(packed - 2);
-    if (puff(xml.data(), &length, table->data() + 2, &source) != 0 || length != unpacked) return Broken();  // behind the zlib header
+    const auto whole = ReadableFile::Open(file);
+    const auto entries = whole ? ReadXar(**whole) : std::nullopt;
+    if (!entries) return Broken();
     bool image = false;
-    for (const Entry& entry : Entries(xml)) {
-        const ByteRange range{entry.range.offset + size + packed, entry.range.length};
-        if (entry.name == L"Payload") package.m_payload = range;
+    for (const XarEntry& entry : *entries) {
+        if (entry.name == L"Payload") package.m_payload = {entry.offset, entry.length};
         if (entry.name == L"SharedSupport.dmg") image = true;
     }
     if (!package.m_payload.length || !image) return Broken();

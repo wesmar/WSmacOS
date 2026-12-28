@@ -73,22 +73,16 @@ std::wstring ShellPipe() {
     return std::format(LR"(\\.\pipe\WSmacOS-shell-{})", session);
 }
 
-std::wstring Quote(std::wstring_view text) {
-    std::wstring quoted = L"'";
-    for (const wchar_t c : text) c == L'\'' ? quoted += L"'\\''" : quoted += c;
-    return quoted + L"'";
-}
-
 namespace {
 
 bool IsAddress(std::wstring_view what) { return what.starts_with(L"http://") || what.starts_with(L"https://"); }
+
+}  // namespace
 
 bool IsIdentifier(std::wstring_view what) {
     return what.contains(L'.') && what.front() != L'.' && what.front() != L'-' &&
            std::ranges::all_of(what, [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || c == L'.' || c == L'-' || c == L'_'; });
 }
-
-}  // namespace
 
 bool CanOpen(std::wstring_view what) {
     return !what.empty() && what.size() < 4096 && what.find_first_of(std::wstring_view(L"\0\r\n", 3)) == what.npos && (IsAddress(what) || IsIdentifier(what) || (what.front() == L'/' && what.ends_with(L".app")));
@@ -110,6 +104,7 @@ std::string StartRequest::Write() const {
     Json::Object request{{L"line", line}, {L"root", root}};
     if (!open.empty()) request[L"open"] = open;
     if (patient) request[L"patient"] = true;
+    if (apart) request[L"apart"] = true;
     if (terminal) request[L"columns"] = std::uint64_t{terminal->columns}, request[L"rows"] = std::uint64_t{terminal->rows};
     return Json::WriteLine(request);
 }
@@ -117,7 +112,8 @@ std::string StartRequest::Write() const {
 std::optional<StartRequest> StartRequest::Read(std::string_view text) {
     const auto request = Json::Parse(text);
     if (!request || !request->IsObject()) return std::nullopt;
-    return StartRequest{request->StringOr(L"line"), (*request)[L"root"].Bool().value_or(false), ReadSize(*request), request->StringOr(L"open"), (*request)[L"patient"].Bool().value_or(false)};
+    return StartRequest{request->StringOr(L"line"), (*request)[L"root"].Bool().value_or(false), ReadSize(*request), request->StringOr(L"open"), (*request)[L"patient"].Bool().value_or(false),
+                        (*request)[L"apart"].Bool().value_or(false)};
 }
 
 Command StartRequest::ForMac() const {
@@ -159,6 +155,10 @@ private:
         const auto request = part.empty() || part[0] != static_cast<char>(Part::Start) ? std::nullopt : StartRequest::Read(std::string_view(part).substr(1));
         if (!request || (!request->open.empty() && !CanOpen(request->open))) return;
         if (request->open.empty() && !m_pipe.FromAdministrator()) return Say(Part::Failure, ToUtf8(Text::Get(IDS_ERR_RIGHTS)));
+        if (request->apart && m_owner.m_apart && IsIdentifier(request->open)) {  // it waits for macOS itself, and the person sees that
+            m_owner.m_apart(request->open);
+            return Say(Part::Exit, "0");
+        }
         if (request->patient || !request->open.empty()) {
             const HANDLE events[]{m_over.get(), m_owner.m_agent.listening()};
             if (WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) return;

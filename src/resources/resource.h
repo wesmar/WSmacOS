@@ -14,6 +14,8 @@
 #define IDR_REPORT 8
 #define IDR_DRIVE 9
 #define IDR_LOCATION 10
+#define IDR_WINDOWS 11
+#define IDR_NOTICES 12
 
 // General
 #define IDS_ERROR_FORMAT                 10009
@@ -116,6 +118,7 @@
 #define IDS_MI_BLUETOOTH                 11052
 #define IDS_MI_MICROPHONE                11053
 #define IDS_MI_LOCATION                  11055
+#define IDS_MI_NOTICES                   11056
 
 // Main window
 #define IDS_BTN_CHANGE                   14000
@@ -302,6 +305,8 @@
 #define IDS_MI_APPS_REFRESH              16048
 #define IDS_ACC_MORE                     16049
 #define IDS_MI_TAKE_FILES                16050
+#define IDS_MI_APP_DESKTOP               16051
+#define IDS_MI_APPS_IN_START             16052
 #define IDS_LOG_APP_OPEN                 16060
 #define IDS_LOG_APP_REMOVED              16061
 #define IDS_LOG_APP_INSTALLED            16062

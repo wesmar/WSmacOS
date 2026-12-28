@@ -90,6 +90,7 @@
 11052=Bluetooth (od następnego startu)
 11053=Mikrofon
 11055=Lokalizacja
+11056=Powiadomienia macOS w Windows
 11032=Uruchom odzyskiwanie macOS
 11033=Ikona w obszarze powiadomień
 11034=Wspólne foldery
@@ -283,6 +284,7 @@
 16041=Programy
 16042=Zainstaluj program w macOS…
 16043=Otwórz
+16051=Otwórz na pulpicie macOS
 16044=Pokaż w Finderze
 16045=Skrót na pulpicie
 16046=Kopiuj identyfikator
@@ -290,6 +292,7 @@
 16048=Odczytaj listę ponownie
 16049=Więcej
 16050=Otwieraj pliki .dmg i .pkg w WSmacOS
+16052=Programy macOS w menu Start
 16060=Otwieranie programu {} w macOS
 16061={} jest w Koszu macOS
 16062=Zainstalowano {} w macOS

@@ -90,6 +90,7 @@
 11052=Bluetooth (bir sonraki başlatmadan itibaren)
 11053=Mikrofon
 11055=Konum
+11056=macOS bildirimleri Windows'ta
 11032=macOS Kurtarma’yı başlat
 11033=Bildirim alanında simge
 11034=Paylaşılan klasörler
@@ -283,6 +284,7 @@
 16041=Uygulamalar
 16042=macOS’e uygulama yükle…
 16043=Aç
+16051=macOS masaüstünde aç
 16044=Finder’da göster
 16045=Masaüstünde kısayol
 16046=Tanımlayıcıyı kopyala
@@ -290,6 +292,7 @@
 16048=Listeyi yeniden oku
 16049=Diğer
 16050=.dmg ve .pkg dosyalarını WSmacOS ile aç
+16052=macOS uygulamaları Başlat menüsünde
 16060=macOS’te açılıyor: {}
 16061={} macOS’in Çöp Sepeti’nde
 16062={} macOS’te yüklü

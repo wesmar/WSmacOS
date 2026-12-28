@@ -90,6 +90,7 @@
 11052=Bluetooth (a partir do próximo início)
 11053=Microfone
 11055=Localização
+11056=Notificações do macOS no Windows
 11032=Iniciar a recuperação do macOS
 11033=Ícone na área de notificação
 11034=Pastas compartilhadas
@@ -283,6 +284,7 @@
 16041=Apps
 16042=Instalar um aplicativo no macOS…
 16043=Abrir
+16051=Abrir na mesa do macOS
 16044=Mostrar no Finder
 16045=Atalho na área de trabalho
 16046=Copiar o identificador
@@ -290,6 +292,7 @@
 16048=Ler a lista de novo
 16049=Mais
 16050=Abrir arquivos .dmg e .pkg com o WSmacOS
+16052=Aplicações do macOS no menu Iniciar
 16060=Abrindo {} no macOS
 16061={} está na lixeira do macOS
 16062={} está instalado no macOS

@@ -19,6 +19,9 @@ struct Command {
     std::optional<Size> terminal;  // with one of this size; everything goes through `out` then, both ways
 };
 
+// As a parameter for the shell.
+[[nodiscard]] std::wstring Quote(std::wstring_view text);
+
 class Process {
 public:
     static Result<Process> Start(AgentDevice& agent, SocketDevice& sockets, const Command& command);
@@ -35,6 +38,8 @@ public:
 
 private:
     explicit Process(AgentDevice& agent) : m_agent(&agent) {}
+    static Result<Process> StartShort(AgentDevice& agent, SocketDevice& sockets, const Command& command);
+    static Result<std::wstring> Keep(AgentDevice& agent, SocketDevice& sockets, std::string_view bytes);
 
     AgentDevice* m_agent;
     std::uint64_t m_id = 0;

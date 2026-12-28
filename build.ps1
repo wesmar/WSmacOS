@@ -1,6 +1,7 @@
 # WSmacOS © 2026 Marek Wesołowski - wesmar
 #Requires -Version 7.0
-# Builds WSmacOS.vcxproj - GUI, command line and machine host in one executable, C++23 - for x64 (bin\).
+# Builds WSmacOS.vcxproj - GUI, command line and machine host in one executable, C++23 - and WSmacOSThumb.vcxproj -
+# the pictures of files of macOS in Explorer - for x64 (bin\).
 #
 # Nothing is hard-coded: the toolchain is chosen by evidence on this machine.
 #   * Visual Studio: every instance vswhere reports (-all -products *: SQL Server Management Studio is
@@ -22,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 
 $Platform = 'x64'
 $project = Join-Path $PSScriptRoot 'WSmacOS.vcxproj'
-$projects = @($project)
+$projects = @($project, (Join-Path $PSScriptRoot 'WSmacOSThumb.vcxproj'))
 $target = 'x64'
 $bin = Join-Path $PSScriptRoot 'bin'
 $obj = Join-Path $PSScriptRoot 'obj\x64'
@@ -106,7 +107,7 @@ if ((ConvertTo-Json $inputs -Compress) -ne (ConvertTo-Json (Get-Inputs) -Compres
 }
 
 # --- Result -----------------------------------------------------------------------
-$names = @(if ($Configuration -eq 'Debug') { 'WSmacOS_debug.exe' } else { 'WSmacOS.exe' })
+$names = @(if ($Configuration -eq 'Debug') { 'WSmacOS_debug.exe', 'WSmacOSThumb_debug.dll' } else { 'WSmacOS.exe', 'WSmacOSThumb.dll' })
 $outputs = @($names | ForEach-Object { Get-Item -LiteralPath (Join-Path $bin $_) }) + @(Get-ChildItem -LiteralPath (Join-Path $bin 'language') -Filter *.lng -ErrorAction SilentlyContinue)
 $outputs = @($outputs | ForEach-Object {
     [pscustomobject]@{ path = [IO.Path]::GetRelativePath($bin, $_.FullName); length = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash }

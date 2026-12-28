@@ -16,7 +16,7 @@
 namespace WM::Vmm {
 namespace {
 
-constexpr wchar_t kFolder[] = L"MachineFolder", kMemory[] = L"MemoryMB", kProcessors[] = L"Processors", kFolders[] = L"SharedFolders", kCard[] = L"GraphicsCard", kClipboard[] = L"SharedClipboard", kDrive[] = L"Drive", kCamera[] = L"Camera", kMicrophone[] = L"Microphone", kLocation[] = L"Location", kCards[] = L"CardReader", kUsb[] = L"UsbDevices", kBluetooth[] = L"Bluetooth", kKeeps[] = L"KeepRunning";
+constexpr wchar_t kFolder[] = L"MachineFolder", kMemory[] = L"MemoryMB", kProcessors[] = L"Processors", kFolders[] = L"SharedFolders", kCard[] = L"GraphicsCard", kClipboard[] = L"SharedClipboard", kDrive[] = L"Drive", kCamera[] = L"Camera", kMicrophone[] = L"Microphone", kLocation[] = L"Location", kNotices[] = L"Notifications", kCards[] = L"CardReader", kUsb[] = L"UsbDevices", kBluetooth[] = L"Bluetooth", kKeeps[] = L"KeepRunning";
 constexpr wchar_t kReadOnly = L'<';  // in front of a shared folder: no path begins so
 
 std::filesystem::path DefaultFolder() { return KnownFolder(FOLDERID_ProgramData) / Config::kAppTitle; }
@@ -101,6 +101,7 @@ Store Store::Load() {
     store.m_camera = Settings::ReadDword(kCamera, 1) != 0;
     store.m_microphone = Settings::ReadDword(kMicrophone, 1) != 0;
     store.m_location = Settings::ReadDword(kLocation, 1) != 0;
+    store.m_notices = Settings::ReadDword(kNotices, 1) != 0;
     store.m_cards = Settings::ReadDword(kCards, 0) != 0;
     store.m_bluetooth = Settings::ReadDword(kBluetooth, 0) != 0;
     store.m_usb = Settings::ReadList(kUsb);
@@ -155,6 +156,11 @@ void Store::SetMicrophone(bool given) {
 void Store::SetLocation(bool given) {
     m_location = given;
     Settings::WriteDword(kLocation, given);
+}
+
+void Store::SetNotices(bool given) {
+    m_notices = given;
+    Settings::WriteDword(kNotices, given);
 }
 
 void Store::SetCards(bool given) {

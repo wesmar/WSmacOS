@@ -3,12 +3,17 @@
 #include "support/Config.h"
 #include "support/Text.h"
 #include <algorithm>
+#include <ranges>
 #include <span>
+#include <string>
+
+#pragma comment(lib, "dxgi.lib")
 
 namespace WM::Gpu {
 namespace {
 
 constexpr UINT64 kRegion = 1ull << 30;
+constexpr UINT64 kSecond = 256ull << 20;  // the memory of the second display, behind the region in its section
 constexpr UINT64 kPageSize = 4096;
 // The library calls it BAR4. Hyper-V takes a doorbell back only when the number of its BAR is also the place of the
 // BAR among those the device has (vmvpci.dll of Windows 11 build 26300 looks for ranges.at(BAR)); with BAR4 it fails,
@@ -23,8 +28,8 @@ constexpr Pci::Identity kIdentity{
     .emulator = {0x7d6f3c52, 0x5247, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x01}},
     .instance = {0x7d6f3c52, 0x5247, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x02}},
     .ids = {.VendorID = 0x1234, .DeviceID = 0x5247, .RevisionID = 1, .ProgIf = 0, .SubClass = 0x80, .BaseClass = 0x03, .SubVendorID = 0x1234, .SubSystemID = 0x5247},
-    // Registers 4 KiB; doorbells 4 MiB; region 1 GiB, 64-bit, prefetchable (two BARs).
-    .bars = {0xFFFFF000u, static_cast<UINT32>(~(kDoorbellsSize - 1)), static_cast<UINT32>(~(kRegion - 1)) | 0xC, 0xFFFFFFFFu, 0, 0}};
+    // Registers 4 KiB; doorbells 4 MiB; region 1 GiB, 64-bit, prefetchable (two BARs); second display 256 MiB, prefetchable.
+    .bars = {0xFFFFF000u, static_cast<UINT32>(~(kDoorbellsSize - 1)), static_cast<UINT32>(~(kRegion - 1)) | 0xC, 0xFFFFFFFFu, 0, static_cast<UINT32>(~(kSecond - 1)) | 0x8}};
 
 }  // namespace
 
@@ -86,6 +91,13 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
         return true;  // we do not know, so it draws at each refresh
     };
 
+    callbacks.cursor_glyph = [](void* context, uint32_t display, const RvgCursorGlyph* glyph) {
+        if (const auto& cursor = static_cast<GraphicsDevice*>(context)->m_options.cursor; cursor && display == kSecondDisplay) cursor(*glyph);
+    };
+    callbacks.cursor_show = [](void* context, uint32_t display, uint8_t show) {
+        if (const auto& shown = static_cast<GraphicsDevice*>(context)->m_options.cursorShown; shown && display == kSecondDisplay) shown(show != 0);
+    };
+
     RvgWindowCallbacks hands{};
     hands.struct_size = sizeof hands;
     hands.ctx = this;
@@ -113,8 +125,11 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     config.guest_arch = RVG_GUEST_ARCH_X86_64;
     config.doorbell_pages = 1;
     config.memory_map = memory;
-    config.headless_mode_width = m_options.width;
-    config.headless_mode_height = m_options.height;
+    // The second display is never seen as a whole: the windows of single programs lie on it (windows/WindowDesk.h).
+    const RvgDisplayCoord modes[]{{m_options.width, m_options.height}, {kSecondWidth, kSecondHeight}};
+    config.display_count = static_cast<std::uint32_t>(std::size(modes));
+    config.connected_displays = 1;  // only the first one, at first
+    config.headless_modes = modes;
     if (m_options.window) config.window = &window;
     // The library's warnings, each kind once, and what it found out about the card and the films it decodes: some lines at a start
     // for a report.
@@ -144,7 +159,52 @@ bool GraphicsDevice::Release() {
 
 UINT32 GraphicsDevice::ReadRegister(UINT64 offset, bool) { return m_library.read(m_device, offset); }
 
-void GraphicsDevice::WriteRegister(UINT64 offset, UINT32 value) { m_library.write(m_device, offset, value); }
+void GraphicsDevice::WriteRegister(UINT64 offset, UINT32 value) {
+    m_library.write(m_device, offset, value);
+    if (offset != RVG_GRAPHICS_REG_DOORBELL) MapSecond();
+}
+
+// Before the write of the guest that takes the display is over, for it uses the memory right after that.
+void GraphicsDevice::MapSecond() {
+    if ((m_mapped && m_library.secondOpen(m_device)) == m_second) return;
+    const std::scoped_lock guard(m_seconding);
+    const bool open = m_mapped && m_library.secondOpen(m_device);
+    if (open == m_second) return;
+    if (open) m_second = Took(HdvCreateSectionBackedMmioRange(handle(), HDV_PCI_BAR5, 0, kSecond / kPageSize, HdvMmioMappingFlagWriteable, m_library.section(m_device), kRegion / kPageSize), L"the second display");
+    else HdvDestroySectionBackedMmioRange(handle(), HDV_PCI_BAR5, 0), m_second = false;
+}
+
+bool GraphicsDevice::ConnectSecond(bool connected) { return m_device && m_library.plug(m_device, kSecondDisplay, connected) == RVG_OK; }
+
+void GraphicsDevice::WatchSecond(HANDLE shown) {
+    if (m_device) (void)m_library.watch(m_device, kSecondDisplay, shown ? [](void* context, std::uint32_t) { SetEvent(context); } : RvgDisplayShownFn{}, shown);
+}
+
+Result<RvgCutTarget*> GraphicsDevice::MakeTarget(HANDLE texture, std::uint32_t width, std::uint32_t height, std::uint32_t bindings) {
+    RvgCutTarget* target = nullptr;
+    if (const RvgStatus status = m_library.target(m_device, texture, width, height, bindings, &target); status != RVG_OK)
+        return Fail(Text::Format(IDS_ERR_GRAPHICS, FromUtf8(m_library.message(status))));
+    return target;
+}
+
+bool GraphicsDevice::CutSecond(std::span<const RvgCut> cuts, RvgCutDoneFn done, void* context) {
+    return m_device && m_library.cut(m_device, kSecondDisplay, cuts.data(), static_cast<std::uint32_t>(cuts.size()), done, context) == RVG_OK;
+}
+
+// The one with the numbers that the library names for the card it draws on. Nullptr: not found.
+Microsoft::WRL::ComPtr<IDXGIAdapter> GraphicsDevice::Adapter() const {
+    std::string text(std::size_t{1} << 16, '\0');
+    text.resize(std::min(text.size(), m_library.cards(text.data(), text.size())));
+    unsigned vendor = 0, card = 0;
+    for (const auto part : std::views::split(std::string_view(text), '\n'))
+        if (const std::string line{std::string_view(part)}; line.starts_with('*') && sscanf_s(line.c_str(), "*\t%x:%x", &vendor, &card) == 2) break;
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return nullptr;
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters(i, adapter.ReleaseAndGetAddressOf())); ++i)
+        if (DXGI_ADAPTER_DESC facts{}; SUCCEEDED(adapter->GetDesc(&facts)) && facts.VendorId == vendor && facts.DeviceId == card) return adapter;
+    return nullptr;
+}
 
 void GraphicsDevice::WriteBar(HDV_PCI_BAR_SELECTOR bar, UINT64 offset, UINT32 value) {
     if (bar == kDoorbells) m_library.ring(m_device, offset, value);
@@ -187,12 +247,13 @@ void GraphicsDevice::ListenToControl() {
 void GraphicsDevice::MemoryChanged(bool on) {
     if (on && !m_mapped) {
         m_mapped = Took(HdvCreateSectionBackedMmioRange(handle(), HDV_PCI_BAR2, 0, kRegion / kPageSize, HdvMmioMappingFlagWriteable, m_library.section(m_device), 0), L"shared memory");
-        if (m_mapped) ListenToControl();
+        if (m_mapped) ListenToControl(), MapSecond();
     } else if (!on && m_mapped.exchange(false)) {
         DropRoutes();
         if (m_controlBell) (void)HdvUnregisterDoorbell(handle(), HDV_PCI_BAR0, RVG_GRAPHICS_REG_DOORBELL, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD);
         // The machine's worker process dies when a mapping outlives the memory decoding.
         HdvDestroySectionBackedMmioRange(handle(), HDV_PCI_BAR2, 0);
+        MapSecond();
     }
 }
 
@@ -217,7 +278,7 @@ void GraphicsDevice::Look(std::uint32_t bar, std::uint64_t offset, std::uint64_t
 // The mapping and the doorbells went with the machine.
 void GraphicsDevice::Reset() {
     m_dark = true;
-    m_mapped = false;
+    m_mapped = m_second = false;
     const std::scoped_lock guard(m_routing);
     m_routes.clear();
 }

@@ -47,7 +47,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <ControlFlowGuard>Guard</ControlFlowGuard>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\reims-vgpu\include;$(ProjectDir)third_party\puff;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\reims-vgpu\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_MSVC_STL_HARDENING=1;NOMINMAX;WIN32_LEAN_AND_MEAN;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /Brepro /experimental:deterministic /pathmap:$(ProjectDir)=. /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
@@ -96,6 +96,12 @@
     <ClCompile Include="src\app\SetupActions.cpp" />
     <ClCompile Include="src\app\Console.cpp" />
     <ClCompile Include="src\app\main.cpp" />
+    <ClCompile Include="src\windows\Kept.cpp" />
+    <ClCompile Include="src\windows\Keys.cpp" />
+    <ClCompile Include="src\windows\Pictures.cpp" />
+    <ClCompile Include="src\windows\Taskbar.cpp" />
+    <ClCompile Include="src\windows\Waiting.cpp" />
+    <ClCompile Include="src\windows\WindowDesk.cpp" />
     <ClCompile Include="src\audio\Endpoint.cpp" />
     <ClCompile Include="src\audio\Microphone.cpp" />
     <ClCompile Include="src\audio\SoundDevice.cpp" />
@@ -112,7 +118,9 @@
     <ClCompile Include="src\guest\Remote.cpp" />
     <ClCompile Include="src\apps\FileTypes.cpp" />
     <ClCompile Include="src\apps\MacApps.cpp" />
+    <ClCompile Include="src\apps\IconFile.cpp" />
     <ClCompile Include="src\apps\Shortcut.cpp" />
+    <ClCompile Include="src\apps\Thumbnails.cpp" />
     <ClCompile Include="src\gui\AppsPanel.cpp" />
     <ClCompile Include="src\gui\PictureWatch.cpp" />
     <ClCompile Include="src\gui\Preview.cpp" />
@@ -162,7 +170,12 @@
     <ClCompile Include="src\image\InstallerPackage.cpp" />
     <ClCompile Include="src\image\RawDisk.cpp" />
     <ClCompile Include="src\image\AppleDisk.cpp" />
+    <ClCompile Include="src\image\Bzip2.cpp" />
     <ClCompile Include="src\image\DiskImage.cpp" />
+    <ClCompile Include="src\image\Lzfse.cpp" />
+    <ClCompile Include="src\image\Xar.cpp" />
+    <ClCompile Include="src\image\Pixels.cpp" />
+    <ClCompile Include="src\image\Inflate.cpp" />
     <ClCompile Include="src\image\HfsVolume.cpp" />
     <ClCompile Include="src\image\Readable.cpp" />
     <ClCompile Include="src\image\VirtualDisk.cpp" />
@@ -193,6 +206,7 @@
     <ClCompile Include="src\bridges\Drive.cpp" />
     <ClCompile Include="src\bridges\DriveLetter.cpp" />
     <ClCompile Include="src\bridges\Location.cpp" />
+    <ClCompile Include="src\bridges\Notices.cpp" />
     <ClCompile Include="src\support\Child.cpp" />
     <ClCompile Include="src\support\Browser.cpp" />
     <ClCompile Include="src\vmm\Network.cpp" />
@@ -219,13 +233,17 @@
     <ClCompile Include="src\usb\Webcam.cpp" />
     <ClCompile Include="src\virtio\Queue.cpp" />
     <ClCompile Include="src\virtio\VirtioDevice.cpp" />
-    <!-- Raw deflate decoder (Mark Adler's puff, zlib license). C, third-party warnings off. -->
-    <ClCompile Include="third_party\puff\puff.c"><WarningLevel>TurnOffAllWarnings</WarningLevel><TreatWarningAsError>false</TreatWarningAsError><LanguageStandard_C>stdc17</LanguageStandard_C></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\app\Cli.h" />
     <ClInclude Include="src\app\Help.h" />
     <ClInclude Include="src\app\Console.h" />
+    <ClInclude Include="src\windows\Kept.h" />
+    <ClInclude Include="src\windows\Keys.h" />
+    <ClInclude Include="src\windows\Pictures.h" />
+    <ClInclude Include="src\windows\Taskbar.h" />
+    <ClInclude Include="src\windows\Waiting.h" />
+    <ClInclude Include="src\windows\WindowDesk.h" />
     <ClInclude Include="src\gpu\GraphicsDevice.h" />
     <ClInclude Include="src\gpu\Library.h" />
     <ClInclude Include="src\gui\Accessibility.h" />
@@ -239,7 +257,12 @@
     <ClInclude Include="src\image\InstallerPackage.h" />
     <ClInclude Include="src\image\RawDisk.h" />
     <ClInclude Include="src\image\AppleDisk.h" />
+    <ClInclude Include="src\image\Bzip2.h" />
     <ClInclude Include="src\image\DiskImage.h" />
+    <ClInclude Include="src\image\Lzfse.h" />
+    <ClInclude Include="src\image\Xar.h" />
+    <ClInclude Include="src\image\Pixels.h" />
+    <ClInclude Include="src\image\Inflate.h" />
     <ClInclude Include="src\image\HfsVolume.h" />
     <ClInclude Include="src\image\Readable.h" />
     <ClInclude Include="src\image\VirtualDisk.h" />
@@ -258,7 +281,9 @@
     <ClInclude Include="src\guest\Remote.h" />
     <ClInclude Include="src\apps\FileTypes.h" />
     <ClInclude Include="src\apps\MacApps.h" />
+    <ClInclude Include="src\apps\IconFile.h" />
     <ClInclude Include="src\apps\Shortcut.h" />
+    <ClInclude Include="src\apps\Thumbnails.h" />
     <ClInclude Include="src\gui\AppsPanel.h" />
     <ClInclude Include="src\gui\PictureWatch.h" />
     <ClInclude Include="src\gui\Preview.h" />
@@ -327,6 +352,7 @@
     <ClInclude Include="src\bridges\Drive.h" />
     <ClInclude Include="src\bridges\DriveLetter.h" />
     <ClInclude Include="src\bridges\Location.h" />
+    <ClInclude Include="src\bridges\Notices.h" />
     <ClInclude Include="src\support\Child.h" />
     <ClInclude Include="src\support\Browser.h" />
     <ClInclude Include="src\vmm\Network.h" />

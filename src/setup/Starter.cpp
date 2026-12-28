@@ -23,12 +23,14 @@ Result<Vmm::Settings> Prepare(const Vmm::Store& store, bool recovery) {
     if (memory < store.memoryMb()) settings.wantedMb = store.memoryMb();
     settings.processors = store.processors();
     settings.library = Vmm::GraphicsLibrary(store.folder()).wstring();
+    settings.folder = store.folder();
+    if (!recovery) settings.windowAgent = Vmm::BootFiles(store.folder()) / L"WindowAgent";
     settings.card = store.card();
     settings.guestState = files.uefi.wstring();
     settings.mac = identity->mac;
     const auto shared = [](const Vmm::Store& now) {
         return Vmm::Shared{.folders = now.folders(), .clipboard = now.clipboard(), .drive = now.drive(), .camera = now.camera(), .cards = now.cards(),
-                           .microphone = now.microphone(), .location = now.location(), .bluetooth = now.bluetooth(), .usb = now.usb()};
+                           .microphone = now.microphone(), .location = now.location(), .notices = now.notices(), .bluetooth = now.bluetooth(), .usb = now.usb()};
     };
     settings.shared = shared(store);
     settings.sharing = [shared] { return shared(Vmm::Store::Load()); };

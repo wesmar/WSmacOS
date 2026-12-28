@@ -12,7 +12,6 @@ WSmacOS is its own program under its own licence. What it carries of other proje
 | ACPI tables in `boot/ACPI` | [OSX-Hyper-V](https://github.com/Qonfused/OSX-Hyper-V) by Goldfish64 and Cory Bennett | BSD-3-Clause | none |
 | `Lilu.kext` 1.7.2, `VirtualSMC.kext` 1.3.8 | [Lilu](https://github.com/acidanthera/Lilu), [VirtualSMC](https://github.com/acidanthera/VirtualSMC) by vit9696 and Acidanthera | BSD-3-Clause | none |
 | `third_party/edk2`: the UEFI declarations for my own loader, `WSBoot.efi` | [EDK II](https://github.com/tianocore/edk2), MdePkg | BSD-2-Clause-Patent | none |
-| `third_party/puff` | zlib by Mark Adler | zlib | none |
 
 ## The exact sources
 

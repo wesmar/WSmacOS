@@ -22,7 +22,7 @@ enum Event : UINT16 { kDeviceReady, kPortAdd, kPortRemove, kPortReady, kConsoleP
 
 constexpr UINT32 kPart = 0x4000;            // the driver reads and writes as much at once
 constexpr std::size_t kLongestLine = 1u << 24;
-constexpr DWORD kGreetAgain = 100;          // milliseconds
+constexpr DWORD kGreetAgain = 100, kGreetLater = 1000, kPatience = 60'000;  // milliseconds
 
 constexpr Pci::Identity kIdentity = Virtio::Identity(kKind, 0x07, 0x80, 0x07);  // class: communication, other
 
@@ -56,7 +56,12 @@ void AgentDevice::Dropped() {
 }
 
 // The agent opens its port and only then makes it a plain one: what arrives in between is lost
-// without a trace. So it has to answer once before it gets a command.
+// without a trace. So it has to answer once before it gets a command. And it has to answer the last
+// greeting: then it has read them all. The terminal between the driver and the agent holds 1020 bytes,
+// and there is a gap in IOSerialFamily when it is full: the thread that fills it looks how much is in
+// there and then notes that it waits for room. When the agent takes everything between the two, nobody
+// wakes that thread any more, and macOS never hears us again. So it must never be full: a command is
+// shorter than that, and the next one comes after the answer. Process hands over what is longer.
 void AgentDevice::Greet() {
     m_greeting = true;
     m_in.clear();
@@ -64,7 +69,7 @@ void AgentDevice::Greet() {
 }
 
 void AgentDevice::Listens(bool on) {
-    m_greeting = false;
+    m_greeting = m_heard = false;
     m_out.clear();
     m_in.clear();
     m_answer.clear();
@@ -80,7 +85,7 @@ void AgentDevice::Work() {
         const DWORD event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, wait);
         if (event != WAIT_OBJECT_0 + 1 && event != WAIT_TIMEOUT) return;
         const auto guard = work();
-        const ScopeExit next([&] { wait = m_greeting ? kGreetAgain : INFINITE; });
+        const ScopeExit next([&] { wait = !m_greeting ? INFINITE : m_heard ? kGreetLater : kGreetAgain; });
         if (!running()) continue;
         if (event == WAIT_TIMEOUT && m_greeting) Greet();
         if (Drain(kControlTransmit, [this](std::span<const BYTE> bytes) { Obey(bytes); })) Announce(kControlTransmit);
@@ -140,7 +145,8 @@ void AgentDevice::Hear(std::string_view bytes) {
         if (!answer || !answer->IsObject()) continue;
         // The answer to a greeting may come late: no command returns a number as small.
         if (const auto number = (*answer)[L"return"].UInt(); number && *number <= m_greetings) {
-            if (m_greeting) Listens(true);
+            m_heard = true;
+            if (m_greeting && *number == m_greetings) Listens(true);
         } else if (!m_greeting) {
             m_answer = std::move(line);
             SetEvent(m_answered.get());
@@ -154,16 +160,28 @@ Result<Json::Value> AgentDevice::Ask(std::wstring_view command, Json::Object arg
     const auto silent = [] { return Fail(Text::Get(IDS_NO_AGENT)); };
     Json::Object request{{L"execute", std::wstring(command)}};
     if (!arguments.empty()) request[L"arguments"] = std::move(arguments);
+    std::string text = Json::WriteLine(request);
+    if (text.size() > kLongest) return Fail(ErrorText(std::wstring(command), ERROR_BUFFER_OVERFLOW));
     {
         const auto guard = work();
         if (WaitForSingleObject(m_listening.get(), 0) != WAIT_OBJECT_0) return silent();
         m_answer.clear();
         ResetEvent(m_answered.get());
-        m_out = Json::WriteLine(request);
+        m_out = std::move(text);
     }
     SetEvent(m_asked.get());
     const HANDLE events[]{m_end.get(), m_answered.get()};
-    if (WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) return silent();
+    const DWORD event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, kPatience);
+    if (event == WAIT_TIMEOUT) {
+        // Its answer may still come, and must not become that of the next command. To everybody here this is
+        // the end of macOS, and a new start of it once the agent answers.
+        {
+            const auto guard = work();
+            if (WaitForSingleObject(m_listening.get(), 0) == WAIT_OBJECT_0) Listens(false), Greet();
+        }
+        SetEvent(m_asked.get());
+    }
+    if (event != WAIT_OBJECT_0 + 1) return silent();
     std::string line;
     {
         const auto guard = work();

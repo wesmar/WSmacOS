@@ -90,6 +90,7 @@
 11052=Bluetooth (od příštího spuštění)
 11053=Mikrofon
 11055=Poloha
+11056=Oznámení macOS ve Windows
 11032=Spustit Zotavení macOS
 11033=Ikona v oznamovací oblasti
 11034=Sdílené složky
@@ -283,6 +284,7 @@
 16041=Aplikace
 16042=Nainstalovat aplikaci v macOS…
 16043=Otevřít
+16051=Otevřít na ploše macOS
 16044=Zobrazit v aplikaci Finder
 16045=Zástupce na ploše
 16046=Zkopírovat identifikátor
@@ -290,6 +292,7 @@
 16048=Načíst seznam znovu
 16049=Více
 16050=Otevírat soubory .dmg a .pkg ve WSmacOS
+16052=Aplikace macOS v nabídce Start
 16060=Otevírání {} v macOS
 16061={} je v koši macOS
 16062={} je nainstalován v macOS

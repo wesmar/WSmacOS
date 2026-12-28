@@ -43,6 +43,7 @@ $root = $PSScriptRoot
 $bin = (Resolve-Path -LiteralPath $Bin).Path
 $exePath = Join-Path $bin 'WSmacOS.exe'
 $dllPath = Join-Path $bin 'WSmacOS.dll'
+$thumbPath = Join-Path $bin 'WSmacOSThumb.dll'
 $bootDir = Join-Path $bin 'boot'
 $iconPath = Join-Path $root 'src\resources\icon.ico'
 $licensePath = Join-Path $root 'LICENSE.md'
@@ -56,11 +57,11 @@ $releasePath = Join-Path $bin 'WSmacOS.json'
 $upgradeCode = '{C56141D1-0E8B-4679-8DAF-AECDB09C3D34}'
 
 # --- Inputs -------------------------------------------------------------------------------------
-foreach ($p in $exePath, $dllPath, (Join-Path $bootDir 'ACPI'), (Join-Path $bootDir 'Kexts'), $iconPath, $licensePath, $stringsPath) {
+foreach ($p in $exePath, $dllPath, $thumbPath, (Join-Path $bootDir 'ACPI'), (Join-Path $bootDir 'Kexts'), (Join-Path $bootDir 'WindowAgent'), $iconPath, $licensePath, $stringsPath) {
     if (-not (Test-Path -LiteralPath $p)) { throw "Missing: $p (run .\build.ps1 first for bin\, then put the graphics library and boot\ there)." }
 }
-# Both binaries: x64, and signed (or a test build).
-foreach ($p in $exePath, $dllPath) {
+# The binaries: x64, and signed (or a test build).
+foreach ($p in $exePath, $dllPath, $thumbPath) {
     $bytes = [IO.File]::ReadAllBytes($p)
     if ([BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4) -ne 0x8664) { throw "$p is not an x64 binary." }
     $status = (Get-AuthenticodeSignature -LiteralPath $p).Status
@@ -76,6 +77,7 @@ $content = [Collections.Generic.List[object]]::new()
 function Take([string]$source, [string]$place) { $content.Add([pscustomobject]@{ Source = $source; Place = $place }) }
 Take $exePath 'WSmacOS.exe'
 Take $dllPath 'WSmacOS.dll'
+Take $thumbPath 'WSmacOSThumb.dll'
 foreach ($name in 'boot', 'language') {
     foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $bin $name) -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)) { Take $f.FullName $f.FullName.Substring($bin.Length + 1) }
 }

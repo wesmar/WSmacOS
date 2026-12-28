@@ -26,7 +26,8 @@ public:
     [[nodiscard]] HANDLE listening() const noexcept { return m_listening.get(); }
     [[nodiscard]] HANDLE silent() const noexcept { return m_silent.get(); }  // the opposite
     // One command of the protocol and the value it returns. Waits for the answer; fails when the agent
-    // stops listening or the program ends first.
+    // stops listening or the program ends first, and for a command of more than kLongest bytes.
+    static constexpr std::size_t kLongest = 960;
     Result<Json::Value> Ask(std::wstring_view command, Json::Object arguments);
 
 private:
@@ -51,6 +52,7 @@ private:
     std::string m_answer;
     UINT64 m_greetings = 0;    // sent so far; the agent returns their numbers
     bool m_greeting = false;   // the agent is there, but has not answered yet
+    bool m_heard = false;      // it did, but not yet the last one
     std::jthread m_worker;
 };
 

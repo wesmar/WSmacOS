@@ -90,6 +90,7 @@
 11052=Bluetooth (mulai penyalaan berikutnya)
 11053=Mikrofon
 11055=Lokasi
+11056=Notifikasi macOS di Windows
 11032=Mulai Pemulihan macOS
 11033=Ikon di area notifikasi
 11034=Folder bersama
@@ -283,6 +284,7 @@
 16041=Aplikasi
 16042=Instal aplikasi di macOS…
 16043=Buka
+16051=Buka di desktop macOS
 16044=Tampilkan di Finder
 16045=Pintasan di desktop
 16046=Salin pengenal
@@ -290,6 +292,7 @@
 16048=Baca ulang daftar
 16049=Lainnya
 16050=Buka file .dmg dan .pkg dengan WSmacOS
+16052=Aplikasi macOS di menu Start
 16060=Membuka {} di macOS
 16061={} ada di Tong Sampah macOS
 16062={} sudah terinstal di macOS

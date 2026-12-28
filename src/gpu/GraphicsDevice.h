@@ -5,6 +5,8 @@
 #include "gpu/Library.h"
 #include "pci/Device.h"
 #include "support/Handle.h"
+#include <dxgi.h>
+#include <wrl/client.h>
 #include <functional>
 #include <future>
 #include <map>
@@ -14,6 +16,10 @@
 
 namespace WM::Gpu {
 
+// The second display, connected only while single windows need it. As large as its memory allows.
+inline constexpr std::uint32_t kSecondDisplay = 1;
+inline constexpr std::uint16_t kSecondWidth = 7680, kSecondHeight = 4320;
+
 struct Options {
     bool window = true;  // the library's own window; without one there is only the picture in memory
     std::uint16_t width = 1920, height = 1080;
@@ -22,6 +28,9 @@ struct Options {
     std::function<void(std::uint16_t x, std::uint16_t y, std::uint16_t width, std::uint16_t height, std::uint32_t buttons)> pointer;
     std::function<void()> closed;                             // the person closed the window
     std::function<void()> pictured;  // the first picture after a start, from the thread that draws the window
+    // The pointer of macOS on its second display, from a thread of the library's: its picture; whether it shows.
+    std::function<void(const RvgCursorGlyph& glyph)> cursor;
+    std::function<void(bool shown)> cursorShown;
 };
 
 class GraphicsDevice final : public Pci::Device {
@@ -39,6 +48,23 @@ public:
     // What the library has done so far, into the log. Asked twice, 2 to 60 s apart, it adds what held the picture back in between:
     // the card, macOS or us.
     void WriteCounts() const { m_library.counts(); }
+
+    // The second display, for windows/WindowDesk.h. Only between the start of a machine and Release.
+    // Plugs it in or out. False: macOS has not started that far.
+    bool ConnectSecond(bool connected);
+    // Sets this event whenever it shows something else; nullptr: none.
+    void WatchSecond(HANDLE shown);
+    // A texture of Direct3D 11 on the card of the library (Adapter), BGRA, shared by this handle, for CutSecond.
+    Result<RvgCutTarget*> MakeTarget(HANDLE texture, std::uint32_t width, std::uint32_t height, std::uint32_t bindings);
+    void Forget(RvgCutTarget* target) const { m_library.releaseTarget(target); }
+    // Draws parts of it into such textures; `done` comes from a thread of the library's. False: it shows nothing, and `done` never comes.
+    bool CutSecond(std::span<const RvgCut> cuts, RvgCutDoneFn done, void* context);
+    [[nodiscard]] Microsoft::WRL::ComPtr<IDXGIAdapter> Adapter() const;
+    // The pointer is over this pixel of it. True: it may go on to macOS, whose own pointer is on that display.
+    bool PointSecond(std::uint32_t x, std::uint32_t y, std::uint32_t buttons) const { return m_library.pointerAt(m_device, kSecondDisplay, x, y, buttons); }
+    // `up` and `right` in notches of a wheel, or with `fine` in 1/256 of a point.
+    void Scroll(std::int32_t up, std::int32_t right, bool fine) const { (void)m_library.scroll(m_device, up, right, fine); }
+
     // The picture on the display as a BMP file.
     Result<> SaveFrame(const std::wstring& path);
 
@@ -56,6 +82,8 @@ private:
 
     Result<> Create(const RvgMemoryMap* memory);
     Result<> Prepared();  // waits until the card is open
+    // The memory of the second display is in its BAR while the guest may use it, and not before or after.
+    void MapSecond();
     // Each queue of commands has a doorbell: a place and the value written there. As a write that comes to us it
     // stops the CPU of the guest for as long as it takes to wake us; Hyper-V sets the event of the queue by itself.
     // Without an event the route goes.
@@ -78,9 +106,10 @@ private:
     std::atomic<bool> m_dark = true;  // no picture since the start
     bool m_reads = false;  // it knows the memory of the guest
     bool m_early = false;  // it was made before there was any, and no machine has used it
-    std::atomic<bool> m_mapped = false;
+    std::atomic<bool> m_mapped = false, m_second = false;
     using Doorbell = std::tuple<HDV_PCI_BAR_SELECTOR, UINT64, UINT32>;
     KernelHandle m_controlBell;
+    std::mutex m_seconding;
     std::mutex m_routing;
     std::map<Doorbell, std::uint64_t> m_routes;  // the route that has each one now
     std::optional<bool> m_forgets;

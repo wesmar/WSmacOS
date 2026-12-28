@@ -243,12 +243,21 @@ void AppsPanel::OnLoaded(std::unique_ptr<Loaded> loaded) {
         if (m_selected < 0) Move(1);
         InvalidateRect(m_hwnd, nullptr, FALSE);
     }
+    if (loaded->last && loaded->failure.empty()) ListInStart();
     if (loaded->last && m_reloadPending) Load();
 }
 
 void AppsPanel::OnAnswers() {
     if (m_open || Apps::Known(m_hooks.machine()).empty()) Reload();
     InstallNext();
+}
+
+void AppsPanel::ListInStart() {
+    m_lister = std::jthread([before = std::move(m_lister), machine = m_hooks.machine()]() mutable {
+        if (before.joinable()) before.join();
+        const ComApartment com;
+        Apps::ListInStart(Apps::Known(machine));
+    });
 }
 
 void AppsPanel::OnEnded() {
@@ -377,6 +386,7 @@ bool AppsPanel::Can(AppAction action) const {
     switch (action) {
     case AppAction::Open: return app->busy.empty();
     case AppAction::Remove: return free && !app->app.apple && m_hooks.running();
+    case AppAction::Desktop:
     case AppAction::Finder: return free && m_hooks.running();
     default: return true;
     }
@@ -414,7 +424,10 @@ void AppsPanel::OpenApp(const std::wstring& id) {
 }
 
 void AppsPanel::Manage(AppAction action, const Apps::App& app) {
-    if (m_managing) return;
+    if (m_managing) {  // several shortcuts, one after the other, while macOS starts: none of them is lost
+        if (action == AppAction::Open && !std::ranges::contains(m_opensNext, app.id)) m_opensNext.push_back(app.id);
+        return;
+    }
     if (action == AppAction::Remove)
         for (App& a : m_apps)
             if (a.app.path == app.path) a.busy = Text::Get(IDS_APPS_REMOVING);
@@ -422,7 +435,7 @@ void AppsPanel::Manage(AppAction action, const Apps::App& app) {
     InvalidateRect(m_hwnd, nullptr, FALSE);
     if (m_manager.joinable()) m_manager.join();  // the previous one reported already
     m_manager = std::jthread([hwnd = m_hwnd, action, app] {
-        auto result = action == AppAction::Open ? Apps::Open(app.id) : action == AppAction::Finder ? Apps::ShowInFinder(app) : Apps::MoveToTrash(app);
+        auto result = action == AppAction::Open ? Apps::OpenApart(app.id) : action == AppAction::Desktop ? Apps::Open(app.id) : action == AppAction::Finder ? Apps::ShowInFinder(app) : Apps::MoveToTrash(app);
         Post(hwnd, WM_APPS_MANAGED, std::make_unique<Managed>(action, app, std::move(result)));
     });
 }
@@ -437,6 +450,10 @@ void AppsPanel::OnManaged(const Managed& done) {
         Reload();
     }
     InvalidateRect(m_hwnd, nullptr, FALSE);
+    if (m_opensNext.empty()) return;
+    const Apps::App next{.id = std::move(m_opensNext.front())};
+    m_opensNext.pop_front();
+    Manage(AppAction::Open, next);
 }
 
 // ---------------------------------------------------------------------------

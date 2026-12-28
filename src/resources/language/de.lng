@@ -90,6 +90,7 @@
 11052=Bluetooth (ab dem nächsten Start)
 11053=Mikrofon
 11055=Standort
+11056=Mitteilungen von macOS in Windows
 11032=macOS-Wiederherstellung starten
 11033=Symbol im Infobereich
 11034=Freigegebene Ordner
@@ -283,6 +284,7 @@
 16041=Apps
 16042=App in macOS installieren…
 16043=Öffnen
+16051=Auf dem macOS-Schreibtisch öffnen
 16044=Im Finder zeigen
 16045=Verknüpfung auf dem Desktop
 16046=Kennung kopieren
@@ -290,6 +292,7 @@
 16048=Liste neu einlesen
 16049=Mehr
 16050=.dmg- und .pkg-Dateien mit WSmacOS öffnen
+16052=macOS-Programme im Startmenü
 16060={} wird in macOS geöffnet
 16061={} ist im Papierkorb von macOS
 16062={} ist in macOS installiert

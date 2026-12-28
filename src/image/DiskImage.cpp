@@ -1,13 +1,16 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "image/DiskImage.h"
+#include "image/Bzip2.h"
+#include "image/Inflate.h"
+#include "image/Lzfse.h"
+#include "image/Xz.h"
 #include <wincrypt.h>
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <string_view>
-extern "C" {
-#include "puff.h"
-}
+
+#pragma comment(lib, "crypt32.lib")
 
 namespace WM::Image {
 namespace {
@@ -15,7 +18,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint64_t kSector = 512, kMostText = 64u << 20, kMostChunk = 64u << 20;
-constexpr std::uint32_t kEmpty = 0, kPlain = 1, kIgnored = 2, kZlib = 0x80000005, kRemark = 0x7FFFFFFE, kEnd = 0xFFFFFFFF;
+constexpr std::uint32_t kEmpty = 0, kPlain = 1, kIgnored = 2, kAdc = 0x80000004, kZlib = 0x80000005, kBzip2 = 0x80000006, kLzfse = 0x80000007, kXz = 0x80000008, kRemark = 0x7FFFFFFE, kEnd = 0xFFFFFFFF;
 constexpr std::size_t kTail = 512, kTableHead = 204, kTableEntry = 40;  // the last sector of the image; a table of chunks
 
 template <class T>
@@ -23,6 +26,41 @@ T Big(const Bytes& bytes, std::size_t at) {  // the callers know that it is ther
     T value;
     std::memcpy(&value, bytes.data() + at, sizeof value);
     return std::byteswap(value);
+}
+
+// Apple's oldest kind of compression: literals, and what came before once more.
+bool DecompressAdc(std::span<const std::uint8_t> data, Bytes& out, std::size_t limit) {
+    for (std::size_t at = 0; at < data.size();) {
+        const std::size_t code = data[at], head = code & 0x80 ? 1 : code & 0x40 ? 3 : 2;
+        if (head > data.size() - at) return false;
+        const std::size_t count = head == 1 ? (code & 0x7F) + 1 : head == 3 ? (code & 0x3F) + 4 : (code >> 2) + 3;
+        if (count > limit - out.size()) return false;
+        if (head == 1) {
+            if (count > data.size() - at - 1) return false;
+            out.insert(out.end(), data.begin() + static_cast<std::ptrdiff_t>(at) + 1, data.begin() + static_cast<std::ptrdiff_t>(at + 1 + count));
+            at += count;
+        } else {
+            const std::size_t back = (head == 3 ? data[at + 1] << 8 | data[at + 2] : (code & 3) << 8 | data[at + 1]) + std::size_t{1};
+            if (back > out.size()) return false;
+            for (std::size_t i = 0; i < count; ++i) out.push_back(out[out.size() - back]);
+        }
+        at += head;
+    }
+    return true;
+}
+
+bool Unpack(std::uint32_t kind, const Bytes& packed, Bytes& whole, std::size_t size) {
+    if (kind == kZlib) {
+        whole.reserve(size);
+        return packed.size() > 2 && Inflate(std::span(packed).subspan(2), [&](std::span<const std::uint8_t> data) {  // behind the zlib header
+            whole.insert(whole.end(), data.begin(), data.end());
+            return whole.size() <= size;
+        }) && whole.size() == size;
+    }
+    whole.reserve(size);
+    const bool done = kind == kAdc ? DecompressAdc(packed, whole, size) : kind == kBzip2 ? DecompressBzip2(packed, whole, size) : kind == kLzfse ? DecompressLzfse(packed, whole, size) : kind == kXz && DecompressXz(packed, whole, size);
+    if (done && whole.size() <= size) whole.resize(size);  // an end of nothing but zeros may be left out
+    return done;
 }
 
 }  // namespace
@@ -71,12 +109,10 @@ const Bytes* DiskImage::Unpacked(const Chunk& chunk) const {
     const auto [place, fresh] = m_unpacked.try_emplace(chunk.at);
     Bytes& whole = place->second;
     if (!fresh) return whole.empty() ? nullptr : &whole;
-    if (chunk.kind != kZlib || chunk.length < 2 || chunk.length > kMostChunk || chunk.size > kMostChunk) return nullptr;
+    if (chunk.length < 2 || chunk.length > kMostChunk || chunk.size > kMostChunk) return nullptr;
     Bytes packed(static_cast<std::size_t>(chunk.length));
     if (!m_file->Read(chunk.offset, packed)) return nullptr;
-    whole.resize(static_cast<std::size_t>(chunk.size));
-    unsigned long size = static_cast<unsigned long>(whole.size()), source = static_cast<unsigned long>(packed.size() - 2);
-    if (puff(whole.data(), &size, packed.data() + 2, &source) == 0 && size == whole.size()) return &whole;  // behind the zlib header
+    if (Unpack(chunk.kind, packed, whole, static_cast<std::size_t>(chunk.size))) return &whole;
     whole.clear();
     return nullptr;
 }

@@ -1,6 +1,7 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 // Main window: menu bar, context menus, accelerators and the enabled / checked state of items.
 #include "apps/FileTypes.h"
+#include "apps/Shortcut.h"
 #include "gui/MainWindow.h"
 #include "gui/MainWindowDetail.h"
 #include "support/Config.h"
@@ -50,6 +51,7 @@ void MainWindow::BuildMenus() {
         item(folders, CmdFolderAdd, IDS_MI_FOLDER_ADD);
         item(menu, CmdClipboard, IDS_MI_CLIPBOARD);
         item(menu, CmdDrive, IDS_MI_DRIVE);
+        item(menu, CmdNotices, IDS_MI_NOTICES);
         const HMENU devices = m.AddSubmenu(menu, Text::Get(IDS_MI_DEVICES));
         item(devices, CmdCamera, IDS_MI_CAMERA);
         item(devices, CmdMicrophone, IDS_MI_MICROPHONE);
@@ -92,6 +94,7 @@ void MainWindow::BuildMenus() {
     const HMENU file = m.AddMenu(Text::Get(IDS_MENU_FILE));
     item(file, CmdInstallApp, IDS_MI_INSTALL_APP, L"Ctrl+O");
     item(file, CmdTakeFiles, IDS_MI_TAKE_FILES);
+    item(file, CmdAppsInStart, IDS_MI_APPS_IN_START);
     m.AddSeparator(file);
     item(file, CmdOpenFolder, IDS_MI_OPEN_FOLDER);
     item(file, CmdChangeFolder, IDS_MI_CHANGE_FOLDER);
@@ -142,6 +145,7 @@ void MainWindow::BuildMenus() {
     // An app in the apps panel: its "More" button, a right click, Shift+F10.
     m_appMenu = m.CreatePopup();
     item(m_appMenu, CmdAppOpen, IDS_MI_APP_OPEN, L"Enter");
+    item(m_appMenu, CmdAppDesktop, IDS_MI_APP_DESKTOP);
     item(m_appMenu, CmdAppFinder, IDS_MI_APP_FINDER);
     item(m_appMenu, CmdAppShortcut, IDS_MI_APP_SHORTCUT);
     item(m_appMenu, CmdAppCopy, IDS_MI_APP_COPY);
@@ -244,11 +248,13 @@ void MainWindow::ApplyMenuState(HMENU menu) const {
         else if (id == CmdUpdateAuto) checked = Setup::Update::Automatic();
         else if (id == CmdApps) checked = m_apps.IsOpen();
         else if (id == CmdTakeFiles) checked = Apps::TakesFiles();
+        else if (id == CmdAppsInStart) checked = Apps::InStart();
         else if (id == CmdClipboard) checked = m_store.clipboard();
         else if (id == CmdDrive) checked = m_store.drive();
         else if (id == CmdCamera) checked = m_store.camera();
         else if (id == CmdMicrophone) checked = m_store.microphone();
         else if (id == CmdLocation) checked = m_store.location();
+        else if (id == CmdNotices) checked = m_store.notices();
         else if (id == CmdBluetooth) checked = m_store.bluetooth();
         else if (id == CmdCardReader) checked = m_store.cards();
         else if (id >= CmdUsbFirst && id <= CmdUsbLast) checked = std::ranges::contains(m_store.usb(), m_usb[id - CmdUsbFirst].id);

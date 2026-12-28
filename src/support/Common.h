@@ -41,6 +41,8 @@ std::string Base64(std::string_view bytes);
 
 // A script that is a part of this program (RCDATA), with the line ends of macOS.
 std::string EmbeddedText(unsigned id);
+// Empty when it cannot be read.
+std::string FileBytes(const std::filesystem::path& path);
 
 // True when the process token is elevated (administrator).
 bool IsElevated();

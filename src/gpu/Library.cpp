@@ -31,6 +31,14 @@ Result<Library> Library::Load(const std::wstring& path) {
     take(library.quiesce, "rvg_quiesce_for_exit");
     take(library.speak, "rvg_window_host");
     take(library.cards, "rvg_gpus");
+    take(library.secondOpen, "rvg_graphics_device_scanouts_open");
+    take(library.plug, "rvg_graphics_device_set_display_connected");
+    take(library.watch, "rvg_graphics_device_watch");
+    take(library.target, "rvg_graphics_device_cut_target");
+    take(library.releaseTarget, "rvg_cut_target_release");
+    take(library.cut, "rvg_graphics_device_cut");
+    take(library.pointerAt, "rvg_graphics_device_pointer_at");
+    take(library.scroll, "rvg_graphics_device_scroll");
     take(library.counts, "rvg_write_counts");
     take(library.compile, "rvg_compile_helper");
     if (!missing.empty()) return Fail(Text::Format(IDS_ERR_LIBRARY_EXPORT, path, missing));

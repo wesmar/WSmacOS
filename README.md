@@ -93,6 +93,14 @@ architectures. An ARM64 version would be a port of its own and needs people with
 
 ## What works
 
+- **Programs of macOS in windows of their own**, among those of Windows: Safari beside Outlook, with its own icon in the taskbar,
+  its round corners and its shadow. Open them from the Start menu, where they have the folder **macOS**, from the panel
+  **Apps**, or pin them to the taskbar. The menu bar of the program lies above its window, and the left Alt key goes
+  there. The whole desktop of macOS is one click away, or stays hidden. A film on the whole screen needs that desktop for
+  now, in a window it stays inside the page
+- **Notifications of macOS** arrive in Windows, and a click opens the program they are from
+- **Icons in Explorer** - a `.dmg` or `.pkg` shows the application inside, documents of Pages, Numbers and Keynote their first
+  page
 - **Metal 3** on the graphics card of the computer
 - **Films** decoded by the card: H.264 and HEVC in every program, VP9 and AV1, the formats of YouTube, in Safari, Chrome and
   Firefox, up to 4K at 60 pictures a second. AV1 needs a card that has it, and Firefox loses pictures in 4K at 60.
@@ -275,7 +283,9 @@ flowchart LR
     T(["terminal of Windows"]):::win -->|"WSmacOS.exe shell"| SH(["commands of macOS"]):::mac
 ```
 
-None of these needs a program that you install in macOS, and commands need no network and no SSH.
+None of these needs a program that you install in macOS, and commands need no network and no SSH. For the windows of single
+programs and for notifications WSmacOS puts a small helper of its own into macOS, `guest/WindowAgent.m`, in the folder
+`/Library/Application Support/WSmacOS`. It has the right **Accessibility** there, because it moves windows and presses their buttons.
 
 ## Command line
 
@@ -289,6 +299,7 @@ Everything the window does has a command, and `WSmacOS.exe help` lists all of th
 | `stop` | asks macOS to turn off and returns when it is off |
 | `shell sw_vers`, `shell --root "…"` | runs a command of macOS here, with its output and its exit code |
 | `apps`, `open-app Safari`, `install-app Some.dmg` | the applications of macOS |
+| `open-app --apart Safari` | the same, in a window of its own on the desktop of Windows |
 | `cards`, `usb` | the graphics cards and the USB devices, and which of them macOS uses |
 | `move D:\Mac`, `disk 400` | moves macOS to another folder, or lets it use more of the drive |
 | `update --yes` | installs a newer WSmacOS |
@@ -308,7 +319,10 @@ src/                      WSmacOS.exe, C++23
   usb/  bluetooth/        the USB 3 controller, cameras, card readers, the Bluetooth controller
   audio/  input/  net/    sound, keyboard and pointer, downloads
   guest/  apps/           commands in macOS through Apple's agent, the applications of macOS
+  windows/                programs of macOS in windows of their own
+  thumbnail/              WSmacOSThumb.dll: icons of files for macOS in Explorer
   gui/  app/  support/    the window, the command line, logs and settings
+guest/                    the helper in macOS for these windows and for notifications
 loader/                   WSBoot, the UEFI loader
 boot/ACPI/                tables that describe the devices of Hyper-V to macOS
 kext/                     SHA-256 for the kernel of macOS with the instructions of the processor, in assembly

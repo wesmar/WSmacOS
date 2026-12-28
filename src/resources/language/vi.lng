@@ -90,6 +90,7 @@
 11052=Bluetooth (từ lần khởi động tiếp theo)
 11053=Micrô
 11055=Vị trí
+11056=Thông báo của macOS trong Windows
 11032=Khởi động chế độ khôi phục macOS
 11033=Biểu tượng ở khu vực thông báo
 11034=Thư mục dùng chung
@@ -283,6 +284,7 @@
 16041=Ứng dụng
 16042=Cài đặt một ứng dụng trong macOS…
 16043=Mở
+16051=Mở trên màn hình nền macOS
 16044=Hiện trong Finder
 16045=Lối tắt trên màn hình nền
 16046=Sao chép mã định danh
@@ -290,6 +292,7 @@
 16048=Đọc lại danh sách
 16049=Thêm
 16050=Mở tệp .dmg và .pkg bằng WSmacOS
+16052=Ứng dụng macOS trong menu Bắt đầu
 16060=Đang mở {} trong macOS
 16061={} nằm trong Thùng rác của macOS
 16062={} đã được cài đặt trong macOS

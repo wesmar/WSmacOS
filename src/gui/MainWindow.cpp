@@ -54,7 +54,7 @@ Result<bool> MainWindow::Create(int showCommand, const std::wstring& open) {
     m_hwnd = CreateWindowExW(0, kClassName, Config::kAppTitle, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 640,
                              720, nullptr, nullptr, m_instance, this);
     if (!m_hwnd) return Fail(ErrorText(L"CreateWindowExW", GetLastError()));
-    m_openFirst = open;
+    if (!open.empty()) m_openFirst.push_back(open);
     RestorePlacement(open.empty() ? showCommand : SW_HIDE);
     Log(Level::Info, Text::Format(IDS_LOG_STARTED, Config::kAppTitle, Config::kAppVersion));
     Refresh();  // the computer is examined after the window is visible

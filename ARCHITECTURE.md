@@ -224,6 +224,74 @@ Trash. It is a client of the pipe above, so the window and the command line (`ap
 
 macOS has bash 3.2: a `case` inside `$( )` is a syntax error there, and passes every check on another system.
 
+### Programs of macOS in windows of their own
+
+`src/windows` and the helper `guest/WindowAgent.m`. A program of macOS has its windows on the desktop of Windows, and the desktop of
+macOS stays where it is.
+
+- **A second display that nobody sees.** Our graphics card has two connectors. The second one gets a display of 7680x4320 while
+  there are such windows, and the helper lays them out on it side by side through Accessibility, so that none covers another. The
+  picture of that display is a texture on the host already. The library cuts the rectangle of each window out of it, one pixel to one
+  pixel, into textures that it shares with Direct3D 11 (`rvg_graphics_device_*cut*`), and `Pictures` shows each in a window of Windows
+  through DirectComposition. Nothing is encoded, sent or copied through the memory of the processor. ScreenCaptureKit, the way that
+  macOS offers, makes the pictures of its windows one after the other: ten windows had 1 to 12 a second each, against 57 to 65 for
+  eight on the display **[measured]**.
+- **The display comes and goes.** It costs 600 MB of the memory of the card, so it is unplugged after five minutes without a window,
+  and plugged in again for the next one: 2.8 s until that is there, 0.7 s while the display is plugged in **[measured]**.
+- **Corners and shadow are weighed, not guessed.** The helper lays a black and a white sheet under a window. The difference of the two
+  pictures is how much each pixel lets through, which gives the round corners and the shadow exactly as macOS draws them. The frame is
+  cut into nine pieces that fit every size, is kept by the radius of the corner that WindowServer names, and lies in a file for the
+  next start. The shadow has a window of its own that lets the mouse through. A window that fills the screen has square corners, as
+  Windows has: the row beside a corner goes on into it.
+  Before a picture with a sheet counts, the sheet has to be seen all around the window and close beside it, since macOS may have
+  painted one and not yet the other. A shadow that stays unknown leaves a line in the log, with the point that was in the way.
+- **Palettes and questions** of a program, which macOS keeps on layers above its documents, are owned windows in Windows: over their
+  document, in the order of macOS, minimised with it and without a button in the taskbar.
+- **The place of a window is not enough.** macOS gives each display a space of its own, and a window that is moved while a person logs
+  in can be on one display by its coordinates and be drawn on the other. The helper compares both and moves such a window over and back,
+  after half a second and then ever more rarely. It also looks after its own sheets, which macOS moves when a display comes.
+- **Full screen of macOS** has no place among windows. macOS gives it a space of its own and slides there, and meanwhile the lists of
+  windows are wrong: some are missing, others have the size of the whole display. The helper takes the window out of full screen, holds
+  what it told Windows until the lists are right again, and Windows shows the window maximised. A film that a page puts in full screen
+  comes back into the page in the same way. For a film on the whole screen there is the desktop of macOS.
+- **Whose turn it is.** Windows moves a window and macOS never knows, because on the invisible display it stays at its place. The size
+  belongs to both: while the edge is dragged, macOS follows, and what it answers is the size. Its menus and pop-ups are windows of
+  macOS too, so each becomes one of Windows, at the same place beside its own.
+- **The pointer and the keys** go through the tablet and the keyboard that macOS has from us anyway, to the place on the second
+  display. A click that comes before macOS has brought the window to the front waits for it.
+- **The menu bar** of the program is cut out as well. The helper lays a grey ground under it, so that light and dark text can be told
+  from it, and it appears above the window in the colours of Windows.
+- **Everything that asks a program** through Accessibility runs in the queue of that program. A busy one answers late, and must not
+  hold up the windows of the others.
+- **Each application has an identity of its own** for the taskbar (`WSmacOS.App.<identifier>`), the same for its windows, its shortcut in
+  the Start menu and its notifications. Windows therefore puts them together, and lets them be pinned.
+- **Notifications** are read by the helper out of the database in which macOS keeps them, when that file changes. It is about 5 s
+  behind **[measured]**.
+
+The helper is started by a job of launchd in the session of the person who is logged in. Its place in the list for Accessibility is
+written by root, so nobody is asked.
+
+**A display that is not seen rests.** While the window with the desktop of macOS is hidden or minimised, the library refreshes
+that display 15 times a second, and counts the refreshes between as if they had been. macOS draws the next picture only when the last
+one is on the display, so whatever moves there costs less: Safari with an animated page took 24 % of a core and 20 % of the card for a
+desktop that nobody saw. A longer rest saves more, but a program that draws from its main thread waits there for its next picture, and
+with 4 refreshes a second its other work went on five times slower **[measured]**. The second display keeps its full rate.
+
+### Icons of files for macOS in Explorer
+
+`WSmacOSThumb.dll` (`src/thumbnail`) is a thumbnail provider: Explorer hands it a file as a stream, in a process of its own, and gets
+a picture back. The kind is told by the contents, not by the name.
+
+- **A disk image** is read without being unpacked: only the blocks that hold the tables of HFS+ or APFS, the property list of the
+  application and its icon. Images may be packed with zlib, bzip2, ADC, LZFSE or xz (`src/image`).
+- **A package** is a xar archive with a cpio archive in it, packed with gzip or xz. It is unpacked from the front until the icon of the
+  application has come. For Apple's installer of macOS, 18 GB, that takes 0.8 s, for most files 30 to 200 ms **[measured]**.
+- **Documents of Pages, Numbers and Keynote** are ZIP archives with a picture of the first page.
+- **The margin** that macOS leaves around its icons is cut off, for Windows has none, and the icon would look small beside others.
+
+It is registered for the person who uses WSmacOS, not for the computer, together with the types `.dmg` and `.pkg`, and never over
+another provider. 16,000 damaged copies of real files brought none of the decoders down **[measured]**.
+
 ### Installation
 
 `WSmacOS.exe install`, from the window or the command line, needs a user name and a password and asks nothing else:

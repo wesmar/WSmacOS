@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WSmacOSThumb.dll - the pictures that Explorer shows for files of macOS (src/thumbnail). build.ps1 builds it with WSmacOS.exe, with the same settings. -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{2D9A7F40-51C8-4B6E-8E13-A4F07C62B935}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>WSmacOSThumb</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
+    <UseDebugLibraries>true</UseDebugLibraries>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)bin\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(Platform)\$(Configuration)\thumb\</IntDir>
+    <TargetName>WSmacOSThumb</TargetName>
+    <LinkIncremental>false</LinkIncremental>
+    <GenerateManifest>false</GenerateManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'">
+    <TargetName>WSmacOSThumb_debug</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <ControlFlowGuard>Guard</ControlFlowGuard>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_MSVC_STL_HARDENING=1;NOMINMAX;WIN32_LEAN_AND_MEAN;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/utf-8 /Brepro /experimental:deterministic /pathmap:$(ProjectDir)=. /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)src\resources;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <ModuleDefinitionFile>$(ProjectDir)src\thumbnail\WSmacOSThumb.def</ModuleDefinitionFile>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ProgramDatabaseFile>$(OutDir)$(TargetName).pdb</ProgramDatabaseFile>
+      <RandomizedBaseAddress>true</RandomizedBaseAddress>
+      <DataExecutionPrevention>true</DataExecutionPrevention>
+      <CETCompat Condition="'$(Platform)'=='x64'">true</CETCompat>
+      <AdditionalOptions>/Brepro /PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\thumbnail\Provider.cpp" />
+    <ClCompile Include="src\thumbnail\TextStub.cpp" />
+    <!-- Shared with WSmacOS.exe. -->
+    <ClCompile Include="src\image\AppleDisk.cpp" />
+    <ClCompile Include="src\image\Bzip2.cpp" />
+    <ClCompile Include="src\image\DiskImage.cpp" />
+    <ClCompile Include="src\image\HfsVolume.cpp" />
+    <ClCompile Include="src\image\Inflate.cpp" />
+    <ClCompile Include="src\image\Lzfse.cpp" />
+    <ClCompile Include="src\image\MacIcon.cpp" />
+    <ClCompile Include="src\image\Pixels.cpp" />
+    <ClCompile Include="src\image\PropertyList.cpp" />
+    <ClCompile Include="src\image\Readable.cpp" />
+    <ClCompile Include="src\image\Xar.cpp" />
+    <ClCompile Include="src\image\Xz.cpp" />
+    <ClCompile Include="src\support\Common.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\image\AppleDisk.h" />
+    <ClInclude Include="src\image\Bzip2.h" />
+    <ClInclude Include="src\image\DiskImage.h" />
+    <ClInclude Include="src\image\HfsVolume.h" />
+    <ClInclude Include="src\image\Inflate.h" />
+    <ClInclude Include="src\image\Lzfse.h" />
+    <ClInclude Include="src\image\MacIcon.h" />
+    <ClInclude Include="src\image\Pixels.h" />
+    <ClInclude Include="src\image\PropertyList.h" />
+    <ClInclude Include="src\image\Readable.h" />
+    <ClInclude Include="src\image\Xar.h" />
+    <ClInclude Include="src\image\Xz.h" />
+    <ClInclude Include="src\resources\version.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="src\thumbnail\thumbnail.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\thumbnail\WSmacOSThumb.def" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

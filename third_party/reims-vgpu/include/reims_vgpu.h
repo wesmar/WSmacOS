@@ -278,6 +278,30 @@
 // The Bluetooth device.
 typedef struct RvgBluetoothDevice RvgBluetoothDevice;
 
+// A Direct3D 11 texture of the host's that parts of a display are drawn into.
+typedef struct RvgCutTarget RvgCutTarget;
+
+// WSmacOS's local change, as all below of cuts: `shown(ctx, display)`: display `display` shows
+// something else. Thread: one of the library's, with its locks held. It must not block. May call:
+// nothing of the library's.
+typedef void (*RvgDisplayShownFn)(void *ctx, uint32_t display);
+
+// `done(ctx, width, height)`: the cuts of one rvg_graphics_device_cut lie in their targets, of a
+// picture of the display `width` by `height`: a cut not all inside it was not drawn. 0 and 0: the
+// GPU ended the draw with an error. Thread: one of the library's. It must not block. May call:
+// nothing of the library's.
+typedef void (*RvgCutDoneFn)(void *ctx, uint32_t width, uint32_t height);
+
+// One cut: the pixels of a display from column `x` and row `y`, as many as `target` has.
+typedef struct RvgCut {
+  // Where they are drawn.
+  const RvgCutTarget *target;
+  // The first column.
+  uint32_t x;
+  // The first row.
+  uint32_t y;
+} RvgCut;
+
 // What a display showed at one moment, in memory the host shows and reads as it is
 // (rvg_graphics_device_display_frame_at).
 typedef struct RvgDisplayFrame RvgDisplayFrame;
@@ -1492,6 +1516,79 @@ RvgStatus rvg_graphics_device_display_frame_at(RvgGraphicsDevice *device,
                                                uint8_t **pixels,
                                                uint32_t *width,
                                                uint32_t *height);
+
+// Has `shown` told of each change of what display `display` shows; NULL for nobody. Once it
+// returns, the function given before is not called any more. RVG_ERR_INVALID_ARGUMENT for a
+// display at or past the device's count.
+//
+// # Safety
+// `device` is NULL or a live graphics device handle; `shown` may be called with `ctx` until the
+// next call for the display, or the device's release.
+RvgStatus rvg_graphics_device_watch(RvgGraphicsDevice *device,
+                                    uint32_t display,
+                                    RvgDisplayShownFn shown,
+                                    void *ctx);
+
+// Makes a target over the Direct3D 11 texture that the NT handle `texture` shares, which stays
+// the caller's: DXGI_FORMAT_B8G8R8A8_UNORM, `width` by `height`, one level and slice, made on the
+// GPU the library draws on with `bind_flags` (a render target's and a shader resource's) and
+// D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE. RVG_ERR_METAL where the GPU's
+// driver refuses it.
+//
+// # Safety
+// `device` is NULL or a live graphics device handle, `texture` a live handle, `target` writable.
+RvgStatus rvg_graphics_device_cut_target(RvgGraphicsDevice *device,
+                                         void *texture,
+                                         uint32_t width,
+                                         uint32_t height,
+                                         uint32_t bind_flags,
+                                         RvgCutTarget **target);
+
+// Lets go of a target; the texture stays the host's. Not while a cut into it is under way. A
+// release of NULL does nothing.
+//
+// # Safety
+// `target` is NULL or a target of rvg_graphics_device_cut_target not yet released.
+void rvg_cut_target_release(RvgCutTarget *target);
+
+// Draws the `count` cuts at `cuts` of what display `display` shows now and calls `done` once they
+// are done. Until then the host leaves the targets alone. RVG_ERR_METAL, and no call of `done`,
+// where there is nothing to draw: the display shows nothing, its panel is off, or the GPU's driver
+// refuses the draw. Not from a callback of the library's.
+//
+// # Safety
+// `device` is NULL or a live graphics device handle; `cuts` points at `count` cuts of live
+// targets; `done` may be called with `ctx` until it was.
+RvgStatus rvg_graphics_device_cut(RvgGraphicsDevice *device,
+                                  uint32_t display,
+                                  const RvgCut *cuts,
+                                  uint32_t count,
+                                  RvgCutDoneFn done,
+                                  void *ctx);
+
+// The host's pointer is over a cut: at pixel (`x`, `y`) of display `display`, with the
+// RVG_WINDOW_BUTTON_* bits of `buttons` held. The guest moves its cursor onto that display. Whether
+// the host gives the position to the guest's pointing device now: false for up to a second while
+// the cursor is on its way there, as the device would put it at that place of the display it is
+// still on. Calls back: never.
+//
+// # Safety
+// `device` is a live graphics device handle.
+bool rvg_graphics_device_pointer_at(const RvgGraphicsDevice *device,
+                                    uint32_t display,
+                                    uint32_t x,
+                                    uint32_t y,
+                                    uint32_t buttons);
+
+// The host's wheel turned over a cut, by `up` and `right`: whole notches, or with `fine` 1/256 of a
+// point, scrolled as a trackpad's. Whether the guest takes it. Calls back: never.
+//
+// # Safety
+// `device` is a live graphics device handle.
+bool rvg_graphics_device_scroll(const RvgGraphicsDevice *device,
+                                int32_t up,
+                                int32_t right,
+                                bool fine);
 
 // Gives back a frame of rvg_graphics_device_display_frame_at, whose pixels the host reads no
 // more. A release of NULL does nothing. Before or after its device's release, but before

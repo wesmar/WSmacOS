@@ -5,6 +5,7 @@
 #include "bridges/Clipboard.h"
 #include "bridges/Drive.h"
 #include "bridges/Location.h"
+#include "bridges/Notices.h"
 #include "gpu/Cards.h"
 #include "gpu/GraphicsDevice.h"
 #include "guest/Commands.h"
@@ -28,6 +29,7 @@
 #include "vmm/Network.h"
 #include "vmm/Panic.h"
 #include "vmm/SerialLog.h"
+#include "windows/WindowDesk.h"
 #include <objbase.h>
 #include <algorithm>
 #include <atomic>
@@ -289,6 +291,9 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         options.pointer = [&](auto... place) { input.Pointer(place...); };
     }
     options.closed = [&] { SetEvent(closed.get()); };
+    const auto pointer = std::make_shared<Windows::MacPointer>();
+    options.cursor = [pointer](const RvgCursorGlyph& glyph) { pointer->Draw(glyph); };
+    options.cursorShown = [pointer](bool shown) { pointer->Show(shown); };
     options.pictured = [&] { if (curtain) curtain->Drop(); };
     graphics.Set(std::move(options));
 
@@ -306,6 +311,13 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         const std::scoped_lock guard(driving);
         if (drive) drive->Rest(what == Guest::Commands::Farewell::Begins);
     });
+    std::optional<Windows::WindowDesk> desk;
+    if (!settings.windowAgent.empty() && !settings.installing && HasDesktop()) {
+        desk.emplace(Windows::WindowDesk::Mac{.graphics = graphics, .input = input, .agent = agent, .sockets = sockets, .pointer = pointer, .folder = settings.folder, .helper = settings.windowAgent, .reveal = [] { ShowPicture(GetCurrentProcessId()); }}, log);
+        if (auto opened = desk->Open(); !opened) return Fail(opened.error());
+        commands.Apart([&](std::wstring app) { desk->Show(std::move(app)); });
+        if (Guest::IsIdentifier(settings.open)) desk->Expect(settings.open);
+    }
     if (auto opened = commands.Open(); !opened) return Fail(opened.error());
 
     // Windows may sleep meanwhile.
@@ -333,6 +345,12 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         if (settings.installing) return;
         if (auto opened = location.emplace(agent, sockets, given, log).Open(); !opened) say(opened.error());
     };
+    std::optional<Bridges::Notices> notices;
+    const auto giveNotices = [&](bool given) {
+        notices.reset();
+        if (!given || !desk) return;
+        if (auto opened = notices.emplace(Bridges::Notices::Mac{.agent = agent, .sockets = sockets, .folder = settings.folder, .helper = settings.windowAgent, .seen = [] { return PictureSeen(GetCurrentProcessId()); }, .open = [&](std::wstring app) { desk->Show(std::move(app)); }}, log).Open(); !opened) say(opened.error());
+    };
     // Only once the first machine runs: Hyper-V sets the security of COM for this process when it takes the
     // first device, and denies us the machine when somebody else has caused that before.
     std::optional<WM::Settings::Watch> changes;
@@ -341,6 +359,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         giveCards(settings.shared.cards);
         giveDrive(settings.shared.drive);
         giveLocation(settings.shared.location);
+        giveNotices(settings.shared.notices);
         if (!settings.installing) lender.emplace(settings.shared.usb, plug, unplug, log);
         if (settings.sharing) changes.emplace([&, shared = settings.shared]() mutable {
             const Shared before = std::exchange(shared, settings.sharing());
@@ -349,6 +368,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             if (shared.camera != before.camera) giveCameras(shared.camera);
             if (shared.microphone != before.microphone) microphone.Allow(shared.microphone);
             if (shared.location != before.location) giveLocation(shared.location);
+            if (shared.notices != before.notices) giveNotices(shared.notices);
             if (shared.cards != before.cards) giveCards(shared.cards);
             if (shared.bluetooth != before.bluetooth) say(Text::Get(IDS_LOG_BLUETOOTH_LATER));
             if (lender && shared.usb != before.usb) lender->Change(shared.usb);
@@ -461,7 +481,10 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         if (!std::exchange(connected, true)) {
             connect();
             typist.Start(settings.typing);
-            commands.Start(settings.script, settings.scriptAlways, settings.heard, settings.greeted);
+            std::string script = settings.script;
+            if (desk && Guest::IsIdentifier(settings.open)) desk->Show(settings.open);
+            else if (!settings.open.empty()) script = ToUtf8(Guest::OpenLine(settings.open)) + "\n" + script;
+            commands.Start(std::move(script), settings.scriptAlways, settings.heard, settings.greeted);
         }
         giveBluetooth();
         sleep.Follow(&system);
@@ -586,6 +609,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     outcome.keysTaken = input.taken();
     outcome.framesPlayed = sound.moved();
     outcome.framesRecorded = microphone.moved();
+    if (desk) desk->Close();
     outcome.clean = graphics.Release();
     return outcome;
 }

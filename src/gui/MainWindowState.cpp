@@ -5,6 +5,7 @@
 #include "app/Help.h"
 #include "guest/Commands.h"
 #include "apps/FileTypes.h"
+#include "apps/Shortcut.h"
 #include "gui/Dialogs.h"
 #include "gui/MainWindow.h"
 #include "gui/MainWindowDetail.h"
@@ -74,8 +75,9 @@ void MainWindow::OnRefreshed(Vmm::Examined examined) {
     m_access.ChildrenChanged();
     InvalidateRect(m_hwnd, nullptr, FALSE);
     if (m_installed) Apps::TakeFilesAtFirst();
+    m_apps.ListInStart();
     if (!m_offered.empty()) PostMessageW(m_hwnd, WM_APP_OFFERED, 0, 0);
-    if (!m_openFirst.empty()) OpenApp(std::exchange(m_openFirst, {}));
+    for (const std::wstring& app : std::exchange(m_openFirst, {})) OpenApp(app);
 }
 
 void MainWindow::OnLine(Vmm::MachineProcess::Line line) {
@@ -128,7 +130,8 @@ bool MainWindow::Can(UINT command) const {
     case CmdNoUsb: return false;
     case CmdPreview: return !Installing();
     case CmdUpdate: return !m_newer.empty();
-    case CmdTakeFiles: return m_installed;
+    case CmdTakeFiles:
+    case CmdAppsInStart: return m_installed;
     case CmdInstallApp: return Running() || (m_installed && Can(CmdStart));
     case CmdCheck: return !m_refreshing;
     case CmdRemove: return !running && Setup::Removable(m_store.folder());
@@ -344,6 +347,7 @@ void MainWindow::OnCommand(UINT id) {
     case CmdCamera: m_store.SetCamera(!m_store.camera()); break;
     case CmdMicrophone: m_store.SetMicrophone(!m_store.microphone()); break;
     case CmdLocation: m_store.SetLocation(!m_store.location()); break;
+    case CmdNotices: m_store.SetNotices(!m_store.notices()); break;
     case CmdBluetooth: m_store.SetBluetooth(!m_store.bluetooth()); break;
     case CmdCardReader: m_store.SetCards(!m_store.cards()); break;
     case CmdApps: m_apps.Open(!m_apps.IsOpen()); break;
@@ -364,6 +368,10 @@ void MainWindow::OnCommand(UINT id) {
         break;
     case CmdTakeFiles:
         if (const auto done = Apps::TakeFiles(!Apps::TakesFiles()); !done) SetStatus(Level::Error, done.error());
+        break;
+    case CmdAppsInStart:
+        Apps::SetInStart(!Apps::InStart());
+        m_apps.ListInStart();
         break;
     case CmdSupport: OpenInBrowser(Config::kSupportUrl); break;
     case CmdHelpCli: ShowCommandLineHelp(); break;
@@ -584,7 +592,7 @@ void MainWindow::Offer(std::vector<std::filesystem::path> files) {
 void MainWindow::OpenApp(const std::wstring& what) {
     if (!Guest::CanOpen(what)) return;
     if (m_refreshing) {
-        m_openFirst = what;
+        m_openFirst.push_back(what);
         return;
     }
     if (Running()) return m_apps.OpenApp(what);

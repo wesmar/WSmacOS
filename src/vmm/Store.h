@@ -58,6 +58,7 @@ public:
     void SetCamera(bool given);
     void SetMicrophone(bool given);
     void SetLocation(bool given);
+    void SetNotices(bool given);
     void SetCards(bool given);
     void SetBluetooth(bool given);
     void SetUsb(const std::wstring& id, bool given);
@@ -76,6 +77,7 @@ public:
     [[nodiscard]] bool camera() const noexcept { return m_camera; }        // macOS has the cameras of Windows
     [[nodiscard]] bool microphone() const noexcept { return m_microphone; }
     [[nodiscard]] bool location() const noexcept { return m_location; }    // macOS learns where this computer is
+    [[nodiscard]] bool notices() const noexcept { return m_notices; }      // the notifications of macOS come in Windows, too
     [[nodiscard]] bool cards() const noexcept { return m_cards; }          // and its smart card readers
     [[nodiscard]] bool bluetooth() const noexcept { return m_bluetooth; }
     [[nodiscard]] const std::vector<std::wstring>& usb() const noexcept { return m_usb; }  // and these USB devices, Usb::Found::id
@@ -90,7 +92,7 @@ private:
     std::vector<Share::Wanted> m_folders;
     std::vector<std::wstring> m_usb;
     std::wstring m_card;
-    bool m_clipboard = true, m_drive = false, m_camera = true, m_microphone = true, m_location = true, m_cards = false, m_bluetooth = false, m_keeps = false;
+    bool m_clipboard = true, m_drive = false, m_camera = true, m_microphone = true, m_location = true, m_notices = true, m_cards = false, m_bluetooth = false, m_keeps = false;
 };
 
 }  // namespace WM::Vmm

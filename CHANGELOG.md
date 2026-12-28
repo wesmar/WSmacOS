@@ -2,6 +2,32 @@
 
 When reporting a problem, **Help › Save a report for support** collects the version and everything else that helps.
 
+## 0.2.0
+
+- **Programs of macOS in windows of their own on the desktop of Windows.** Open Safari, Notes or Terminal from the Start menu, the
+  taskbar or the panel **Apps**, and only that program comes, beside your Windows programs, with its own icon in the taskbar.
+  The desktop of macOS stays hidden and is there when you want it. A window can be moved, resized, minimised and maximised, its round
+  corners and its shadow are those of macOS, pixel by pixel, and its menus open where they belong. The menu bar of the program lies
+  above its window. Palettes, such as fonts and colours, lie over the document they belong to, and so do the questions of a program.
+  The left Alt key alone goes to the menus with the keyboard, as in programs of Windows. When macOS is off, it is started
+  first: on my Arc 140V the window was there after about half a minute, and after one to three seconds when macOS ran already.
+  The full screen of a page, as for a film on YouTube, is not there yet in such a window. The desktop of macOS has it.
+- **The applications of macOS are in the Start menu**, in the folder **macOS**, and can be pinned to the taskbar. The menu **File**
+  turns that off.
+- **Notifications of macOS arrive in Windows**, with the name and the icon of the program that sent them. A click opens it. The menu
+  **Devices for macOS** or `--no-notifications` turns them off.
+- **Explorer shows what is in files for macOS.** A `.dmg` or `.pkg` has the icon of the application inside, a document of Pages,
+  Numbers or Keynote its first page, and an `.icns` file itself. Files of another program that shows them already are left to it.
+- **Icons in every size.** Shortcuts and the taskbar have the icons of macOS sharp up to 256 pixels, and as large as those of other
+  programs beside them.
+- **More kinds of disk images are read**: LZFSE, bzip2, ADC and xz besides zlib, on HFS+ and APFS.
+- **A hidden macOS works less.** While its desktop is not on the screen, it is drawn 15 times a second instead of 60 or 120, and at
+  full speed again the moment it is shown.
+- **Removing WSmacOS takes its shortcuts along**, those of the applications of macOS on the desktop, in the Start menu and in the
+  taskbar, also when macOS itself stays on the drive.
+- **Long commands** of `WSmacOS.exe shell` no longer go through the terminal of macOS, which could stop answering at lines of more
+  than about a thousand characters.
+
 ## 0.1.4
 
 - **Films in Chrome and Firefox are decoded by the graphics card.** Up to 0.1.3 only Safari got the card for VP9, the format of

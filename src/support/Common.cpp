@@ -4,6 +4,8 @@
 #include <Windows.h>
 #include <ShlObj.h>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <memory>
 
 #pragma comment(lib, "ole32.lib")
@@ -99,6 +101,11 @@ std::string EmbeddedText(unsigned id) {
     std::string text(static_cast<const char*>(LockResource(loaded)), SizeofResource(nullptr, found));
     std::erase(text, '\r');
     return text;
+}
+
+std::string FileBytes(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
 }
 
 bool SameUser(void* token) {

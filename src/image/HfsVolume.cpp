@@ -6,6 +6,8 @@
 #include <cstring>
 #include <format>
 
+#pragma comment(lib, "bcrypt.lib")
+
 namespace WM::Image {
 namespace {
 
@@ -13,7 +15,7 @@ using View = std::span<const std::uint8_t>;
 
 struct Strange {};  // not what this is written for
 
-constexpr std::uint16_t kSignature = 0x482B, kFolder = 1, kFile = 2;  // "H+"
+constexpr std::uint16_t kSignature = 0x482B, kExact = 0x4858, kFolder = 1, kFile = 2;  // "H+"; "HX", where capital letters count
 constexpr std::uint32_t kTop = 2;
 constexpr std::size_t kHeader = 1024, kHeaderBytes = 512, kCatalog = 272, kOwnNumber = 104, kFileContents = 88, kPlaces = 8;
 constexpr std::uint64_t kMost = 1u << 30;
@@ -49,7 +51,7 @@ std::string NumberOf(View own) {
 std::optional<HfsVolume> HfsVolume::Open(Shared disk, std::uint64_t at) {
     try {
         std::vector<std::uint8_t> header(kHeaderBytes);
-        if (!disk->Read(at + kHeader, header) || Big<std::uint16_t>(header, 0) != kSignature) return std::nullopt;
+        if (!disk->Read(at + kHeader, header) || (Big<std::uint16_t>(header, 0) != kSignature && Big<std::uint16_t>(header, 0) != kExact)) return std::nullopt;
         const std::uint64_t block = Big<std::uint32_t>(header, 40);
         // A file whose size and places stand there; one with more than eight places cannot be read here.
         const auto places = [&](View from, std::size_t where) {
@@ -90,23 +92,39 @@ std::optional<HfsVolume> HfsVolume::Open(Shared disk, std::uint64_t at) {
     }
 }
 
-std::optional<std::vector<std::uint8_t>> HfsVolume::Read(std::string_view file) const {
+const HfsVolume::Entry* HfsVolume::Walk(std::string_view path) const {
     for (std::uint32_t folder = kTop;;) {
-        const std::size_t slash = std::min(file.find('/'), file.size());
-        const auto found = m_entries.find({folder, std::string(file.substr(0, slash))});
-        if (found == m_entries.end()) return std::nullopt;
-        if (slash < file.size()) {
-            if (!found->second.folder) return std::nullopt;
-            folder = found->second.id;
-            file.remove_prefix(slash + 1);
-            continue;
-        }
-        if (found->second.folder || found->second.pieces.empty()) return std::nullopt;
-        try {
-            return ReadAll(m_disk, found->second.pieces);
-        } catch (const Strange&) {
-            return std::nullopt;
-        }
+        const std::size_t slash = std::min(path.find('/'), path.size());
+        const auto found = m_entries.find({folder, std::string(path.substr(0, slash))});
+        if (found == m_entries.end()) return nullptr;
+        if (slash == path.size()) return &found->second;
+        if (!found->second.folder) return nullptr;
+        folder = found->second.id;
+        path.remove_prefix(slash + 1);
+    }
+}
+
+std::vector<HfsVolume::Name> HfsVolume::List(std::string_view folder) const {
+    const Entry* const entry = folder.empty() ? nullptr : Walk(folder);
+    if (!folder.empty() && (!entry || !entry->folder)) return {};
+    const std::uint32_t id = entry ? entry->id : kTop;
+    std::vector<Name> names;
+    for (auto at = m_entries.lower_bound({id, std::string()}); at != m_entries.end() && at->first.first == id; ++at) names.push_back({at->first.second, at->second.folder});
+    return names;
+}
+
+std::optional<std::vector<Piece>> HfsVolume::Find(std::string_view file) const {
+    const Entry* const entry = Walk(file);
+    return entry && !entry->folder && !entry->pieces.empty() ? std::optional(entry->pieces) : std::nullopt;
+}
+
+std::optional<std::vector<std::uint8_t>> HfsVolume::Read(std::string_view file) const {
+    const auto pieces = Find(file);
+    if (!pieces) return std::nullopt;
+    try {
+        return ReadAll(m_disk, *pieces);
+    } catch (const Strange&) {
+        return std::nullopt;
     }
 }
 

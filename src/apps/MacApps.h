@@ -33,6 +33,8 @@ Result<std::vector<App>> Ask(const std::filesystem::path& machine, bool icons = 
 // An application by its identifier or path, or an address of the web: see Guest::CanOpen. No administrator rights
 // are needed for this one. Waits until somebody is logged in.
 Result<> Open(std::wstring_view what);
+// The same for an application by its identifier, whose windows become windows of Windows.
+Result<> OpenApart(std::wstring_view app);
 Result<> ShowInFinder(const App& app);
 Result<> MoveToTrash(const App& app);
 

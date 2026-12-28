@@ -48,7 +48,8 @@ std::vector<HelpRow> HelpRows() {
 
         heading(L"Applications of macOS, while it runs"),
         command(L"apps", L"list them: identifier, version, name; * marks those that are not a part of macOS"),
-        command(L"open-app [--start] <application>", L"open one, by its name or identifier; or an address of the web; --start: start macOS for it when it is off"),
+        command(L"open-app [--apart | --start] <application>", L"open one on the desktop of macOS, by its name or identifier; or an address of the web; --apart: its windows "
+                                                              L"become windows of Windows; --start: these too, and macOS is started for it when it is off"),
         command(L"install-app [--trust] <file> ...", L"install from a disk image, an archive or an installer package (.dmg, .zip, .pkg ...); --trust: also "
                                                      L"what macOS warns of"),
         command(L"remove-app <application>", L"move one to the Trash of macOS"),
@@ -66,6 +67,7 @@ std::vector<HelpRow> HelpRows() {
         command(L"--no-camera", L"macOS does not see the cameras of Windows"),
         command(L"--no-microphone", L"macOS records silence instead of the microphone of Windows"),
         command(L"--no-location", L"macOS does not learn where this computer is"),
+        command(L"--no-notifications", L"the notifications of macOS stay in macOS"),
         command(L"--card-readers", L"macOS sees the smart card and NFC readers of Windows"),
         command(L"--bluetooth", L"macOS uses the Bluetooth of Windows, if its boot disk was made for that"),
         command(L"--share <folder>", L"show this folder in macOS, under \"My Shared Files\"; may be repeated"),

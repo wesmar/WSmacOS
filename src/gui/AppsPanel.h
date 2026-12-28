@@ -28,7 +28,7 @@
 
 namespace WM::Ui {
 
-enum class AppAction { Open, Remove, Finder, Shortcut, CopyName, Refresh };
+enum class AppAction { Open, Desktop, Remove, Finder, Shortcut, CopyName, Refresh };
 
 class AppsPanel : private Access::Content {
 public:
@@ -61,6 +61,7 @@ public:
     void OpenApp(const std::wstring& id);  // in a macOS that runs, or starts
     void OnAnswers();              // macOS listens now
     void OnEnded();                // and now it is off
+    void ListInStart();            // the Start menu holds what the list does, or nothing (Apps::InStart)
 
     [[nodiscard]] bool Can(AppAction action) const;  // for the selected app
     void Run(AppAction action);
@@ -146,6 +147,7 @@ private:
     std::uint64_t m_generation = 0;  // results of an older load are dropped
 
     std::deque<std::filesystem::path> m_waiting;  // to install, one after the other
+    std::deque<std::wstring> m_opensNext;         // applications to open, by their identifiers, as soon as m_manager is free
     std::wstring m_installing;                    // the name of the file; empty: none
     Apps::Step m_step{};
     double m_part = -1;
@@ -160,7 +162,7 @@ private:
     // Parts, client coordinates
     D2D1_RECT_F m_header{}, m_refresh{}, m_close{}, m_search{}, m_note{}, m_list{}, m_drop{};
     Access::Window m_access;
-    std::jthread m_loader, m_manager, m_installer;  // end first
+    std::jthread m_loader, m_manager, m_installer, m_lister;  // end first
 };
 
 }  // namespace WM::Ui
