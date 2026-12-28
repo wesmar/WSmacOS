@@ -55,7 +55,7 @@ Results with macOS Tahoe 26 (recovery) on the same machine, 2026-12-23:
 | Films encoded by the card inside macOS: H.264 and HEVC (section "Films") | on Intel and NVIDIA alike, each picture decoded back and held against its source **[measured]** |
 | The guest's RAM mapped into our process (`HdvCreateGuestMemoryAperture`) | 24 GB/s and coherent; the HDV read and write calls cost 54-75 us each **[measured]** |
 | Folders of Windows in `/Volumes/My Shared Files`, through Apple's own virtiofs driver (section "Shared folders") | git, clang, SQLite and disk images work; 68 us for a question that Windows answers with no **[measured]** |
-| Clipboard | works **[proven]**: text and pictures, both ways (`bridges/Clipboard`) |
+| Clipboard | works **[proven]**: text, pictures and files, both ways (`bridges/Clipboard`) |
 
 Rules learned, all **[measured]**:
 
@@ -290,6 +290,36 @@ one is on the display, so whatever moves there costs less: Safari with an animat
 desktop that nobody saw. A longer rest saves more, but a program that draws from its main thread waits there for its next picture, and
 with 4 refreshes a second its other work went on five times slower **[measured]**. The second display keeps its full rate.
 
+- **Files of Windows let go over a window.** macOS gives files to a window only out of a drag, so the helper begins one there: a sheet
+  as good as clear lies under the pointer, our input device presses its button, moves a pixel at a time and lets go. The file is
+  named through a hidden shared folder, as on the clipboard. The button may be pressed only when the window server says that the
+  sheet lies there, which takes one picture, and seconds right after the login. Even then the mouse may still go through it: 0.9
+  seconds long in the first drag after a start **[measured]**, and a press on the desktop makes macOS move all windows aside. So the
+  mouse moves over the sheet first, without a button, until the sheet has got an event that names it as the window below. A
+  program that is busy does not look at files before they are let go, and takes none. So the helper asks it something first and
+  waits for the answer, before the drag and again once it has begun: a Finder that was stopped for 9 seconds got its file
+  half a second after it went on **[measured]**. The drag then stays over the window for 0.6 to 3 seconds, by how long the
+  steps before took: a browser asks its page first. What no window takes is opened by the program, if it can show it - never
+  run, which is what a terminal would do.
+- **Finder knows a drag by its number alone**, and each program counts its own drags. A second drag with the number of the last one
+  made it copy the files of the last one again **[measured]**. The clipboard that all drags share has one count for all
+  programs, so the helper raises its own number to that before each drag: no other program has got that far.
+- **A drag offers Finder a copy and nothing else.** Where links were allowed too, Finder made an alias of the file in Windows, which
+  leads nowhere once that is gone. Other programs may also take the file as they like, or a terminal would refuse it, but links
+  are offered to nobody. Whose window it is counts at the press and not when the files were let go: right after the login the
+  windows of the last session come and go within that second.
+- **The same over the whole desktop of macOS.** That window belongs to SDL, which takes files through OLE, and OLE lets nothing through
+  from Explorer to a program with more rights. So its window procedure is ours, takes `WM_DROPFILES`, and moves the mouse there: what
+  the library then says is the place on the display of macOS. The helper finds out whose window lies there. macOS has one
+  pointer for both displays, and it may be on the other one, so the library is told of each step, as with the mouse of the person.
+  While macOS still covers its desktop after the login, the files wait for the end of that. The helper starts with the first files, and the second
+  display is plugged in only for windows of single programs.
+- **The screen of macOS and its lock.** After 20 minutes without a hand on it macOS shows its screen saver and locks itself, and it does so
+  too when only windows of single programs are used, or none. While such windows stand on the desktop, the helper holds the
+  assertion that a film player holds, so neither comes; the lock of Windows is before them. Otherwise macOS does what its owner has
+  chosen. A program asked for while macOS is locked brings the whole picture with the question for the password, and that goes
+  away again once it is unlocked.
+
 ### Icons of files for macOS in Explorer
 
 `WSmacOSThumb.dll` (`src/thumbnail`) is a thumbnail provider: Explorer hands it a file as a stream, in a process of its own, and gets
@@ -434,6 +464,18 @@ Rules for the server:
   registry (`Settings::Watch`), so it does not matter who made it. Every request holds a lock shared; the change holds it
   alone. A folder that is taken away closes its open files, and one that becomes read-only refuses writes to files that
   were opened before, too. The clipboard is switched the same way.
+- **Files on the clipboard** use the same device. Their folder is shared read-only under a hidden name (`.WSmacOS <n>`), is in no
+  listing, and macOS learns of nothing in it but the files that were copied (`Folder::only`). So Finder reads them where they are.
+  The last 64 such offers stay, because a copy may still be under way. Each has numbers of its own for its files. Apple's driver
+  knows a file again by its number alone: with the number that Windows gives, a second offer out of the same folder was the first
+  one again, without the new files **[measured]**. The other direction has one hidden folder that macOS may
+  write into, `%LOCALAPPDATA%\WSmacOS\Clipboard`. A program of ours in macOS copies up to 256 MB into it at once. For more, the
+  clipboard names the files where they are on the drive with the files of macOS (`Drive::Find`), and Explorer copies them itself: 1.2 GB
+  in 1.5 to 4.2 seconds **[measured]**, each marked by Windows as from another computer, as everything from a network drive. A copy
+  gets the name that Explorer is given, so letters and their accents are put together in it as Windows writes them. Without that
+  drive, for files outside the home folder and for names that Windows does not allow, the program in macOS copies them too, but only
+  when a program of Windows asks for them (`WM_RENDERFORMAT`), and that one waits meanwhile. The last three are kept while they may be
+  pasted.
 
 Open: `tail -f` and file watchers in macOS hear nothing of changes made in Windows (`tail -F` does).
 
@@ -697,6 +739,14 @@ the keys of Windows' shell. Ctrl+Alt+Win gives them back until the window is act
   **[measured]**. It shows the cursor for a fifth of a second in between, so having shown it once says nothing: the window now waits
   until macOS has shown it for three seconds in a row. After the change the pointer was free in 364 of 364 looks during a start,
   and a program that hides the cursor still gets the mouse.
+- **macOS with Windows is a task of Windows** (`setup/AtLogon`), not an entry under `Run`: only a task starts a program with the rights
+  that Hyper-V wants and without a question. It runs `start --in-background`, and the menu asks Windows whether it is there, so
+  nothing else remembers it. The removal of the program takes it away. The task needs no delay: the services of Hyper-V run 2 s after
+  Windows shows its login screen, before anybody can log in **[measured]**. A macOS that nobody uses there costs little: two minutes
+  after its login its four processors took 2.1 % of one core together and our process 0.7 to 1.4 %, with 720 exits to the hypervisor
+  a second **[measured on a Core Ultra 7 258V]**.
+- **`WSMACOS_SETTINGS=<name>`** in the environment gives the program settings and a folder of the machine of its own, for tests beside a
+  macOS that is in use.
 - **`start --no-window` has a window, a hidden one.** It draws nothing before somebody presses "Show macOS". An installation has a
   cloaked window instead, because Windows makes the small live picture only from a window that is drawn. A program without a desktop,
   such as one started over SSH, has none.
@@ -831,6 +881,14 @@ connection Windows uses. Windows makes that switch together with Hyper-V's own t
 makes a network of the same kind with a number of its own, which goes away when Windows restarts. HNS cannot make any
 network while an adapter of another program claims every address (a prefix of 0 bits); the log and the error then name
 that adapter.
+
+**Speed.** Windows to macOS 870 to 1,340 MB/s, macOS to Windows 1,750 MB/s, and 960 to 990 MB/s when Windows reads from the drive of
+macOS, on a Core Ultra 7 258V **[measured]**. It depends on the adapter that Windows has on the switch. With its offloads (LSO,
+checksums, RSC) turned off the same computer got 205 to 240 MB/s: the switch then cuts what macOS sends into pieces of 1,460
+bytes, one allocation each, in a single thread that has a core for itself (`SegLibCreateDuplicateNblsCopyData`), and macOS
+spends 94 % of the time waiting for its acknowledgements. There a filter driver for capturing packets was bound to every adapter, and the
+values went back to 0 whenever an adapter started anew; without it they stay. `Get-NetAdapterAdvancedProperty` shows them, and the
+report for support says of each adapter whether it takes large sends.
 
 **Windows can lock its network services for ever.** HNS starts the server for names of a network anew
 (`ICSNetwork::ResetDhcpDns`) when a guest takes no address for a while. If a question for a name ends in that moment, one

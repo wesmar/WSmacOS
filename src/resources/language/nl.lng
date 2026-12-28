@@ -107,6 +107,7 @@
 11044=Wanneer het venster van macOS sluit
 11045=macOS uitzetten
 11046=macOS laten draaien
+11057=macOS met Windows starten, op de achtergrond
 11047=Automatisch ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064=De snelkoppeling naar {} staat op het bureaublad
 16065=Gekopieerd: {}
 16066=macOS antwoordt
+16067=macOS start op de achtergrond wanneer je je aanmeldt bij Windows, en de programma's gaan meteen open. Vanaf dat moment gebruikt het zijn geheugen.
 17000=macOS draait
 17001=macOS is uit
 17002=macOS installeren

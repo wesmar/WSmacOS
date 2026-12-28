@@ -2,6 +2,7 @@
 #include "bridges/Drive.h"
 #include "bridges/DriveLetter.h"
 #include "resources/resource.h"
+#include "share/Names.h"
 #include "support/Text.h"
 #include <Windows.h>
 #include <bcrypt.h>
@@ -71,6 +72,25 @@ void Drive::Rest(bool resting) {
     if (resting) WaitForSingleObject(m_rested.get(), kRestMs);
 }
 
+std::wstring Drive::Find(std::wstring_view file) const {
+    std::wstring place;
+    {
+        const std::scoped_lock guard(m_lock);
+        if (m_letter.empty() || !file.starts_with(m_home)) return {};
+        file.remove_prefix(m_home.size());
+        place = m_letter + L'\\';
+    }
+    // A name that Windows does not allow is another one on the drive.
+    const auto cut = [&] { return place.ends_with(L'.') || place.ends_with(L' '); };
+    if (file.find_first_of(LR"(\:*?"<>|)") != file.npos) return {};
+    for (const wchar_t c : file) {
+        if (c == L'/' && cut()) return {};
+        place += c == L'/' ? L'\\' : c;
+    }
+    place = Share::Compose(place);  // Explorer gives a copy the name that it is asked with
+    return cut() || GetFileAttributesW(place.c_str()) == INVALID_FILE_ATTRIBUTES ? std::wstring() : place;
+}
+
 bool Drive::Wait(HANDLE event) const {
     const HANDLE events[]{m_end.get(), event};
     return WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1;
@@ -106,8 +126,14 @@ void Drive::Serve() {
     ULONGLONG since = 0, due = 0;  // the first try, and the next one; 0: there is none
     DWORD wait = 0;
     std::wstring told;
+    const auto place = [&](std::wstring letter) {
+        const std::scoped_lock guard(m_lock);
+        m_letter = std::move(letter);
+        m_home = std::format(L"/Users/{}/", user);  // elsewhere nothing will be found
+    };
     const auto leave = [&](DWORD patience) {
         due = 0;
+        place({});
         if (drive) drive->Hurry(patience);
         drive.reset();
         SetEvent(m_rested.get());
@@ -119,6 +145,7 @@ void Drive::Serve() {
         if (mapped) {
             drive.emplace(std::move(*mapped));
             ResetEvent(m_rested.get());
+            place(drive->letter());
             return say(Text::Format(IDS_LOG_DRIVE, drive->letter()));
         }
         const ULONGLONG now = GetTickCount64();

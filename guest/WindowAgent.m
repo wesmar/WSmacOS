@@ -27,6 +27,8 @@
 //   {"backed": [id, color]}                           see below
 //   {"deaf": id}                                      it was to close, and its application does not answer
 //   {"awake": true}                                   a film plays, and its screen is to stay on; false: no more
+//   {"locked": true}                                  the screen of macOS; false: no more
+//   {"drag": "ready" | "felt" | "begun" | "taken" | "opened" | "refused"}   see "drop"
 // From Windows:
 //   {"open": id of an application}      its windows come to the second display, those it has and those it will have
 //   {"most": [width, height]}           no new window is larger, in pixels
@@ -36,6 +38,12 @@
 //   {"size": [id, width, height, number]}   in pixels
 //   {"front": id}, {"close": id}, {"home": id}, {"settle": id}
 //   {"end": id}                         its application ends at once
+//   {"drop": {"at": [x, y], "files": [...], "app": id}}   the person has let files of Windows go there; with "of": [width, height]
+//                                       instead of "app", on the first display, which has that size. macOS gives files to a window
+//                                       only out of a drag, so this program begins one. Its sheet lies there when it says "ready", and
+//                                       Windows moves the mouse over it until it is "felt", and presses the button. "begun": Windows moves
+//                                       it a little for a moment and lets it go. An application that does not take them there opens those
+//                                       it can show. false: it takes too long
 //   {"back": [id, color]}               a black (0) or white (1) sheet under the window and around it, or none: from both
 //                                       pictures follows how much of each pixel the window and its shadow cover
 #import <Cocoa/Cocoa.h>
@@ -57,6 +65,8 @@ extern CFArrayRef SLSCopySpacesForWindows(int connection, int which, CFArrayRef 
 extern uint64_t SLSManagedDisplayGetCurrentSpace(int connection, CFStringRef display);
 extern int SLSSpaceGetType(int connection, uint64_t space);  // 0: that of a desktop
 extern AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *window);
+extern OSStatus CoreDragCreateWithPasteboardRef(PasteboardRef pasteboard, void **drag);
+extern OSStatus CoreDragDispose(void *drag);
 
 static const CGFloat kGap = 80;          // around each window, in points: its shadow lies there; between two windows there is room for both shadows
 static const CGFloat kMenuRadius = 14, kMenuInset = 1;  // of the sheet under a menu, which is not to be seen beside it
@@ -71,6 +81,9 @@ static const double kSettle = 0.5;       // seconds, until a window that has bee
 static const unsigned kSends = 6;        // so often at most, and each time it gets twice as long
 static const double kHold = 0.2, kElsewhere = 10, kBack = 3;  // seconds: between two looks while macOS goes from one space to another, for all of it, and until the lists are right again afterwards
 static const int kLaid = 20;              // so often at most: macOS has the last word
+static const int kAwaited = 300;           // pictures of the screen that a drag waits for its sheet; right after the login macOS is that slow
+static const CGFloat kCarrier = 32;       // points, the sheet that a drag begins on
+static const float kBusy = 10, kBusyNow = 3;  // seconds, for the program that is to take files: before the drag, and once it has begun
 static const CGFloat kShelf = 128 / 255.0;  // the grey under the menu bar
 static const uint32_t kEvents[] = {804, 806, 807, 808, 815, 816, 1325, 1326, 1401};  // closed, moved, resized, ordered, shown, hidden, made, destroyed, another space
 
@@ -126,13 +139,14 @@ static NSMutableDictionary<NSNumber *, NSDictionary *> *gSeen;  // what the last
 static NSCountedSet<NSNumber *> *gSent;  // windows that were sent to the display that they belong to
 static NSMutableDictionary<NSNumber *, NSNumber *> *gStray;  // since when windows are drawn on another display than the one where they are
 static CGDirectDisplayID gDesk;
+static BOOL gLocked;             // the screen of macOS
 static CGRect gRoom;             // of the second display, in points of the whole desktop
 static CGSize gWhole;            // of that display while nothing is in full screen, in pixels
 static CGFloat gScale = 1, gBar;  // pixels of a point; the height of the menu bar
 static int gWantedScale;
 static CGSize gFit;              // zero: all the pixels of the display
 static CGSize gMost;             // in pixels; zero: not told
-static BOOL gIdle, gResting;     // the display has been given back; that is near
+static BOOL gIdle = YES, gResting;  // the display has been given back, or was never needed; that is near
 static BOOL gShown;             // there is a window on it
 static double gUsed;             // when there was one, or was wanted, for the last time
 static dispatch_source_t gChanged;
@@ -550,8 +564,18 @@ static BOOL AnyWindow(void) {
     return NO;
 }
 
+// Windows that stand on the desktop of Windows are behind its lock. A screen saver of macOS, and its own lock after it, would
+// only take them away from somebody who works beside them.
+static void StayAwake(BOOL wanted) {
+    static IOPMAssertionID held = kIOPMNullAssertionID;
+    if (wanted == (held != kIOPMNullAssertionID)) return;
+    if (wanted) IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionLevelOn, CFSTR("Windows on the desktop of Windows"), &held);
+    else IOPMAssertionRelease(held), held = kIOPMNullAssertionID;
+}
+
 // What is on the screen now. Everything else follows from this look: nothing is counted along with the events.
 static void Tell(NSDictionary *state) {
+    StayAwake([state[@"windows"] count] > 0);
     NSData *line = [NSJSONSerialization dataWithJSONObject:state options:NSJSONWritingSortedKeys error:nil];
     if ([line isEqualToData:gLast]) return;
     gLast = line;
@@ -799,6 +823,7 @@ static BOOL Listen(Application *application) {
 
 // What the application says about its windows, asked in its own queue. An answer may be old when it comes: then it is asked again.
 static void Ask(Application *application) {
+    if (gLocked) return;  // then macOS says of every window that it is none; see TellLocked
     if (application.asking) {
         application.again = YES;
         return;
@@ -973,6 +998,154 @@ static void Back(uint32_t number, id color) {
     Send(@{@"backed": @[@(number), color]});
 }
 
+static NSString *const kFinder = @"com.apple.finder";
+
+// A program that is busy does not look at files before they are let go, and so it takes none. It is asked something first.
+static void WhenAwake(NSString *identifier, float most, dispatch_block_t then) {
+    const pid_t process = [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier].firstObject.processIdentifier;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        id program = CFBridgingRelease(AXUIElementCreateApplication(process));
+        AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)program, most);
+        const BOOL awake = Answers(program);
+        Trace(@"%@ %@", identifier, awake ? @"is awake" : @"does not answer");
+        dispatch_async(dispatch_get_main_queue(), then);
+    });
+}
+
+// The program whose window is there. The desktop is Finder's, also while something of the system still lies in its place, and in the Dock.
+static NSString *OwnerAt(NSPoint at, NSInteger below) {
+    const NSInteger number = [NSWindow windowNumberAtPoint:at belowWindowWithWindowNumber:below];
+    NSArray *one = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, (CGWindowID)number));
+    NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:[[one.firstObject objectForKey:(id)kCGWindowOwnerPID] intValue]];
+    Trace(@"files over %@", owner);
+    return owner.activationPolicy == NSApplicationActivationPolicyRegular && owner.bundleIdentifier ? owner.bundleIdentifier : kFinder;
+}
+
+// Finder knows a drag by its number alone, and copies the files of the last one again when the number is the same. Each program
+// counts its own drags. So ours go on from the count of the clipboard that all drags share: no other program has got that far.
+static void NumberDrags(void) {
+    static PasteboardRef empty;
+    static NSInteger number;
+    if (!empty && PasteboardCreate(kPasteboardUniqueName, &empty)) return;
+    for (const NSInteger all = [NSPasteboard pasteboardWithName:NSPasteboardNameDrag].changeCount; number <= all; ++number) {
+        void *drag = NULL;
+        if (!CoreDragCreateWithPasteboardRef(empty, &drag)) CoreDragDispose(drag);
+    }
+}
+
+@interface Carrier : NSView <NSDraggingSource>
+@property(copy) NSArray<NSURL *> *files;
+@property(copy) NSString *application;   // its identifier
+@property BOOL anybody;                  // it is not known whose window is there
+@property BOOL felt;
+@end
+static NSWindow *gCarrier;
+
+@implementation Carrier
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+// A new sheet lies there before macOS gives it the mouse. Pressed in between, the button is for the desktop, which moves all windows aside.
+- (void)mouseMoved:(NSEvent *)event {
+    if (self.felt || CGEventGetIntegerValueField(event.CGEvent, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent) != self.window.windowNumber) return;
+    self.felt = YES;
+    Send(@{@"drag": @"felt"});
+}
+- (void)mouseDown:(NSEvent *)event {
+    if (self.anybody) self.application = OwnerAt(NSEvent.mouseLocation, self.window.windowNumber);  // others come and go right after the login
+    NSMutableArray<NSDraggingItem *> *items = [NSMutableArray array];
+    for (NSURL *file in self.files) {
+        NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:file];
+        [item setDraggingFrame:self.bounds contents:[NSWorkspace.sharedWorkspace iconForFile:file.path]];
+        [items addObject:item];
+    }
+    [self beginDraggingSessionWithItems:items event:event source:self].animatesToStartingPositionsOnCancelOrFail = NO;
+}
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    // Terminal takes nothing that may only be copied. Finder would move a file within a shared folder. No links: Finder would make one instead of a copy.
+    return [self.application isEqual:kFinder] ? NSDragOperationCopy : NSDragOperationCopy | NSDragOperationGeneric;
+}
+- (void)draggingSession:(NSDraggingSession *)session willBeginAtPoint:(NSPoint)point {
+    Trace(@"drag number %ld, count %ld", (long)session.draggingSequenceNumber, (long)session.draggingPasteboard.changeCount);
+    NSWindow *sheet = self.window;
+    sheet.ignoresMouseEvents = YES;  // the window under it is meant
+    WhenAwake(self.application, kBusyNow, ^{ if (sheet == gCarrier) Send(@{@"drag": @"begun"}); });
+}
+- (void)draggingSession:(NSDraggingSession *)session endedAtPoint:(NSPoint)point operation:(NSDragOperation)operation {
+    [gCarrier orderOut:nil];
+    if (operation == NSDragOperationNone) [self open];
+    else Send(@{@"drag": @"taken"});
+}
+// Only what it shows or changes: a terminal would run a script, and Finder was to copy.
+- (void)open {
+    NSURL *program = [self.application isEqual:kFinder] ? nil : [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:self.application];
+    NSMutableArray<NSURL *> *known = [NSMutableArray array];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"  // what came after it does not tell the roles apart
+    for (NSURL *file in self.files)
+        if (program && [CFBridgingRelease(LSCopyApplicationURLsForURL((__bridge CFURLRef)file, kLSRolesViewer | kLSRolesEditor)) containsObject:program]) [known addObject:file];
+#pragma clang diagnostic pop
+    if (known.count) [NSWorkspace.sharedWorkspace openURLs:known withApplicationAtURL:program configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+    Send(@{@"drag": known.count ? @"opened" : @"refused"});
+}
+@end
+
+// macOS puts a window up with one of its next pictures. Pressed before that, the button would be for the window below.
+static void Await(NSWindow *sheet, int tries) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 30), dispatch_get_main_queue(), ^{
+        if (sheet != gCarrier) return;
+        const NSPoint middle = {NSMidX(sheet.frame), NSMidY(sheet.frame)};
+        if ([NSWindow windowNumberAtPoint:middle belowWindowWithWindowNumber:0] == sheet.windowNumber) return Send(@{@"drag": @"ready"});
+        if (tries) return Await(sheet, tries - 1);
+        [sheet orderOut:nil];
+        [(Carrier *)sheet.contentView open];
+    });
+}
+
+// Right after the login a program of macOS still covers the desktop, and files would be for that one.
+static bool Covered(dispatch_block_t then) {
+    static dispatch_source_t end;
+    if (end) dispatch_source_cancel(end);
+    end = nil;
+    const pid_t cover = then ? [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.Installer-Progress"].firstObject.processIdentifier : 0;
+    if (cover <= 0) return false;
+    end = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)cover, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(end, then);
+    dispatch_resume(end);
+    return true;
+}
+
+static void Drop(NSDictionary *what) {
+    [gCarrier orderOut:nil];
+    gCarrier = nil;
+    const bool wanted = [what isKindOfClass:NSDictionary.class];
+    if (Covered(wanted && what[@"of"] ? ^{ Drop(what); } : nil) || !wanted) return;
+    NumberDrags();
+    gCarrier = Sheet([NSColor colorWithWhite:0 alpha:0.02], NSPopUpMenuWindowLevel + 1);
+    gCarrier.opaque = NO;
+    Carrier *carrier = [Carrier new];
+    gCarrier.contentView = carrier;
+    [carrier addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:carrier userInfo:nil]];
+    NSMutableArray<NSURL *> *files = [NSMutableArray array];
+    for (NSString *file in what[@"files"]) [files addObject:[NSURL fileURLWithPath:file]];
+    carrier.files = files;
+    CGPoint at = {[what[@"at"][0] doubleValue], [what[@"at"][1] doubleValue]};
+    NSArray *size = what[@"of"];
+    if (size) {
+        const CGRect all = CGDisplayBounds(CGMainDisplayID());
+        at = CGPointMake(all.origin.x + at.x / MAX(1, [size[0] doubleValue]) * all.size.width, all.origin.y + at.y / MAX(1, [size[1] doubleValue]) * all.size.height);
+    } else at = CGPointMake(gRoom.origin.x + at.x / gScale, gRoom.origin.y + at.y / gScale);
+    carrier.anybody = size != nil;
+    carrier.application = what[@"app"] ?: OwnerAt(Flipped((CGRect){at, CGSizeZero}).origin, 0);
+    NSWindow *sheet = gCarrier;
+    WhenAwake(carrier.application, kBusy, ^{
+        if (sheet != gCarrier) return;
+        sheet.ignoresMouseEvents = NO;  // said aloud: also where it is as good as clear
+        [sheet setFrame:Flipped(CGRectMake(at.x - kCarrier / 2, at.y - kCarrier / 2, kCarrier, kCarrier)) display:YES];
+        [sheet orderFrontRegardless];
+        [CATransaction flush];
+        Await(sheet, kAwaited);
+    });
+}
+
 static uint32_t First(id value) { return [value isKindOfClass:NSArray.class] ? [[value firstObject] unsignedIntValue] : [value unsignedIntValue]; }
 
 static void Obey(NSDictionary *said) {
@@ -980,6 +1153,7 @@ static void Obey(NSDictionary *said) {
     Application *application = nil;
     id value;
     if ((value = said[@"open"])) Open(value);
+    if ((value = said[@"drop"])) Drop(value);
     if ((value = said[@"most"])) gMost = CGSizeMake([value[0] doubleValue], [value[1] doubleValue]);
     if ((value = said[@"scale"])) gWantedScale = [value intValue], LookAtDesk();
     if ((value = said[@"fit"])) gFit = CGSizeMake([value[0] doubleValue], [value[1] doubleValue]), LookAtDesk();
@@ -1025,13 +1199,29 @@ static void Told(uint32_t event, void *data, size_t length, void *context) { Cha
 static const char kAssertions[] = "com.apple.system.powermanagement.assertions.anychange";
 static void TellAwake(void) {
     static BOOL told;
-    CFDictionaryRef levels = NULL;
-    if (IOPMCopyAssertionsStatus(&levels) != kIOReturnSuccess) return;
-    NSDictionary *asked = CFBridgingRelease(levels);
-    const BOOL awake = [asked[(__bridge id)kIOPMAssertPreventUserIdleDisplaySleep] intValue] > 0 || [asked[(__bridge id)kIOPMAssertionTypeNoDisplaySleep] intValue] > 0;
+    CFDictionaryRef all = NULL;
+    if (IOPMCopyAssertionsByProcess(&all) != kIOReturnSuccess) return;
+    NSDictionary<NSNumber *, NSArray<NSDictionary *> *> *asked = CFBridgingRelease(all);
+    NSSet *display = [NSSet setWithObjects:(__bridge id)kIOPMAssertPreventUserIdleDisplaySleep, (__bridge id)kIOPMAssertionTypeNoDisplaySleep, nil];
+    BOOL awake = NO;
+    for (NSNumber *process in asked) {
+        if (process.intValue == getpid()) continue;  // see StayAwake: that is only for macOS
+        for (NSDictionary *one in asked[process]) awake |= [display containsObject:one[(__bridge id)kIOPMAssertionTypeKey]] && [one[(__bridge id)kIOPMAssertionLevelKey] intValue];
+    }
     if (awake == told) return;
     told = awake;
     Send(@{@"awake": @(awake)});
+}
+
+// Behind a locked screen no program shows a window. Then the whole picture of macOS has to ask for the password.
+static void TellLocked(void) {
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    const BOOL locked = [session[@"CGSSessionScreenIsLocked"] boolValue];
+    if (locked == gLocked) return;
+    gLocked = locked;
+    Send(@{@"locked": @(locked)});
+    if (!locked)
+        for (Application *application in gApplications.allValues) Ask(application);
 }
 
 // While a person logs in, macOS may miss that a display has been plugged in.
@@ -1099,8 +1289,10 @@ int main(int count, char **words) {
         if (ask) ask(kAssertions, 1);
         notify_register_dispatch(kAssertions, &changes, dispatch_get_main_queue(), ^(int token) { TellAwake(); });
         TellAwake();
+        for (NSString *news in @[@"com.apple.screenIsLocked", @"com.apple.screenIsUnlocked"])
+            [NSDistributedNotificationCenter.defaultCenter addObserverForName:news object:nil queue:nil usingBlock:^(NSNotification *note) { TellLocked(); }];
+        TellLocked();
         LookAtDesk();
-        WantDesk(0);
 
         NSMutableData *heard = [NSMutableData data];
         dispatch_source_t input = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, gHost, 0, dispatch_get_main_queue());

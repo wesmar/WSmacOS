@@ -25,6 +25,8 @@ struct Folder {
     std::wstring path;  // \\?\..., without a \ at the end
     std::string name;   // as macOS sees it, UTF-8
     bool readOnly = false;
+    bool unlisted = false;           // found by its name, and in no list of what is shared
+    std::vector<std::wstring> only;  // all that macOS learns of in it, when there is anything; then it only looks as if it could be written, for copies take that over
     bool ended = false;  // no longer shared; numbers of files still name its place in the list
 };
 
@@ -209,6 +211,7 @@ private:
     [[nodiscard]] Fuse::Attributes Describe(const Fuse::RequestHeader& header, const Place& place, const FileFacts& facts, UINT32 changes) const;
     [[nodiscard]] Fuse::Attributes DescribeRoot(const Fuse::RequestHeader& header) const;
 
+    static bool Told(const Folder& folder, const std::wstring& name);  // whether macOS may know of this at its top
     void Add(const Folder& folder);
     // Changed only with m_handles held alone, as is m_disks.
     std::vector<Folder> m_folders;

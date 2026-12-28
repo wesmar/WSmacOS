@@ -7,7 +7,9 @@
 #include "guest/Process.h"
 #include "support/Handle.h"
 #include <atomic>
+#include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace WM::Bridges {
@@ -23,6 +25,8 @@ public:
     // macOS will be asked to turn off, or it was and stays on. The letter goes before, because macOS asks the person first
     // when somebody is connected to its files; returns when that is done.
     void Rest(bool resting);
+    // Where a file of macOS is on the drive. Empty: it is not there, or no drive is.
+    [[nodiscard]] std::wstring Find(std::wstring_view file) const;
 
 private:
     void Work();
@@ -36,6 +40,8 @@ private:
     LogFn m_log;
     KernelHandle m_end, m_turn, m_rested;  // everything ends; `m_resting` has changed; no letter is there
     std::atomic<bool> m_resting = false;
+    mutable std::mutex m_lock;      // of the next two
+    std::wstring m_letter, m_home;  // the drive, and the folder of macOS that it shows, with its last "/"
     std::jthread m_thread;
 };
 

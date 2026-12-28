@@ -107,6 +107,7 @@
 11044=Khi cửa sổ macOS đóng lại
 11045=Tắt macOS
 11046=Để macOS tiếp tục chạy
+11057=Khởi động macOS cùng Windows trong nền
 11047=Tự động ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064=Lối tắt đến {} nằm trên màn hình nền
 16065=Đã sao chép: {}
 16066=macOS phản hồi
+16067=macOS sẽ khởi động trong nền khi bạn đăng nhập vào Windows, và các chương trình của nó mở ngay. Từ lúc đó macOS dùng bộ nhớ của mình.
 17000=macOS đang chạy
 17001=macOS đã tắt
 17002=Đang cài đặt macOS

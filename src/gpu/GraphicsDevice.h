@@ -66,8 +66,8 @@ public:
     // Draws parts of it into such textures; `done` comes from a thread of the library's. False: it shows nothing, and `done` never comes.
     bool CutSecond(std::span<const RvgCut> cuts, RvgCutDoneFn done, void* context);
     [[nodiscard]] Microsoft::WRL::ComPtr<IDXGIAdapter> Adapter() const;
-    // The pointer is over this pixel of it. True: it may go on to macOS, whose own pointer is on that display.
-    bool PointSecond(std::uint32_t x, std::uint32_t y, std::uint32_t buttons) const { return m_library.pointerAt(m_device, kSecondDisplay, x, y, buttons); }
+    // The pointer is over this pixel of it, or of the first display. True: it may go on to macOS, whose own pointer is on that display.
+    bool PointAt(bool second, std::uint32_t x, std::uint32_t y, std::uint32_t buttons) const { return m_library.pointerAt(m_device, second ? kSecondDisplay : 0, x, y, buttons); }
     // `up` and `right` in notches of a wheel, or with `fine` in 1/256 of a point.
     void Scroll(std::int32_t up, std::int32_t right, bool fine) const { (void)m_library.scroll(m_device, up, right, fine); }
 

@@ -107,6 +107,7 @@
 11044=Saat jendela macOS ditutup
 11045=Matikan macOS
 11046=Biarkan macOS tetap berjalan
+11057=Mulai macOS bersama Windows di latar belakang
 11047=Otomatis ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064=Pintasan ke {} ada di desktop
 16065=Disalin: {}
 16066=macOS merespons
+16067=macOS akan dimulai di latar belakang saat Anda masuk ke Windows, dan programnya langsung terbuka. Sejak saat itu macOS memakai memorinya.
 17000=macOS sedang berjalan
 17001=macOS mati
 17002=Memasang macOS

@@ -107,6 +107,7 @@
 11044=Ao fechar a janela do macOS
 11045=Desligar o macOS
 11046=Manter o macOS em execução
+11057=Iniciar o macOS com o Windows, em segundo plano
 11047=Automático ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064=O atalho para {} está na área de trabalho
 16065=Copiado: {}
 16066=O macOS responde
+16067=O macOS será iniciado em segundo plano quando você entrar no Windows, e seus programas abrirão na hora. A partir daí ele ocupa sua memória.
 17000=O macOS está em execução
 17001=O macOS está desligado
 17002=Instalação do macOS

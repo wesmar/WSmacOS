@@ -132,6 +132,7 @@ bool MainWindow::Can(UINT command) const {
     case CmdUpdate: return !m_newer.empty();
     case CmdTakeFiles:
     case CmdAppsInStart: return m_installed;
+    case CmdAtLogon: return m_installed && Setup::AtLogon::Possible();
     case CmdInstallApp: return Running() || (m_installed && Can(CmdStart));
     case CmdCheck: return !m_refreshing;
     case CmdRemove: return !running && Setup::Removable(m_store.folder());
@@ -373,6 +374,12 @@ void MainWindow::OnCommand(UINT id) {
         Apps::SetInStart(!Apps::InStart());
         m_apps.ListInStart();
         break;
+    case CmdAtLogon: {
+        const bool on = !Setup::AtLogon::On();
+        if (const auto done = Setup::AtLogon::Set(on); !done) SetStatus(Level::Error, done.error());
+        else if (on) Log(Level::Info, Text::Get(IDS_LOG_AT_LOGON));
+        break;
+    }
     case CmdSupport: OpenInBrowser(Config::kSupportUrl); break;
     case CmdHelpCli: ShowCommandLineHelp(); break;
     case CmdReport: SaveReport(); break;
@@ -408,10 +415,11 @@ bool MainWindow::Launch(std::vector<std::wstring> arguments, const std::string& 
     return true;
 }
 
-void MainWindow::StartMachine(bool recovery, const std::wstring& open) {
+void MainWindow::StartMachine(bool recovery, const std::wstring& open, bool hidden) {
     std::vector<std::wstring> arguments{L"start"};
     if (recovery) arguments.push_back(L"--recovery");
     if (!open.empty()) arguments.insert(arguments.end(), {L"--open", open});
+    if (hidden) arguments.push_back(L"--no-window");
     if (Launch(std::move(arguments), {})) Log(Level::Info, Text::Format(IDS_LOG_STARTING, m_store.memoryMb() / 1024, m_store.processors()));
 }
 
@@ -592,20 +600,21 @@ void MainWindow::Offer(std::vector<std::filesystem::path> files) {
     if (!m_offered.empty() && !m_refreshing) PostMessageW(m_hwnd, WM_APP_OFFERED, 0, 0);
 }
 
-// From a shortcut or the menu of our icon. macOS starts with it, or the panel opens it when macOS listens.
+// From a shortcut or the menu of our icon. macOS starts with it, or the panel opens it when macOS listens. Empty: macOS alone,
+// in the background (setup/AtLogon.h).
 void MainWindow::OpenApp(const std::wstring& what) {
-    if (!Guest::CanOpen(what)) return;
+    if (!what.empty() && !Guest::CanOpen(what)) return;
     if (m_refreshing) {
         m_openFirst.push_back(what);
         return;
     }
-    if (Running()) return m_apps.OpenApp(what);
+    if (Running()) return what.empty() ? void() : m_apps.OpenApp(what);
     if (!Can(CmdStart)) {
         StatusFromState();
         return Reveal();
     }
-    Log(Level::Info, Text::Format(IDS_LOG_APP_OPEN, what));
-    StartMachine(false, what);
+    if (!what.empty()) Log(Level::Info, Text::Format(IDS_LOG_APP_OPEN, what));
+    StartMachine(false, what, what.empty());
     if (!m_machine.running()) Reveal();  // the reason is there
 }
 

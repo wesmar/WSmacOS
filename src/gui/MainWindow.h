@@ -12,6 +12,7 @@
 #include "gui/Menus.h"
 #include "gui/PictureWatch.h"
 #include "gui/Preview.h"
+#include "setup/AtLogon.h"
 #include "setup/Update.h"
 #include "gui/Theme.h"
 #include "gui/Tooltip.h"
@@ -43,7 +44,7 @@ public:
     // true: the window is up; false: another WSmacOS window was brought forward instead;
     // error: why the window could not be created.
     // `open`: only the icon in the notification area shows, and macOS starts with this application open.
-    Result<bool> Create(int showCommand, const std::wstring& open = {});
+    Result<bool> Create(int showCommand, const std::optional<std::wstring>& open = {});
     int Run();  // message loop
     // Files that the person opened in Windows, to install in macOS, once this computer has been examined.
     void Offer(std::vector<std::filesystem::path> files);
@@ -109,7 +110,7 @@ private:
     void InstallSystem();
     void RemoveSystem();
     // `open`: an app of macOS that opens then.
-    void StartMachine(bool recovery = false, const std::wstring& open = {});
+    void StartMachine(bool recovery = false, const std::wstring& open = {}, bool hidden = false);
     void PickApps();
     void TakeOffer();
     bool OnTold(const COPYDATASTRUCT& data);

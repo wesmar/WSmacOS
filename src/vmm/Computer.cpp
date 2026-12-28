@@ -3,6 +3,7 @@
 #include "support/Common.h"
 #include "support/Handle.h"
 #include <WinSock2.h>
+#include <ws2ipdef.h>
 #include <Windows.h>
 #include <intrin.h>
 #include <iphlpapi.h>
@@ -89,7 +90,18 @@ std::wstring ServiceState(SC_HANDLE manager, const wchar_t* name) {
 struct Adapter {
     std::wstring name, description;
     unsigned prefix;
+    bool large;
 };
+
+// Whether the driver takes long sends whole. Where the adapter of Hyper-V does not, macOS sends to Windows several times slower;
+// tuning programs and filter drivers turn that off.
+bool TakesLargeSends(const IP_ADAPTER_ADDRESSES& adapter) {
+    MIB_IPINTERFACE_ROW row{};
+    row.Family = AF_INET;
+    row.InterfaceLuid = adapter.Luid;
+    // The first is that of old drivers, up to 64 KB; Hyper-V's has only the second.
+    return GetIpInterfaceEntry(&row) == NO_ERROR && (row.TransmitOffload.TlLargeSendOffloadSupported || row.TransmitOffload.TlGiantSendOffloadSupported);
+}
 
 // Those that are connected and have an IPv4 address, once for each.
 std::vector<Adapter> Adapters() {
@@ -105,7 +117,7 @@ std::vector<Adapter> Adapters() {
     if (result == NO_ERROR)
         for (const auto* a = reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(buffer.get()); a; a = a->Next)
             for (const auto* address = a->FirstUnicastAddress; address && a->OperStatus == IfOperStatusUp; address = address->Next)
-                adapters.push_back({a->FriendlyName, a->Description, address->OnLinkPrefixLength});
+                adapters.push_back({a->FriendlyName, a->Description, address->OnLinkPrefixLength, TakesLargeSends(*a)});
     return adapters;
 }
 
@@ -199,7 +211,7 @@ std::vector<std::wstring> Details(const std::wstring& folder) {
     lines.push_back(L"memory integrity: " + RegistryNumber(L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", L"Enabled"));
     lines.push_back(L"Smart App Control: " + RegistryNumber(L"SYSTEM\\CurrentControlSet\\Control\\CI\\Policy", L"VerifiedAndReputablePolicyState"));
     lines.push_back(std::format(L"administrator: {}, can become one: {}", IsElevated() ? L"yes" : L"no", CanElevate() ? L"yes" : L"no"));
-    for (const Adapter& a : Adapters()) lines.push_back(std::format(L"network: {} ({}), prefix /{}{}", a.name, a.description, a.prefix, a.prefix ? L"" : L": claims every address"));
+    for (const Adapter& a : Adapters()) lines.push_back(std::format(L"network: {} ({}), prefix /{}{}{}", a.name, a.description, a.prefix, a.prefix ? L"" : L": claims every address", a.large ? L"" : L", no large sends"));
 
     ULARGE_INTEGER free{}, total{};
     wchar_t root[MAX_PATH]{}, system[32]{};

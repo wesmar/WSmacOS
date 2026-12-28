@@ -65,6 +65,7 @@ void MainWindow::BuildMenus() {
         const HMENU closing = m.AddSubmenu(menu, Text::Get(IDS_MI_CLOSING));
         item(closing, CmdCloseStops, IDS_MI_CLOSE_STOPS, L"", true);
         item(closing, CmdCloseKeeps, IDS_MI_CLOSE_KEEPS, L"", true);
+        item(menu, CmdAtLogon, IDS_MI_AT_LOGON);
     };
     m_languages = Text::Available();
     const auto looks = [&](HMENU menu) {
@@ -259,6 +260,7 @@ void MainWindow::ApplyMenuState(HMENU menu) const {
         else if (id == CmdCardReader) checked = m_store.cards();
         else if (id >= CmdUsbFirst && id <= CmdUsbLast) checked = std::ranges::contains(m_store.usb(), m_usb[id - CmdUsbFirst].id);
         else if (id == CmdCloseStops || id == CmdCloseKeeps) checked = m_store.keeps() == (id == CmdCloseKeeps);
+        else if (id == CmdAtLogon) checked = Setup::AtLogon::On();
         else if (id == CmdTray) checked = m_tray.shown() && menu != m_trayMenu;
         else if (id >= CmdFolderReadOnly && id < CmdFolderRemove) checked = m_store.folders()[id - CmdFolderReadOnly].readOnly;
         else if (id == CmdThemeAuto) checked = theme == ThemeMode::Automatic;

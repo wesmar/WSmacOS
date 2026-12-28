@@ -5,6 +5,7 @@
 #include "apps/Thumbnails.h"
 #include "gui/Dialogs.h"
 #include "gui/MainWindow.h"
+#include "setup/AtLogon.h"
 #include "setup/Removal.h"
 #include "support/Common.h"
 #include "support/Handle.h"
@@ -187,6 +188,9 @@ int Run(int argc, wchar_t** argv) {
     if (arguments[0] == L"close") return CloseAll();
     if (arguments[0] == L"remove" && arguments.size() > 1) {
         Vmm::Network::RemoveOwn();
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const ScopeExit end([com] { if (SUCCEEDED(com)) CoUninitialize(); });
+        Setup::AtLogon::ForgetAll();
         return RemoveOf(argv[3], choice(2));
     }
     return kUsage;

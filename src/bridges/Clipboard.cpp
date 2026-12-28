@@ -2,7 +2,10 @@
 #include "bridges/Clipboard.h"
 #include "guest/Commands.h"
 #include "resources/resource.h"
+#include "support/Journal.h"
 #include "support/Text.h"
+#include <ShlObj.h>
+#include <shellapi.h>
 #include <wincodec.h>
 #include <wincrypt.h>
 #include <wrl/client.h>
@@ -27,12 +30,18 @@ constexpr std::size_t kMostBytes = 64u << 20;  // of a text or a picture; more s
 constexpr int kTries = 20;                      // other programs have the clipboard open for a moment
 constexpr DWORD kTryMs = 10;
 constexpr UINT kSettleMs = 150;  // from the last change of the clipboard
+constexpr UINT kMostFiles = 5000;
+constexpr int kAtOnceKb = 256 << 10;    // files of macOS up to this come before anybody wants them
+constexpr std::uint32_t kTooLarge = 3;  // clipfiles.sh
+constexpr std::uint64_t kFolders = 3;   // kept: a program of Windows may still copy out of the ones before
 
 // Nobody is logged in: there is no clipboard yet.
 constexpr wchar_t kHelper[] =
     LR"(u=$(stat -f %u /dev/console); [ "$u" -ge 500 ] && [ -x /usr/bin/osascript ] || exit 1; exec launchctl asuser "$u" sudo -u "#$u" /usr/bin/osascript -l JavaScript -e "$1")";
 
-const UINT g_png = RegisterClipboardFormatW(L"PNG");
+constexpr wchar_t kAsPerson[] = LR"(u=$(stat -f %u /dev/console); [ "$u" -ge 500 ] || exit 1; exec launchctl asuser "$u" sudo -u "#$u" /bin/sh -c "$@")";
+
+const UINT g_png = RegisterClipboardFormatW(L"PNG"), g_effect = RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
 // What Windows and password managers agreed on for contents that nobody keeps.
 const UINT g_exclude = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing"), g_history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"),
            g_cloud = RegisterClipboardFormatW(L"CanUploadToCloudClipboard");
@@ -182,6 +191,12 @@ std::optional<Copied> Take(HWND window) {
         copied.png = PngOf(static_cast<HBITMAP>(GetClipboardData(CF_BITMAP)));
         if (copied.png.size() > kMostBytes) copied.png.clear();
     }
+    if (IsClipboardFormatAvailable(CF_HDROP))
+        if (const auto files = static_cast<HDROP>(GetClipboardData(CF_HDROP)))
+            for (UINT i = 0, count = std::min(DragQueryFileW(files, 0xFFFF'FFFF, nullptr, 0), kMostFiles); i < count; ++i) {
+                std::wstring file(DragQueryFileW(files, i, nullptr, 0), L'\0');
+                if (DragQueryFileW(files, i, file.data(), static_cast<UINT>(file.size() + 1))) copied.files.push_back(std::move(file));
+            }
     copied.secret = IsClipboardFormatAvailable(g_exclude) || Zero(g_history);
     return copied;
 }
@@ -210,6 +225,11 @@ Given Give(HWND window, Copied& copied, DWORD number) {
     }
     if (!bitmap.empty()) (void)Put(CF_DIBV5, bitmap);
     if (!copied.png.empty()) (void)Put(g_png, std::as_bytes(std::span(copied.png)));
+    if (!copied.files.empty()) {
+        constexpr DWORD copy = DROPEFFECT_COPY;
+        SetClipboardData(CF_HDROP, nullptr);  // when somebody asks for them: WM_RENDERFORMAT
+        (void)Put(g_effect, std::as_bytes(std::span(&copy, 1)));
+    }
     return Given::Yes;
 }
 
@@ -238,6 +258,8 @@ Clipboard::~Clipboard() {
     if (m_thread.joinable()) m_thread.join();
 }
 
+std::filesystem::path Clipboard::Room() { return Journal::Folder().parent_path() / L"Clipboard"; }
+
 Result<> Clipboard::Open() {
     m_end.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!m_end) return Fail(ErrorText(L"CreateEvent", GetLastError()));
@@ -252,6 +274,11 @@ LRESULT CALLBACK Clipboard::Heard(HWND window, UINT message, WPARAM first, LPARA
     if (message == WM_TIMER) {
         KillTimer(window, 1);
         if (t_clipboard) t_clipboard->ToMac();
+    }
+    if (message == WM_RENDERFORMAT && first == CF_HDROP && t_clipboard) return t_clipboard->Render(), 0;
+    if (message == WM_RENDERALLFORMATS && t_clipboard) {  // this window goes, what is on the clipboard stays
+        if (const Opened clipboard(window); clipboard && GetClipboardOwner() == window) t_clipboard->Render();
+        return 0;
     }
     return DefWindowProcW(window, message, first, second);
 }
@@ -280,6 +307,7 @@ void Clipboard::Work() {
         if (event == WAIT_OBJECT_0 + 1) {  // macOS started, or ended
             m_login.reset();
             m_helper.reset();
+            m_copier.reset();
             listens = !listens;
             if (listens)
                 if (auto login = Guest::Process::Start(m_agent, m_sockets, {.words = {L"/bin/sh", L"-c", Guest::kUntilDesktop + std::wstring(L"echo")}, .environment = {}, .terminal = {}})) m_login.emplace(std::move(*login));
@@ -291,9 +319,12 @@ void Clipboard::Work() {
     }
 
     if (hook) UnhookWinEvent(hook);
-    t_clipboard = nullptr;
     RemoveClipboardFormatListener(m_window);
+    const bool wanted = GetClipboardOwner() == m_window;  // then they may still be pasted, until macOS starts again
     DestroyWindow(m_window);
+    t_clipboard = nullptr;
+    std::error_code ignored;
+    if (!wanted) std::filesystem::remove_all(m_files.room, ignored);
 }
 
 void Clipboard::Turned(bool here) { here ? ToMac() : ToWindows(); }
@@ -320,11 +351,16 @@ void Clipboard::Tell(std::wstring_view what) const {
 
 void Clipboard::ToMac() {
     const DWORD number = GetClipboardSequenceNumber();
-    if (number == m_ours) return;
+    // The number changes, too, when a program gets files of macOS that have come only now.
+    if (number == m_ours || (m_ours && GetClipboardOwner() == m_window) || m_rendering) return;
     const auto copied = Take(m_window);
     if (!copied) return Tell(L"Windows did not let us read it");
-    if (copied->text || !copied->png.empty()) {
+    Json::Array places;
+    if (!copied->files.empty() && m_files.offer)
+        for (std::wstring& place : m_files.offer(copied->files)) places.emplace_back(std::move(place));
+    if (copied->text || !copied->png.empty() || !places.empty()) {
         Json::Object question;
+        if (!places.empty()) question[L"files"] = std::move(places);
         if (copied->text) question[L"text"] = *copied->text;
         if (!copied->png.empty()) question[L"png"] = FromUtf8(Base64(copied->png));
         if (copied->secret) question[L"secret"] = true;
@@ -336,13 +372,20 @@ void Clipboard::ToMac() {
 }
 
 void Clipboard::ToWindows() {
+    if (m_rendering) return;
     const DWORD before = GetClipboardSequenceNumber();
     const auto answer = Ask(Json::Object{{L"have", m_theirs}});
     if (!answer) return Tell(L"macOS did not answer");
     const std::uint64_t count = (*answer)[L"count"].UInt().value_or(0);
     if (count == m_theirs) return;
-    Copied copied{.text = (*answer)[L"text"].String(), .png = FromBase64((*answer).StringOr(L"png")), .secret = (*answer)[L"secret"].Bool().value_or(false)};
-    if (copied.text || !copied.png.empty()) {
+    Copied copied{.text = (*answer)[L"text"].String(), .png = FromBase64((*answer).StringOr(L"png")), .files = {}, .secret = (*answer)[L"secret"].Bool().value_or(false)};
+    if (const Json::Value& files = (*answer)[L"files"]; files.IsArray() && !m_files.roomInMac.empty()) {
+        m_copied.clear();
+        for (const Json::Value& file : files.Items())
+            if (const auto path = file.String()) (m_copied += ToUtf8(copied.files.emplace_back(*path))) += '\0';
+        if (!m_copied.empty()) Fetch(false);
+    }
+    if (copied.text || !copied.png.empty() || !copied.files.empty()) {
         const Given given = Give(m_window, copied, before);
         if (given == Given::No) return Tell(L"Windows did not take what was copied in macOS");
         if (given == Given::Newer) Tell(std::format(L"something newer is in Windows, {} after {}", GetClipboardSequenceNumber(), before));
@@ -350,9 +393,84 @@ void Clipboard::ToWindows() {
         const DWORD number = GetClipboardSequenceNumber();
         m_ours = given == Given::Yes && GetClipboardOwner() == m_window ? number : 0;
     } else {
-        m_ours = before;  // a file, for example: macOS keeps it until something new is copied in Windows
+        m_ours = before;  // macOS keeps it until something new is copied in Windows
     }
     m_theirs = count;
+}
+
+// Into a folder of its own each time.
+void Clipboard::Fetch(bool all) {
+    std::error_code ignored;
+    if (!all) {
+        m_copier.reset();
+        ++m_folder;
+        if (m_folder > kFolders) std::filesystem::remove_all(m_files.room / std::to_wstring(m_folder - kFolders), ignored);
+    }
+    std::vector<std::wstring> words{L"/bin/sh", L"-c", kAsPerson, L"sh", FromUtf8(EmbeddedText(IDR_CLIPFILES)), L"clipfiles", std::format(L"{}/{}", m_files.roomInMac, m_folder), std::to_wstring(all ? 0 : kAtOnceKb)};
+    auto process = Guest::Process::Start(m_agent, m_sockets, {.words = std::move(words), .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, .terminal = {}});
+    m_copier.reset();
+    if (!process) return;
+    process->in().Write(m_copied);
+    process->in().Finish();
+    m_copier.emplace(std::move(*process));
+}
+
+// What has come of them.
+std::vector<std::wstring> Clipboard::Fetched() {
+    std::vector<std::wstring> files;
+    std::error_code ignored;
+    if (m_folder)
+        for (const auto& item : std::filesystem::directory_iterator(m_files.room / std::to_wstring(m_folder), ignored)) files.push_back(item.path().wstring());
+    std::ranges::sort(files);
+    return files;
+}
+
+std::vector<std::wstring> Clipboard::InPlace() const {
+    std::vector<std::wstring> files;
+    for (std::string_view rest = m_copied; m_files.find && !rest.empty(); rest.remove_prefix(rest.find('\0') + 1)) {
+        std::wstring place = m_files.find(FromUtf8(rest.substr(0, rest.find('\0'))));
+        if (place.empty()) return {};
+        files.push_back(std::move(place));
+    }
+    return files;
+}
+
+// The program that wants them waits meanwhile.
+void Clipboard::Render() {
+    if (std::exchange(m_rendering, true)) return;
+    const ScopeExit done([this] { m_rendering = false; });
+    const auto finished = [&]() -> std::optional<std::uint32_t> {
+        if (!m_copier) return std::nullopt;
+        const HANDLE events[]{m_copier->out().readable(), m_end.get()};
+        do
+            if (WaitForAny(events, INFINITE) != WAIT_OBJECT_0) return std::nullopt;
+        while (m_copier->out().Read());
+        const auto code = m_copier->ExitCode();
+        return code ? std::optional(*code) : std::nullopt;
+    };
+    std::vector<std::wstring> files;
+    if (!m_copied.empty()) {  // otherwise they are there already
+        auto code = finished();
+        if (code == kTooLarge) {
+            files = InPlace();
+            if (files.empty()) Fetch(true), code = finished();
+            else code = 0;
+        }
+        m_copier.reset();
+        if (!code) return;  // macOS turned off meanwhile
+        m_copied.clear();
+        if (*code) Tell(L"some files of macOS could not be read");
+    }
+    if (files.empty()) files = Fetched();
+    std::wstring names;
+    for (const std::wstring& file : files) (names += file) += L'\0';
+    if (names.empty()) return;
+    names += L'\0';
+    const DROPFILES head{.pFiles = sizeof head, .fWide = TRUE};
+    std::vector<std::byte> list(sizeof head + names.size() * sizeof(wchar_t));
+    std::memcpy(list.data(), &head, sizeof head);
+    std::memcpy(list.data() + sizeof head, names.data(), names.size() * sizeof(wchar_t));
+    (void)Put(CF_HDROP, list);
 }
 
 bool Clipboard::Begin() {

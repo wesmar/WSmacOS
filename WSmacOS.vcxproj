@@ -101,6 +101,7 @@
     <ClCompile Include="src\windows\Pictures.cpp" />
     <ClCompile Include="src\windows\Taskbar.cpp" />
     <ClCompile Include="src\windows\Waiting.cpp" />
+    <ClCompile Include="src\windows\DesktopDrops.cpp" />
     <ClCompile Include="src\windows\WindowDesk.cpp" />
     <ClCompile Include="src\audio\Endpoint.cpp" />
     <ClCompile Include="src\audio\Microphone.cpp" />
@@ -127,6 +128,7 @@
     <ClCompile Include="src\gui\TrayIcon.cpp" />
     <ClCompile Include="src\setup\Identity.cpp" />
     <ClCompile Include="src\setup\Keyboard.cpp" />
+    <ClCompile Include="src\setup\AtLogon.cpp" />
     <ClCompile Include="src\setup\BootDisk.cpp" />
     <ClCompile Include="src\setup\Bootable.cpp" />
     <ClCompile Include="src\setup\Disks.cpp" />
@@ -243,6 +245,7 @@
     <ClInclude Include="src\windows\Pictures.h" />
     <ClInclude Include="src\windows\Taskbar.h" />
     <ClInclude Include="src\windows\Waiting.h" />
+    <ClInclude Include="src\windows\DesktopDrops.h" />
     <ClInclude Include="src\windows\WindowDesk.h" />
     <ClInclude Include="src\gpu\GraphicsDevice.h" />
     <ClInclude Include="src\gpu\Library.h" />

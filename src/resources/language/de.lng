@@ -107,6 +107,7 @@
 11044=Beim Schließen des macOS-Fensters
 11045=macOS ausschalten
 11046=macOS weiterlaufen lassen
+11057=macOS mit Windows im Hintergrund starten
 11047=Automatisch ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064=Die Verknüpfung zu {} ist auf dem Desktop
 16065=Kopiert: {}
 16066=macOS antwortet
+16067=macOS startet im Hintergrund, wenn du dich bei Windows anmeldest, und seine Programme öffnen sich sofort. Seinen Speicher belegt es ab dann.
 17000=macOS läuft
 17001=macOS ist aus
 17002=macOS wird installiert

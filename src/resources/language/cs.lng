@@ -107,6 +107,7 @@
 11044=Po zavření okna macOS
 11045=Vypnout macOS
 11046=Nechat macOS spuštěný
+11057=Spouštět macOS s Windows na pozadí
 11047=Automaticky ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064=Zástupce aplikace {} je na ploše
 16065=Zkopírováno: {}
 16066=macOS odpovídá
+16067=macOS se spustí na pozadí, když se přihlásíte do Windows, a jeho programy se otevřou hned. Od té chvíle zabírá svou paměť.
 17000=macOS běží
 17001=macOS je vypnutý
 17002=Instalace macOS

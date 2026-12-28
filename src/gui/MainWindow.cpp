@@ -13,7 +13,7 @@
 namespace WM::Ui {
 using namespace MainWindowDetail;
 
-Result<bool> MainWindow::Create(int showCommand, const std::wstring& open) {
+Result<bool> MainWindow::Create(int showCommand, const std::optional<std::wstring>& open) {
     // One window per session: a second start brings the open one forward (also when it was hidden or
     // minimized) and ends quietly. Starts at the same moment take turns, so the later one finds the
     // first one's window; Windows ends the turn of a process that died in between.
@@ -31,6 +31,7 @@ Result<bool> MainWindow::Create(int showCommand, const std::wstring& open) {
         Turn& operator=(const Turn&) = delete;
     } const turn;
     if (HWND existing = FindWindowW(kClassName, nullptr)) {
+        if (open && open->empty()) return false;  // macOS alone, in the background: the person has our window already
         if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
         else if (!IsWindowVisible(existing)) ShowWindow(existing, SW_SHOW);
         SetForegroundWindow(existing);
@@ -54,8 +55,8 @@ Result<bool> MainWindow::Create(int showCommand, const std::wstring& open) {
     m_hwnd = CreateWindowExW(0, kClassName, Config::kAppTitle, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 640,
                              720, nullptr, nullptr, m_instance, this);
     if (!m_hwnd) return Fail(ErrorText(L"CreateWindowExW", GetLastError()));
-    if (!open.empty()) m_openFirst.push_back(open);
-    RestorePlacement(open.empty() ? showCommand : SW_HIDE);
+    if (open) m_openFirst.push_back(*open);
+    RestorePlacement(open ? SW_HIDE : showCommand);
     Log(Level::Info, Text::Format(IDS_LOG_STARTED, Config::kAppTitle, Config::kAppVersion));
     Refresh();  // the computer is examined after the window is visible
     return true;

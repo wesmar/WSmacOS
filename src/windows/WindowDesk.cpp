@@ -30,6 +30,12 @@ constexpr UINT_PTR kRest = 3;         // the timer until the next weighing, afte
 constexpr UINT kRestMs = 250;         // the first of these; each is twice as long as the one before
 constexpr UINT_PTR kArrival = 2;      // the timer that runs only while the cursor of macOS is on its way to the display
 constexpr UINT kArrivalMs = 15, kArrivalMostMs = 1500;
+constexpr UINT_PTR kCarrying = 4;     // and the one that runs while files go into a window
+constexpr UINT kPatientMs = 20'000;    // the most until macOS is ready for files, and until it says what became of them; right after its start it is slow
+constexpr UINT kPressedMs = 8000;      // the most until they move, for as long the mouse is not the person's
+constexpr UINT kCarryMs = 40;          // one step of the mouse with them
+constexpr int kHovers = 150;           // steps, the most until macOS notices the mouse over what it has to press
+constexpr int kCarries = 15, kCarriesMost = 75;  // steps: a window takes only what has been over it for a moment, and a browser asks its page first
 constexpr UINT kLeft = 1, kRight = 2, kMiddle = 4, kBackward = 8, kForward = 16;  // the buttons, as the library counts them
 constexpr int kBorder = 6;            // where a window is sized, inside its edge, at 96 dots per inch
 constexpr UINT kFineScale = 168;      // from 175 % on a point of macOS has two pixels
@@ -184,11 +190,13 @@ Result<> WindowDesk::Open() {
     m_end.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     m_wanted.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (!m_end || !m_wanted) return Fail(ErrorText(L"CreateEvent", GetLastError()));
+    m_mac.drops->Tell([this](std::vector<std::wstring> files) { Order({.files = std::move(files), .app = {}, .since = GetTickCount64()}); });
     m_talker = std::thread([this] { Talk(); });
     return {};
 }
 
 void WindowDesk::Close() {
+    m_mac.drops->Tell(nullptr);
     if (m_end) SetEvent(m_end.get());
     if (m_talker.joinable()) m_talker.join();  // it ends the thread of the windows
     m_pictures.reset();
@@ -232,6 +240,12 @@ void WindowDesk::Say(const Json::Object& what) {
     const std::string line = Json::WriteLine(what);
     const std::scoped_lock guard(m_lock);
     if (m_stream) m_stream->Write(line);
+}
+
+// macOS is locked, and somebody wants a program of it, or a window that is here already.
+void WindowDesk::AskForPassword() {
+    m_waiting.OverAll();
+    if (m_mac.reveal && m_mac.reveal()) m_revealed = true;
 }
 
 void WindowDesk::Talk() {
@@ -290,6 +304,7 @@ Result<> WindowDesk::Serve() {
     const std::uint64_t since = GetTickCount64();
     const ScopeExit over([&] {
         let(nullptr);
+        m_locked = m_revealed = false;
         m_waiting.Ready(false);
         m_mac.graphics.ConnectSecond(false);
         const std::scoped_lock guard(m_lock);
@@ -312,15 +327,37 @@ Result<> WindowDesk::Serve() {
     const HANDLE events[]{m_end.get(), m_wanted.get(), (*stream)->readable()};
     SetEvent(m_wanted.get());  // for those that are waiting
     std::string heard;
+    bool asked = false, begun = false;
     for (DWORD event; (event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) - WAIT_OBJECT_0) != kEnd && event < std::size(events);) {
         if (event == kWanted) {
             std::deque<std::wstring> opens;
+            std::deque<Drop> drops;
             {
                 const std::scoped_lock guard(m_lock);
                 opens.swap(m_opens);
+                drops.swap(m_drops);
                 m_awaited.insert(opens.begin(), opens.end());
             }
             for (std::wstring& app : opens) Say({{L"open", std::move(app)}});
+            if (!opens.empty()) {
+                asked = true;
+                if (m_locked) AskForPassword();
+            }
+            for (Drop& drop : drops) {
+                Json::Array files;
+                if (!m_locked && GetTickCount64() - drop.since < kPatientMs)
+                    for (std::wstring& file : m_mac.offer(drop.files)) files.emplace_back(std::move(file));
+                const bool given = !files.empty(), whole = drop.app.empty();
+                if (!given || whole) {
+                    const std::scoped_lock guard(m_lock);
+                    m_news.push_back(Json::Object{{L"drag", given ? L"desktop" : L"gone"}});
+                    PostMessageW(m_messages, kNews, 0, 0);
+                }
+                if (!given) continue;
+                const DesktopDrops::Place on = whole ? m_mac.drops->Dropped() : DesktopDrops::Place{drop.x, drop.y};
+                Json::Value to = whole ? Json::Value(Json::Array{std::uint64_t{on.width}, std::uint64_t{on.height}}) : Json::Value(std::move(drop.app));
+                Say({{L"drop", Json::Object{{L"at", Json::Array{std::uint64_t{on.x}, std::uint64_t{on.y}}}, {whole ? L"of" : L"app", std::move(to)}, {L"files", std::move(files)}}}});
+            }
             continue;
         }
         const auto bytes = (*stream)->Read();
@@ -329,7 +366,13 @@ Result<> WindowDesk::Serve() {
         std::size_t begin = 0;
         for (std::size_t end; (end = heard.find('\n', begin)) != heard.npos; begin = end + 1)
             if (auto news = Json::Parse(std::string_view(heard).substr(begin, end - begin))) {
+                if (const auto locked = (*news)[L"locked"].Bool()) {
+                    m_locked = *locked;
+                    if (m_locked && asked && !begun) AskForPassword();  // it was so before this helper came
+                    if (!m_locked && m_revealed.exchange(false) && m_mac.conceal) m_mac.conceal();
+                }
                 if (const auto times = (*news)[L"ready"].UInt()) {  // while a person logs in, macOS may miss a display that comes
+                    begun = true;
                     if (*times) m_mac.graphics.ConnectSecond(false);
                     OfferMonitors();
                     const bool taken = m_mac.graphics.ConnectSecond(true);
@@ -373,6 +416,7 @@ LRESULT CALLBACK WindowDesk::Heard(HWND window, UINT message, WPARAM first, LPAR
         if (message == kDeaf) return desk->AskToEnd(static_cast<std::uint32_t>(first)), 0;
         if (message == kRead) return desk->Weighed(std::move(*std::unique_ptr<Image>(reinterpret_cast<Image*>(second)))), 0;
         if (message == WM_TIMER && first == kArrival) return desk->GiveLate(), 0;
+        if (message == WM_TIMER && first == kCarrying) return desk->CarryOn(), 0;
         if (message == WM_TIMER && first == kRest) return KillTimer(window, kRest), desk->Weigh(), 0;
         if (message == WM_TIMER && first == kPatience) {
             if (desk->m_weighing)
@@ -502,11 +546,13 @@ LRESULT WindowDesk::Hear(View& view, UINT message, WPARAM first, LPARAM second) 
         m_claimed = view.id;
         m_claimedAt = GetTickCount64();
         Say({{L"front", std::uint64_t{view.id}}});
+        if (m_locked) AskForPassword();
         SetFocus(window);
         return 0;
     case WM_DPICHANGED:  // another monitor: a pixel of macOS stays one of Windows, and the icons are made anew
         if (!view.popup && !view.bar) view.dressed = Dress(view.window, view.app, view.name, m_mac.folder);
         return 0;
+    case WM_DROPFILES: return Dropped(view, reinterpret_cast<HDROP>(first)), 0;
     case WM_CLOSE:
         Say({{L"close", std::uint64_t{view.id}}});  // macOS may ask about unsaved work; the window here goes with that there
         return 0;
@@ -577,11 +623,18 @@ LRESULT WindowDesk::Hear(View& view, UINT message, WPARAM first, LPARAM second) 
 }
 
 void WindowDesk::Point(View& view, POINT at, std::uint32_t buttons) {
-    if (!m_room.cx) return;
+    const bool ours = m_carried && m_stage != Stage::Waiting && (m_steps || m_stage != Stage::Moving);  // until the files are let go
+    if (m_room.cx && !ours) Pass(SpotOf(view, at, buttons));
+}
+
+WindowDesk::Spot WindowDesk::SpotOf(const View& view, POINT at, std::uint32_t buttons) const {
     if (RECT all; view.before && GetClientRect(view.window, &all) && all.right && all.bottom) at.x = MulDiv(at.x, Width(view.mac), all.right), at.y = MulDiv(at.y, Height(view.mac), all.bottom);
-    const auto x = static_cast<std::uint32_t>(std::clamp(view.mac.left + at.x, 0L, m_room.cx - 1)), y = static_cast<std::uint32_t>(std::clamp(view.mac.top + at.y, 0L, m_room.cy - 1));
-    // What comes while the cursor of macOS is still on its way to this display waits for it: a finger on the screen clicks at once.
-    if (const Spot spot{x, y, buttons}; !m_spots.empty() && m_spots.back().buttons == buttons) m_spots.back() = spot;
+    return {static_cast<std::uint32_t>(std::clamp(view.mac.left + at.x, 0L, m_room.cx - 1)), static_cast<std::uint32_t>(std::clamp(view.mac.top + at.y, 0L, m_room.cy - 1)), buttons};
+}
+
+// What comes while the cursor of macOS is still on its way to this display waits for it: a finger on the screen clicks at once.
+void WindowDesk::Pass(const Spot& spot) {
+    if (!m_spots.empty() && m_spots.back().buttons == spot.buttons) m_spots.back() = spot;
     else if (!m_spots.empty() || !Give(spot)) {
         if (m_spots.empty()) m_spotSince = GetTickCount64(), SetTimer(m_messages, kArrival, kArrivalMs, nullptr);
         m_spots.push_back(spot);
@@ -589,8 +642,10 @@ void WindowDesk::Point(View& view, POINT at, std::uint32_t buttons) {
 }
 
 bool WindowDesk::Give(const Spot& spot) {
-    if (!m_mac.graphics.PointSecond(spot.x, spot.y, spot.buttons)) return false;
-    m_mac.input.Pointer(spot.x, spot.y, static_cast<std::uint32_t>(m_room.cx), static_cast<std::uint32_t>(m_room.cy), spot.buttons);
+    const bool second = !spot.first.cx;
+    const SIZE all = second ? m_room : spot.first;
+    if (!m_mac.graphics.PointAt(second, spot.x, spot.y, spot.buttons)) return false;
+    m_mac.input.Pointer(spot.x, spot.y, static_cast<std::uint32_t>(all.cx), static_cast<std::uint32_t>(all.cy), spot.buttons);
     return true;
 }
 
@@ -598,6 +653,93 @@ void WindowDesk::GiveLate() {
     while (!m_spots.empty() && Give(m_spots.front())) m_spots.pop_front();
     if (GetTickCount64() - m_spotSince > kArrivalMostMs) m_spots.clear();
     if (m_spots.empty()) KillTimer(m_messages, kArrival);
+}
+
+void WindowDesk::Dropped(View& view, HDROP files) {
+    POINT at{};
+    DragQueryPoint(files, &at);
+    std::vector<std::wstring> taken = TakeFiles(files);
+    if (!m_room.cx || view.popup) return;
+    if (m_carried) {
+        if (m_log) m_log(L"windows: files of Windows not taken, others are still on their way");
+        return;
+    }
+    const Spot spot = SpotOf(view, at, 0);
+    SetForegroundWindow(view.window);
+    BeginCarrying(spot, static_cast<LONG>(spot.x) * 2 < view.mac.left + view.mac.right);
+    Order({.files = std::move(taken), .x = spot.x, .y = spot.y, .app = view.app, .since = GetTickCount64()});
+}
+
+void WindowDesk::Order(Drop drop) {
+    {
+        const std::scoped_lock guard(m_lock);
+        m_drops.push_back(std::move(drop));
+    }
+    SetEvent(m_wanted.get());
+}
+
+void WindowDesk::BeginCarrying(const Spot& spot, bool left) {
+    m_carried = {.spot = spot};
+    m_stage = Stage::Waiting;
+    m_sway = left ? 1 : -1;
+    SetTimer(m_messages, kCarrying, kPatientMs, nullptr);
+}
+
+void WindowDesk::Carry(std::wstring_view state) {
+    if (state == L"desktop") {
+        EndCarrying(L"left for others");
+        const auto [x, y, width, height] = m_mac.drops->Dropped();
+        return BeginCarrying({x, y, 0, {static_cast<LONG>(width), static_cast<LONG>(height)}}, x * 2 < width);
+    }
+    if (!m_carried) {  // too late
+        if (state == L"ready") Say({{L"drop", false}});
+        return;
+    }
+    if (state == L"ready") {
+        m_stage = Stage::Hovering;
+        m_steps = kHovers;
+        m_carried->ready = GetTickCount64();
+        SetTimer(m_messages, kCarrying, kCarryMs, nullptr);
+        if (m_carried->spot.first.cx) m_mac.drops->Hold(true);
+    } else if (state == L"felt") {
+        m_stage = Stage::Pressed;
+        SetTimer(m_messages, kCarrying, kPressedMs, nullptr);
+        Guide(0, 0);
+        Guide(0, kLeft);
+    } else if (state == L"begun") {
+        m_stage = Stage::Moving;
+        m_steps = std::clamp(static_cast<int>((GetTickCount64() - m_carried->ready) / kCarryMs), kCarries, kCarriesMost);  // a busy Mac gets more time
+        SetTimer(m_messages, kCarrying, kCarryMs, nullptr);
+    } else EndCarrying(state);
+}
+
+void WindowDesk::CarryOn() {
+    const bool moving = m_stage == Stage::Moving;
+    if ((!moving && m_stage != Stage::Hovering) || !m_steps) {
+        Say({{L"drop", false}});
+        return EndCarrying(L"not taken in time");
+    }
+    const bool last = --m_steps == 0 && moving;  // let go exactly where it was meant
+    if (last) SetTimer(m_messages, kCarrying, kPatientMs, nullptr);
+    Guide(m_sway * (m_steps % 2), moving && !last ? kLeft : 0);
+    if (last) m_mac.drops->Hold(false);
+}
+
+// The mouse of macOS, with the files.
+void WindowDesk::Guide(int aside, std::uint32_t buttons) {
+    m_carried->spot.buttons = buttons;
+    Spot now = m_carried->spot;
+    now.x += static_cast<std::uint32_t>(aside);
+    Pass(now);
+}
+
+void WindowDesk::EndCarrying(std::wstring_view how) {
+    KillTimer(m_messages, kCarrying);
+    if (!m_carried) return;
+    if (m_carried->spot.buttons) Guide(0, 0);
+    m_mac.drops->Hold(false);
+    m_carried.reset();
+    if (m_log) m_log(std::format(L"windows: files of Windows {}", how));
 }
 
 void WindowDesk::Ask(View& view, int width, int height) {
@@ -631,6 +773,7 @@ void WindowDesk::TakeNews() {
         if (const auto awake = said[L"awake"].Bool()) SetThreadExecutionState(ES_CONTINUOUS | (*awake ? ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : 0));  // of this thread
         if (const auto id = said[L"zoom"].UInt())
             if (const auto view = m_views.find(static_cast<std::uint32_t>(*id)); view != m_views.end()) Zoom(*view->second);
+        if (const auto drag = said[L"drag"].String()) Carry(*drag);
         if (const auto id = said[L"deaf"].UInt()) PostMessageW(m_messages, kDeaf, static_cast<WPARAM>(*id), 0);
         if (const auto missing = said[L"missing"].String(); missing && m_log) m_log(Text::Format(IDS_ERR_APP_UNKNOWN, *missing));
         if (const auto trouble = said[L"trouble"].String(); trouble && m_log) m_log(L"windows: macOS refuses " + *trouble);
@@ -820,6 +963,7 @@ void WindowDesk::Make(View& view) {
         if (m_log) m_log(ErrorText(L"windows: CreateWindowEx", GetLastError()));
         return;
     }
+    AcceptFiles(window);
     // Its corners, its edge and its shadow are those of macOS.
     constexpr DWM_WINDOW_CORNER_PREFERENCE square = DWMWCP_DONOTROUND;
     constexpr COLORREF none = DWMWA_COLOR_NONE;
@@ -1222,7 +1366,7 @@ void WindowDesk::Weighed(Image image) {
 
 void WindowDesk::Failed(View& view, std::wstring_view why) {
     view.rest = GetTickCount64() + (std::uint64_t{kRestMs} << view.tries);
-    const auto& [x, y, color] = m_weighing->stray;
+    const auto& [x, y, color, first] = m_weighing->stray;
     if (++view.tries == kTries && m_log) m_log(std::format(L"windows: the shadow of a window of {} is not known after {} tries: {} (step {}, {:06X} at {}, {} of {} x {})", view.app, view.tries, why, static_cast<int>(m_weighing->step), color & 0xFF'FFFF, x, y, Width(m_weighing->part), Height(m_weighing->part)));
 }
 

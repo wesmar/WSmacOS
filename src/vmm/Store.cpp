@@ -19,7 +19,7 @@ namespace {
 constexpr wchar_t kFolder[] = L"MachineFolder", kMemory[] = L"MemoryMB", kProcessors[] = L"Processors", kFolders[] = L"SharedFolders", kCard[] = L"GraphicsCard", kClipboard[] = L"SharedClipboard", kDrive[] = L"Drive", kCamera[] = L"Camera", kMicrophone[] = L"Microphone", kLocation[] = L"Location", kNotices[] = L"Notifications", kCards[] = L"CardReader", kUsb[] = L"UsbDevices", kBluetooth[] = L"Bluetooth", kKeeps[] = L"KeepRunning";
 constexpr wchar_t kReadOnly = L'<';  // in front of a shared folder: no path begins so
 
-std::filesystem::path DefaultFolder() { return KnownFolder(FOLDERID_ProgramData) / Config::kAppTitle; }
+std::filesystem::path DefaultFolder() { return KnownFolder(FOLDERID_ProgramData) / (Config::kAppTitle + Settings::Trial()); }
 
 // The largest one offered up to `most`, or the smallest.
 template <std::size_t N>

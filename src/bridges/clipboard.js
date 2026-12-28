@@ -1,17 +1,35 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 // The clipboard of macOS for WSmacOS.exe, run by osascript as the user who is logged in. Reads questions
 // and writes answers, a JSON document a line: {"have": n} asks for what is there if its number is not n,
-// {"text": ..., "png": ..., "secret": ...} puts something there. Each answer has the number.
+// {"text": ..., "png": ..., "files": [...], "secret": ...} puts something there. Each answer has the number.
 ObjC.import('AppKit');
 const board = $.NSPasteboard.generalPasteboard, input = $.NSFileHandle.fileHandleWithStandardInput, output = $.NSFileHandle.fileHandleWithStandardOutput;
-const kSecret = 'org.nspasteboard.ConcealedType', kPng = 'public.png', kTiff = 'public.tiff', kText = 'public.utf8-plain-text';
+const kSecret = 'org.nspasteboard.ConcealedType', kPng = 'public.png', kTiff = 'public.tiff', kText = 'public.utf8-plain-text', kFile = 'public.file-url';
+const kMostFiles = 5000;
 const user = $.NSProcessInfo.processInfo.userName.js;
 const kMostWork = 32e6;
 let work = 0;
 
 function has(type) { return board.types.containsObject($(type)); }
 
+// Finder names a file by a number that only macOS knows.
+function files() {
+    const found = [], items = board.pasteboardItems;
+    if (items.isNil()) return found;
+    for (let i = 0; i < Number(items.count) && i < kMostFiles; i++) {
+        const text = items.objectAtIndex(i).stringForType(kFile);
+        const url = text.isNil() ? text : $.NSURL.URLWithString(text).filePathURL;
+        if (!url.isNil()) found.push(url.path.js);
+    }
+    return found;
+}
+
 function read(answer) {
+    const copied = files();
+    if (copied.length) {  // their names as text and their icons are there as well
+        answer.files = copied;
+        return;
+    }
     if (has(kText)) answer.text = board.stringForType(kText).js;
     let picture = has(kPng) ? board.dataForType(kPng) : null;
     if (!picture && has(kTiff)) {
@@ -24,6 +42,7 @@ function read(answer) {
 
 function write(question) {
     board.clearContents;
+    if (question.files) return board.writeObjects($(question.files.map(path => $.NSURL.fileURLWithPath($(path)))));
     if (question.text !== undefined) board.setStringForType($(question.text), kText);
     if (question.png) board.setDataForType($.NSData.alloc.initWithBase64EncodedStringOptions($(question.png), 0), kPng);
     if (question.secret) board.setStringForType($(''), kSecret);

@@ -133,7 +133,9 @@ architectures. An ARM64 version would be a port of its own and needs people with
   it read-only or take it back while macOS runs
 - **Files of macOS in Windows** - your folder in macOS as a drive with a letter of its own, when you turn it on in the menu.
   The password for it is made anew at every start, and your own stays what it is
-- **One clipboard** for Windows and macOS, for text and pictures
+- **One clipboard** for Windows and macOS, for text, pictures and files. Copy files in Explorer and paste them in Finder, or
+  the other way round. Or drag them from Explorer into macOS: onto the desktop, the Dock, or the window of a Mac program,
+  into a letter, a page or a folder
 - **Apps of macOS** in a panel of the window: open them, give them a shortcut on the desktop of Windows, or drop a
   `.dmg`, `.pkg` or `.zip` there to install it. A double click on a `.dmg` or `.pkg` does the same. macOS checks who signed
   it, and you are asked when it is not trusted
@@ -152,6 +154,9 @@ architectures. An ARM64 version would be a port of its own and needs people with
   Its disk is a file that is as large as what macOS has in it, and it shrinks when you delete something there
 - **Memory and processors** choose themselves, about half of what the computer has, and less memory on a day when Windows
   has little left. You can set both
+- **macOS with Windows** - when you turn it on in the menu, macOS starts in the background as you log in, and its programs open
+  without the wait for its start. While nobody uses it there, it takes about 3 % of one core on my Core Ultra 7 258V, and the
+  memory you gave it
 - **An icon in the notification area** while macOS runs, with all of this in its menu
 - **Hide macOS** - its window goes away and macOS runs on, until you press **Show macOS**
 - **Updates of WSmacOS** - it looks at every start and once a day whether there is a new version, and installs it when you press **Update**.
@@ -180,7 +185,7 @@ architectures. An ARM64 version would be a port of its own and needs people with
 
 ## What does not, yet
 
-Files through the clipboard, more than one display.
+More than one display.
 FileVault cannot be turned on. iCloud, iMessage and the App Store depend on Apple and are not promised.
 
 Homebrew's installer stops on every Mac without Apple Silicon, so it does here. [MacPorts](https://www.macports.org) works.
@@ -299,7 +304,7 @@ flowchart LR
 
     F(["folders of Windows"]):::win -->|"virtiofs"| MF(["My Shared Files"]):::mac
     MH(["your folder in macOS"]):::mac -->|"SMB"| L(["a drive letter in Explorer"]):::win
-    CB(["clipboard of Windows"]):::win <-->|"text, pictures"| MCB(["clipboard of macOS"]):::mac
+    CB(["clipboard of Windows"]):::win <-->|"text, pictures, files"| MCB(["clipboard of macOS"]):::mac
     CAM(["cameras · card readers<br/>USB devices"]):::win -->|"USB 3 controller"| MU(["Apple's USB drivers"]):::mac
     BT(["Bluetooth of Windows"]):::win <-->|"Bluetooth controller"| MB(["Apple's Bluetooth"]):::mac
     LO(["location of Windows"]):::win -->|"latitude, longitude"| ML(["Location Services"]):::mac
@@ -319,6 +324,7 @@ Everything the window does has a command, and `WSmacOS.exe help` lists all of th
 | `check` | says whether this computer can run macOS, and what is missing |
 | `install --user jane --password -` | loads macOS from Apple and installs it, `-` reads the password from the input |
 | `start`, `start --no-window`, `start --recovery` | starts macOS, with its window hidden until **Show macOS**, or its Recovery |
+| `start --in-background` | starts macOS with nothing but the icon in the notification area |
 | `stop` | asks macOS to turn off and returns when it is off |
 | `shell sw_vers`, `shell --root "…"` | runs a command of macOS here, with its output and its exit code |
 | `apps`, `open-app Safari`, `install-app Some.dmg` | the applications of macOS |

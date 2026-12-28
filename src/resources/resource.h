@@ -16,6 +16,7 @@
 #define IDR_LOCATION 10
 #define IDR_WINDOWS 11
 #define IDR_NOTICES 12
+#define IDR_CLIPFILES 13
 
 // General
 #define IDS_ERROR_FORMAT                 10009
@@ -119,6 +120,7 @@
 #define IDS_MI_MICROPHONE                11053
 #define IDS_MI_LOCATION                  11055
 #define IDS_MI_NOTICES                   11056
+#define IDS_MI_AT_LOGON                  11057
 
 // Main window
 #define IDS_BTN_CHANGE                   14000
@@ -314,6 +316,7 @@
 #define IDS_LOG_APP_SHORTCUT             16064
 #define IDS_LOG_APP_COPIED               16065
 #define IDS_LOG_ANSWERS                  16066
+#define IDS_LOG_AT_LOGON                 16067
 
 // Notification area and shared folders
 #define IDS_TRAY_RUNNING                 17000

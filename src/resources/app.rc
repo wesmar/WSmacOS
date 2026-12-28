@@ -19,6 +19,7 @@ IDR_DRIVE RCDATA "../bridges/drive.sh"
 IDR_LOCATION RCDATA "../bridges/location.sh"
 IDR_WINDOWS RCDATA "../windows/agent.sh"
 IDR_NOTICES RCDATA "../bridges/notices.sh"
+IDR_CLIPFILES RCDATA "../bridges/clipfiles.sh"
 
 1 RT_MANIFEST "app.manifest"
 

@@ -84,6 +84,7 @@ BEGIN
     IDS_MI_CLOSING                   "When the macOS window closes"
     IDS_MI_CLOSE_STOPS               "Turn macOS off"
     IDS_MI_CLOSE_KEEPS               "Keep macOS running"
+    IDS_MI_AT_LOGON                  "Start macOS with Windows, in the background"
     IDS_MI_RECOVERY                  "Start macOS Recovery"
     IDS_MI_TRAY                      "Icon in the notification area"
     IDS_MI_FOLDERS                   "Shared folders"
@@ -294,6 +295,7 @@ BEGIN
     IDS_LOG_APP_SHORTCUT             "The shortcut to {} is on the desktop"
     IDS_LOG_APP_COPIED               "Copied: {}"
     IDS_LOG_ANSWERS                  "macOS answers"
+    IDS_LOG_AT_LOGON                 "macOS will start in the background when you log in to Windows, and its programs open at once. It takes its memory from then on."
 
     IDS_TRAY_RUNNING                 "macOS is running"
     IDS_TRAY_OFF                     "macOS is off"

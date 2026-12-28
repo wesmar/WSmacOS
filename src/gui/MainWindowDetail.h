@@ -46,7 +46,7 @@ enum Command : UINT {
     CmdCloseStops, CmdCloseKeeps,  // what the window of macOS does when it is closed
     CmdMove, CmdDiskFirst, CmdDiskLast = CmdDiskFirst + static_cast<UINT>(std::size(kDiskSizesGb)) - 1,  // Machine > Disk of macOS
     CmdInstallApp, CmdTakeFiles, CmdAppsInStart, CmdAppOpen, CmdAppDesktop, CmdAppFinder, CmdAppShortcut, CmdAppCopy, CmdAppRemove, CmdAppsRefresh,  // the last seven: for the app selected in the panel
-    CmdPreview, CmdUpdate, CmdUpdateNow, CmdUpdateAuto, CmdDrive, CmdMicrophone, CmdLocation, CmdNotices,
+    CmdPreview, CmdUpdate, CmdUpdateNow, CmdUpdateAuto, CmdDrive, CmdMicrophone, CmdLocation, CmdNotices, CmdAtLogon,
     CmdMemoryAuto = 1100, CmdMemoryFirst, CmdMemoryLast = CmdMemoryFirst + static_cast<UINT>(std::size(kMemorySizesGb)) - 1,
     CmdProcessorsAuto = 1120, CmdProcessorsFirst, CmdProcessorsLast = CmdProcessorsFirst + static_cast<UINT>(std::size(kProcessorCounts)) - 1,
     CmdCardAuto = 1130, CmdCardFirst, CmdCardLast = 1149,  // Machine > Graphics card: automatic, then one per card that can be used

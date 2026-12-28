@@ -145,6 +145,7 @@ bool InStart() { return Settings::ReadDword(kInStart, 1) != 0; }
 void SetInStart(bool wanted) { Settings::WriteDword(kInStart, wanted ? 1 : 0); }
 
 void ListInStart(const std::vector<App>& apps) {
+    if (!Settings::Trial().empty()) return;
     const fs::path folder = StartFolder();
     if (folder.empty()) return;
     std::map<std::wstring, std::pair<fs::path, const App*>> wanted;  // by the name of the file in small letters, as Windows compares them

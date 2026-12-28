@@ -107,6 +107,7 @@
 11044=Zamknięcie okna macOS
 11045=Wyłącza macOS
 11046=Zostawia macOS w tle
+11057=Uruchamiaj macOS razem z Windows, w tle
 11047=Automatycznie ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064=Skrót do programu {} jest na pulpicie
 16065=Skopiowano: {}
 16066=macOS odpowiada
+16067=macOS uruchomi się w tle po zalogowaniu do Windows, a jego programy będą otwierać się od razu. Od tej chwili zajmuje swoją pamięć.
 17000=macOS działa
 17001=macOS jest wyłączony
 17002=Instalowanie macOS

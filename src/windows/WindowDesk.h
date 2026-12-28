@@ -14,10 +14,13 @@
 #include "guest/Process.h"
 #include "input/InputDevice.h"
 #include "support/Json.h"
+#include "windows/DesktopDrops.h"
 #include "windows/Keys.h"
 #include "windows/Pictures.h"
 #include "windows/Kept.h"
 #include "windows/Waiting.h"
+#include <shellapi.h>
+#include <atomic>
 #include <deque>
 #include <filesystem>
 #include <map>
@@ -52,9 +55,12 @@ public:
         Guest::AgentDevice& agent;
         Guest::SocketDevice& sockets;
         std::shared_ptr<MacPointer> pointer;
+        std::shared_ptr<DesktopDrops> drops;
         std::filesystem::path folder;  // of the machine: the icons of its applications
         std::filesystem::path helper;  // the program for macOS
-        std::function<void()> reveal;  // macOS waits for a person: its whole picture comes
+        std::function<bool()> reveal;  // macOS waits for a person: its whole picture comes; false: it was there
+        std::function<void()> conceal;
+        std::function<std::vector<std::wstring>(const std::vector<std::wstring>&)> offer;  // files of Windows; their paths in macOS
     };
     WindowDesk(Mac mac, LogFn log);
     ~WindowDesk();
@@ -78,6 +84,7 @@ private:
     bool Person();
     Result<> Serve();
     void Say(const Json::Object& what);
+    void AskForPassword();
     void OfferMonitors();
 
     // The thread of the windows.
@@ -114,23 +121,47 @@ private:
     void WriteFramesNow();
     void EndWeighing();
     struct Spot {
-        std::uint32_t x, y, buttons;  // on the display
+        std::uint32_t x, y, buttons;  // on the second display
+        SIZE first{};                 // or on the first one, which has this size
     };
     void Point(View& view, POINT at, std::uint32_t buttons);
+    [[nodiscard]] Spot SpotOf(const View& view, POINT at, std::uint32_t buttons) const;  // while there is a second display
     bool Give(const Spot& spot);  // false: the cursor of macOS is not on this display yet
+    void Pass(const Spot& spot);
     void GiveLate();
+    // Files of Windows that the person lets go over a window: macOS sees a drag of its own, see guest/WindowAgent.m.
+    void Dropped(View& view, HDROP files);
+    struct Drop {
+        std::vector<std::wstring> files;
+        std::uint32_t x = 0, y = 0;  // on the second display
+        std::wstring app;            // whose window it was; empty: it was over the whole desktop
+        std::uint64_t since;
+    };
+    void Order(Drop drop);
+    struct Carried {
+        Spot spot;
+        std::uint64_t ready = 0;  // when macOS was, for them
+    };
+    void BeginCarrying(const Spot& spot, bool left);
+    void Carry(std::wstring_view state);
+    void CarryOn();
+    void Guide(int aside, std::uint32_t buttons);
+    void EndCarrying(std::wstring_view how);
     void TakeOver(View& view);     // the drag that macOS has begun
     [[nodiscard]] View* ParentOf(const View& popup);
 
     const Mac m_mac;
     LogFn m_log;
     KernelHandle m_end, m_wanted;
-    std::mutex m_lock;                 // of the next seven
+    std::mutex m_lock;                 // of the next eight
     std::deque<std::wstring> m_opens;  // applications that wait for the helper
     std::wstring m_frontApp;
     std::set<std::wstring> m_apps, m_awaited;  // those with windows here, and those that have been asked for one
+    std::deque<Drop> m_drops;          // that are still to be told
     std::deque<Json::Value> m_news;    // of macOS, for the thread of the windows
     Guest::Stream* m_stream = nullptr;
+    std::atomic<bool> m_locked = false;    // the screen of macOS
+    std::atomic<bool> m_revealed = false;  // its whole picture is here only for the password
     std::vector<RvgDisplayCoord> m_sizes;  // of the monitors, as macOS knows them
     HWND m_messages = nullptr;         // set before anybody else asks for it
 
@@ -141,6 +172,10 @@ private:
     std::uint32_t m_buttons = 0;
     std::deque<Spot> m_spots;  // that wait for the cursor
     std::uint64_t m_spotSince = 0;
+    std::optional<Carried> m_carried;  // files that are let go now; the mouse is not the person's from the press to the release
+    enum class Stage { Waiting, Hovering, Pressed, Moving } m_stage = Stage::Waiting;  // macOS makes ready; the mouse looks for the files, has them, moves with them
+    int m_steps = 0;                // of the mouse that are left
+    int m_sway = 1;                 // the pixel between two steps: to the side that is surely the same window
     std::uint32_t m_asked = 0;  // the number of the last question for a size
     std::uint32_t m_claimed = 0;  // the window that the person has brought to the front here
     ULONGLONG m_claimedAt = 0;

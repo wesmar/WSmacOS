@@ -90,17 +90,19 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _I
     // "install-app --window <file> ...": a double click on a file, see apps/FileTypes.h.
     // "open-app --window <id>": a shortcut to an app of macOS that has to start macOS, see app/Cli.cpp.
     std::vector<std::filesystem::path> files;
-    std::wstring open;
+    // "start --in-background": the task of setup/AtLogon.h.
+    std::optional<std::wstring> open;
     const auto starts = [&](std::wstring_view command) { return argv && argc > 3 && argv.get()[1] == command && argv.get()[2] == std::wstring_view(L"--window"); };
     if (starts(L"install-app")) files.assign(argv.get() + 3, argv.get() + argc);
     else if (starts(L"open-app")) open = argv.get()[3];
+    else if (argv && argc == 3 && argv.get()[1] == std::wstring_view(WM::Setup::AtLogon::kStart) && argv.get()[2] == std::wstring_view(WM::Setup::AtLogon::kOption)) open.emplace();
     else if (argv && argc > 2 && argv.get()[1] == std::wstring_view(WM::Gpu::kCompileCommand)) return WM::Gpu::CompileShader();
     else if (argv && argc > 2 && argv.get()[1] == std::wstring_view(L"msi")) return WM::SetupActions::Run(argc, argv.get());
     else if (argv && argc > 1) return WM::Cli::Run(argc, argv.get());
 
     if (LeaveConsole()) return 0;
     if (!files.empty() && WM::Ui::MainWindow::TellOpenWindow(WM::Ui::MainWindow::Tell::Offer, {files.begin(), files.end()})) return 0;
-    if (!open.empty() && WM::Ui::MainWindow::TellOpenWindow(WM::Ui::MainWindow::Tell::Open, {open})) return 0;
+    if (open && !open->empty() && WM::Ui::MainWindow::TellOpenWindow(WM::Ui::MainWindow::Tell::Open, {*open})) return 0;
     WM::Text::UseSaved();  // Windows language unless the user picked one
     if (!WM::IsElevated() && WM::CanElevate()) return RelaunchElevated();
     const ComApartment com;  // file dialogs

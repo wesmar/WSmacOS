@@ -1,5 +1,6 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "share/FolderDevice.h"
+#include "share/Names.h"
 #include "support/Text.h"
 #include <algorithm>
 #include <array>
@@ -13,6 +14,9 @@ namespace {
 
 constexpr UINT16 kKind = 26, kQueues = 2;  // one for urgent requests, one for the others; Apple's driver puts all into the first
 constexpr std::size_t kWorkers = 4;
+constexpr wchar_t kPlace[] = L"/Volumes/My Shared Files/";  // where macOS mounts it
+constexpr std::string_view kOwn = ".WSmacOS";              // begins the names of what is not listed; Finder shows no such names
+constexpr std::size_t kOffers = 64, kMostPlaces = 32;       // kept; folders that the files of one may come from
 
 struct Settings {
     char tag[36];
@@ -52,6 +56,28 @@ Result<Real> RealPath(const std::wstring& path) {
     return Real{std::move(real), std::move(name)};
 }
 
+// The same of anything: \\?\C:\folder\file.
+std::wstring RealFile(const std::wstring& path) {
+    const FileHandle file(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (!file) return {};
+    std::wstring real(32768, L'\0');
+    const DWORD length = GetFinalPathNameByHandleW(file.get(), real.data(), static_cast<DWORD>(real.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (!length || length >= real.size()) return {};
+    real.resize(length);
+    return real;
+}
+
+bool Within(const std::wstring& file, const std::wstring& folder) {
+    return file.size() > folder.size() && file[folder.size()] == L'\\' && CompareStringOrdinal(file.c_str(), static_cast<int>(folder.size()), folder.c_str(), static_cast<int>(folder.size()), TRUE) == CSTR_EQUAL;
+}
+
+// \folder\file as macOS has it: /folder/file.
+std::wstring Slashed(std::wstring_view path) {
+    std::wstring inMac;
+    for (const auto part : std::views::split(path.substr(1), L'\\')) (inMac += L'/') += FromUtf8(ToGuest(std::wstring_view(part)));
+    return inMac;
+}
+
 }  // namespace
 
 FolderDevice::FolderDevice() : VirtioDevice(kIdentity, kQueues) {}
@@ -82,18 +108,68 @@ std::vector<Folder> FolderDevice::Named(const std::vector<Wanted>& folders, cons
 }
 
 void FolderDevice::Change(const std::vector<Wanted>& folders, const LogFn& log) {
-    auto named = Named(folders, log);
+    const std::scoped_lock alone(m_changing);
+    Set(Named(folders, log));
+}
+
+void FolderDevice::Set(std::vector<Folder> folders) {
+    for (const auto& offer : m_offers) folders.append_range(offer);
+    folders.append_range(m_lent);
     std::shared_ptr<FolderServer> server;
     {
         const auto guard = work();
-        m_folders = named;
+        m_folders = folders;
         server = m_server;
     }
-    if (server) server->Change(named);
+    if (server) server->Change(folders);
+}
+
+std::vector<std::wstring> FolderDevice::Offer(const std::vector<std::wstring>& files, const LogFn& log) {
+    const std::scoped_lock alone(m_changing);
+    std::vector<Folder> offer;
+    std::vector<std::wstring> places;
+    for (const std::wstring& file : files) {
+        const std::wstring real = RealFile(file);
+        const std::size_t slash = real.find_last_of(L'\\');
+        if (real.empty() || slash + 1 == real.size()) {  // it is gone, or a whole drive
+            if (log) log(ErrorText(file, real.empty() ? GetLastError() : ERROR_NOT_SUPPORTED));
+            continue;
+        }
+        // In a folder that is shared anyway macOS may also change it, as far as it may there.
+        if (const auto shared = std::ranges::find_if(m_folders, [&](const Folder& one) { return !one.unlisted && Within(real, one.path); }); shared != m_folders.end()) {
+            places.push_back(kPlace + FromUtf8(shared->name) + Slashed(real.substr(shared->path.size())));
+            continue;
+        }
+        const std::wstring folder = real.substr(0, slash), name = real.substr(slash + 1);
+        auto from = std::ranges::find(offer, folder, &Folder::path);
+        if (from == offer.end()) {
+            if (offer.size() == kMostPlaces) continue;
+            offer.push_back({.path = folder, .name = std::format("{} {}", kOwn, ++m_offered), .readOnly = true, .unlisted = true});
+            from = offer.end() - 1;
+        }
+        from->only.push_back(name);
+        places.push_back(kPlace + FromUtf8(from->name) + Slashed(L'\\' + name));
+    }
+    if (offer.empty()) return places;
+    m_offers.push_back(std::move(offer));
+    if (m_offers.size() > kOffers) m_offers.pop_front();
+    std::vector<Folder> shared = m_folders;
+    std::erase_if(shared, [](const Folder& folder) { return folder.unlisted; });
+    Set(std::move(shared));
+    return places;
+}
+
+std::wstring FolderDevice::Lend(const std::filesystem::path& folder) {
+    const std::scoped_lock alone(m_changing);
+    const std::wstring real = RealFile(folder.wstring());
+    if (real.empty()) return {};
+    m_lent.push_back({.path = real, .name = std::string(kOwn), .unlisted = true});
+    return kPlace + FromUtf8(kOwn);
 }
 
 Result<> FolderDevice::Open(const std::vector<Wanted>& folders, const LogFn& log) {
     m_folders = Named(folders, log);
+    m_folders.append_range(m_lent);
     m_server = std::make_shared<FolderServer>(m_folders);
     m_end.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     m_asked.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));

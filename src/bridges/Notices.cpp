@@ -27,6 +27,7 @@ namespace Toasts = winrt::Windows::UI::Notifications;
 
 constexpr ULONGLONG kSteadyMs = 10'000;  // a helper that lived shorter is not started again before macOS is
 constexpr DWORD kFarewellMs = 5000;
+constexpr std::size_t kKept = 20;  // of one application: Windows keeps no more of them
 constexpr wchar_t kSystem[] = L"com.apple.systempreferences";  // speaks for the parts of macOS that are no applications
 
 std::wstring Escaped(std::wstring_view text) {
@@ -45,11 +46,13 @@ class Shown {
 public:
     explicit Shown(const Notices::Mac& mac) : m_mac(mac), m_door(std::make_shared<Door>()) { m_door->open = mac.open; }
     ~Shown() {
+        std::map<std::wstring, One> all;
         {
             const std::scoped_lock guard(m_door->mutex);
             m_door->open = nullptr;  // a click may come at any time, on a thread of Windows
+            all.swap(m_door->all);
         }
-        while (!m_all.empty()) Remove(m_all.begin()->first);
+        for (const auto& [id, one] : all) Hide(one);
     }
     Shown(const Shown&) = delete;
     Shown& operator=(const Shown&) = delete;
@@ -70,39 +73,86 @@ public:
             content.LoadXml(L"<toast><visual><binding template=\"ToastGeneric\">" + texts + L"</binding></visual><audio silent=\"true\"/></toast>");
             Toasts::ToastNotification toast(content);
             toast.Tag(id);
-            toast.Activated([door = m_door, app = app->id](auto&&...) {
-                const std::scoped_lock guard(door->mutex);
-                if (door->open) door->open(app);
+            const std::uint64_t number = ++m_number;
+            const auto gone = [door = std::weak_ptr(m_door), id, number] {
+                if (const auto there = door.lock()) there->Forget(id, number);
+            };
+            toast.Activated([door = std::weak_ptr(m_door), app = app->id, gone](auto&&...) {
+                gone();
+                const auto there = door.lock();
+                if (!there) return;
+                const std::scoped_lock guard(there->mutex);
+                if (there->open) there->open(app);
             });
-            Toasts::ToastNotificationManager::CreateToastNotifier(name).Show(toast);
-            m_all.insert_or_assign(id, One{name, toast});
+            // One whose time is over goes to the notification centre, and stays there until macOS removes it.
+            toast.Dismissed([gone](auto&&, const Toasts::ToastDismissedEventArgs& how) {
+                if (how.Reason() == Toasts::ToastDismissalReason::UserCanceled) gone();
+            });
+            toast.Failed([gone](auto&&...) { gone(); });
+            m_door->Keep(id, One{number, name, toast});
+            try {
+                Toasts::ToastNotificationManager::CreateToastNotifier(name).Show(toast);
+            } catch (...) {
+                gone();
+                throw;
+            }
         } catch (const winrt::hresult_error& error) { Fail(error); }
     }
 
     void Remove(const std::wstring& id) {
-        const auto found = m_all.find(id);
-        if (found == m_all.end()) return;
-        try {
-            Toasts::ToastNotificationManager::CreateToastNotifier(found->second.name).Hide(found->second.toast);
-        } catch (const winrt::hresult_error& error) { Fail(error); }
-        m_all.erase(found);
+        std::optional<One> one;
+        {
+            const std::scoped_lock guard(m_door->mutex);
+            if (auto found = m_door->all.extract(id)) one.emplace(std::move(found.mapped()));
+        }
+        if (one) Hide(*one);
     }
 
 private:
     struct One {
-        std::wstring name;  // as Windows knows the application
+        std::uint64_t number;  // later ones have higher numbers
+        std::wstring name;     // as Windows knows the application
         Toasts::ToastNotification toast;
     };
+    // What the threads of Windows come to.
     struct Door {
         std::mutex mutex;
         std::function<void(std::wstring app)> open;
+        std::map<std::wstring, One> all;  // those that Windows still has
+
+        void Keep(const std::wstring& id, One one) {
+            const std::scoped_lock guard(mutex);
+            const std::wstring name = one.name;
+            all.insert_or_assign(id, std::move(one));
+            auto oldest = all.end();
+            std::size_t count = 0;
+            for (auto at = all.begin(); at != all.end(); ++at) {
+                if (at->second.name != name) continue;
+                ++count;
+                if (oldest == all.end() || at->second.number < oldest->second.number) oldest = at;
+            }
+            if (count > kKept) all.erase(oldest);
+        }
+        void Forget(const std::wstring& id, std::uint64_t number) {
+            const std::scoped_lock guard(mutex);
+            if (const auto found = all.find(id); found != all.end() && found->second.number == number) all.erase(found);
+        }
     };
+
+    static void Hide(const One& one) {
+        constexpr winrt::hresult kGone{static_cast<std::int32_t>(0x80070490)};  // the person was faster
+        try {
+            Toasts::ToastNotificationManager::CreateToastNotifier(one.name).Hide(one.toast);
+        } catch (const winrt::hresult_error& error) {
+            if (error.code() != kGone) Fail(error);
+        }
+    }
 
     static void Fail(const winrt::hresult_error& error) { Journal::Write(std::format(L"notices: Windows says 0x{:08X}", static_cast<std::uint32_t>(error.code()))); }
 
     const Notices::Mac& m_mac;
     std::shared_ptr<Door> m_door;
-    std::map<std::wstring, One> m_all;
+    std::uint64_t m_number = 0;
 };
 
 }  // namespace

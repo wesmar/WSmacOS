@@ -103,11 +103,17 @@ unexpected<int> FolderServer::Windows() { return unexpected(ToGuestError(GetLast
 
 FolderServer::FolderServer(std::vector<Folder> folders) { Change(folders); }
 
+bool FolderServer::Told(const Folder& folder, const std::wstring& name) {
+    return folder.only.empty() || std::ranges::any_of(folder.only, [&](const std::wstring& one) { return CompareStringOrdinal(one.c_str(), -1, name.c_str(), -1, TRUE) == CSTR_EQUAL; });
+}
+
 void FolderServer::Add(const Folder& folder) {
     DWORD serial = 0, can = 0;
     if (const FileHandle handle = OpenFileAt(TopOf(folder.path), FILE_READ_ATTRIBUTES)) GetVolumeInformationByHandleW(handle.get(), nullptr, 0, &serial, nullptr, &can, nullptr, 0);
     const bool here = !folder.path.starts_with(LR"(\\?\UNC\)");
-    m_disks.push_back({.mixed = serial * 0x9E37'79B9'7F4A'7C15ull, .lasting = here && can & FILE_SUPPORTS_OPEN_BY_FILE_ID, .leaving = (can & FILE_SUPPORTS_POSIX_UNLINK_RENAME) != 0, .modes = here && can & FILE_SUPPORTS_EXTENDED_ATTRIBUTES,
+    // macOS knows a file again by its number. What was offered twice has to be two folders for it: each shows other files.
+    const UINT64 own = folder.unlisted ? UINT64{m_folders.size() + 1} << 32 : 0;
+    m_disks.push_back({.mixed = (serial + own) * 0x9E37'79B9'7F4A'7C15ull, .lasting = here && can & FILE_SUPPORTS_OPEN_BY_FILE_ID, .leaving = (can & FILE_SUPPORTS_POSIX_UNLINK_RENAME) != 0, .modes = here && can & FILE_SUPPORTS_EXTENDED_ATTRIBUTES,
                        .streams = (can & FILE_NAMED_STREAMS) != 0});
     m_folders.push_back(folder);
 }
@@ -116,7 +122,9 @@ void FolderServer::Change(const std::vector<Folder>& folders) {
     std::vector<std::shared_ptr<File>> closed;  // let go last, without a lock
     const std::unique_lock alone(m_handles);
     m_changed = static_cast<UINT64>(Now().QuadPart);
-    const auto same = [](const Folder& one, const Folder& other) { return CompareStringOrdinal(one.path.c_str(), -1, other.path.c_str(), -1, TRUE) == CSTR_EQUAL; };
+    const auto same = [](const Folder& one, const Folder& other) {
+        return CompareStringOrdinal(one.path.c_str(), -1, other.path.c_str(), -1, TRUE) == CSTR_EQUAL && one.unlisted == other.unlisted && (!one.unlisted || one.name == other.name);
+    };
     for (Folder& old : m_folders) {
         const auto now = std::ranges::find_if(folders, [&](const Folder& folder) { return same(folder, old); });
         if (now == folders.end()) old.ended = true;
@@ -248,6 +256,7 @@ FolderServer::Placed FolderServer::Child(UINT64 directory, std::string_view name
     place->path += L'\\';
     // Files made on Windows have the accents inside of the letters, a file made in another way is found as well.
     if (whole != *given && !Examine(place->path + whole) && Examine(place->path + *given)) whole = *given;
+    if (place->name.empty() && !Told(m_folders[place->folder], whole)) return unexpected(Fuse::kNoEntry);
     place->path += whole;
     place->name = std::move(whole);
     place->id = 0;
@@ -620,7 +629,7 @@ Fuse::Attributes FolderServer::Describe(const Fuse::RequestHeader& header, const
     UINT32 mode = 0777;
     if (type != Fuse::kLinkType) {
         mode = facts.mode ? *facts.mode & kPermissions : UsualMode(place.folder, type == Fuse::kDirectoryType);
-        if (m_folders[place.folder].readOnly || (type == Fuse::kFileType && facts.attributes & FILE_ATTRIBUTE_READONLY)) mode &= ~kWritable;
+        if ((m_folders[place.folder].readOnly && m_folders[place.folder].only.empty()) || (type == Fuse::kFileType && facts.attributes & FILE_ATTRIBUTE_READONLY)) mode &= ~kWritable;
     }
     Fuse::Attributes attributes{.number = NumberOf(place.folder, place.id ? place.id : IdOf(facts, place.path)), .size = facts.size, .blocks = facts.allocated / 512, .mode = type << 12 | mode, .links = facts.links,
                                 .user = header.user, .group = header.group, .device = (changes & kChanges) | (facts.id ? kNumbered : 0) | (m_disks[place.folder].lasting ? 0 : kReused), .blockSize = kBlock};
@@ -786,7 +795,7 @@ FolderServer::Answered FolderServer::Statistics(Call& call) {
     ULARGE_INTEGER available{}, total{}, free{};
     for (const Folder& folder : m_folders) {
         ULARGE_INTEGER room{}, all{}, unused{};
-        if (!folder.ended && GetDiskFreeSpaceExW(TopOf(folder.path).c_str(), &room, &all, &unused) && (!total.QuadPart || room.QuadPart > available.QuadPart)) available = room, total = all, free = unused;
+        if (!folder.ended && !folder.unlisted && GetDiskFreeSpaceExW(TopOf(folder.path).c_str(), &room, &all, &unused) && (!total.QuadPart || room.QuadPart > available.QuadPart)) available = room, total = all, free = unused;
     }
     return Give(call, Fuse::Statistics{.blocks = total.QuadPart / kBlock, .freeBlocks = free.QuadPart / kBlock, .availableBlocks = available.QuadPart / kBlock, .files = 0xFFFF'FFFF,
                                        .freeFiles = 0xFFFF'FFFF, .transfer = kMostData, .nameLength = kLongestName, .blockSize = kBlock, .padding = 0, .spare = {}});
@@ -950,12 +959,13 @@ FolderServer::Answered FolderServer::ReadDirectory(Call& call) {
             for (const Listed& one : *listed) {
                 if (std::ranges::any_of(asides, [&](const auto& aside) { return aside->path.ends_with(L'\\' + one.name); })) continue;
                 const bool above = file->top && one.name == L"..";  // what is there is none of the guest's business
+                if (file->top && !above && one.name != L"." && !Told(m_folders[file->folder], one.name)) continue;
                 file->names.push_back({ToGuest(one.name), above ? Fuse::kRoot : NumberOf(file->folder, one.id ? one.id : 2), TypeOf(one.attributes, one.tag)});
             }
         } else {
             file->names = {{".", Fuse::kRoot, Fuse::kDirectoryType}, {"..", Fuse::kRoot, Fuse::kDirectoryType}};
             for (std::size_t i = 0; i < m_folders.size(); ++i)
-                if (const auto facts = m_folders[i].ended ? std::nullopt : Examine(TopOf(m_folders[i].path))) file->names.push_back({m_folders[i].name, NumberOf(i, IdOf(*facts, TopOf(m_folders[i].path))), Fuse::kDirectoryType});
+                if (const auto facts = m_folders[i].ended || m_folders[i].unlisted ? std::nullopt : Examine(TopOf(m_folders[i].path))) file->names.push_back({m_folders[i].name, NumberOf(i, IdOf(*facts, TopOf(m_folders[i].path))), Fuse::kDirectoryType});
         }
     }
     const std::span<BYTE> out = call.out.first(std::min<std::size_t>(read.size, call.out.size()));

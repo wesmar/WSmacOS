@@ -1,14 +1,14 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "windows/Kept.h"
 #include "support/Common.h"
-#include "support/Config.h"
+#include "support/Settings.h"
 #include <cstring>
 #include <fstream>
 
 namespace WM::Windows {
 namespace {
 
-const std::wstring kPlaces = std::wstring(Config::kRegKey) + L"\\Windows";
+const std::wstring kPlaces = std::wstring(Settings::Key()) + L"\\Windows";
 constexpr char kMark[] = "WSmacOS edges 1";
 constexpr std::uint32_t kMostName = 256, kMostSide = 1024;  // what is larger was not written here
 

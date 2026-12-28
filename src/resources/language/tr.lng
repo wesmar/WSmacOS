@@ -107,6 +107,7 @@
 11044=macOS penceresi kapandığında
 11045=macOS’i kapat
 11046=macOS’i çalışır durumda bırak
+11057=macOS’i Windows ile birlikte arka planda başlat
 11047=Otomatik ({})
 
 # Main window
@@ -305,6 +306,7 @@
 16064={} kısayolu masaüstünde
 16065=Kopyalandı: {}
 16066=macOS yanıt veriyor
+16067=Windows’ta oturum açtığınızda macOS arka planda başlar ve programları hemen açılır. Belleğini o andan itibaren kullanır.
 17000=macOS çalışıyor
 17001=macOS kapalı
 17002=macOS yükleniyor

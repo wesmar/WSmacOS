@@ -266,6 +266,13 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     Guest::SocketDevice sockets;
     if (auto opened = sockets.Open(); !opened) return Fail(opened.error());
     Share::FolderDevice folders;
+    Bridges::Clipboard::Files clipped{.offer = [&](const std::vector<std::wstring>& files) { return folders.Offer(files, log); }, .room = Bridges::Clipboard::Room(), .roomInMac = {}};
+    if (!settings.installing) {
+        std::error_code ignored;
+        std::filesystem::remove_all(clipped.room, ignored);  // of the last start
+        std::filesystem::create_directories(clipped.room, ignored);
+        if (std::filesystem::is_directory(clipped.room, ignored)) clipped.roomInMac = folders.Lend(clipped.room);
+    }
     if (auto opened = folders.Open(settings.shared.folders, log); !opened) return Fail(opened.error());  // also without any: one can come later
     Usb::Controller usb;
     if (auto opened = usb.Open(); !opened) return Fail(opened.error());
@@ -298,15 +305,21 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     options.window = window;
     options.width = settings.width;
     options.height = settings.height;
+    const auto drops = std::make_shared<Windows::DesktopDrops>();
     if (!settings.installing) {  // an installation needs nobody, and what a person chooses there could break it
         options.key = [&](std::uint16_t usage, bool down) { input.Key(usage, down); };
-        options.pointer = [&](auto... place) { input.Pointer(place...); };
+        options.pointer = [&, drops](std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height, std::uint32_t buttons) {
+            if (drops->Moved({x, y, width, height})) input.Pointer(x, y, width, height, buttons);
+        };
     }
     options.closed = [&] { SetEvent(closed.get()); };
     const auto pointer = std::make_shared<Windows::MacPointer>();
     options.cursor = [pointer](const RvgCursorGlyph& glyph) { pointer->Draw(glyph); };
     options.cursorShown = [pointer](bool shown) { pointer->Show(shown); };
-    options.pictured = [&] { if (curtain) curtain->Drop(); };
+    options.pictured = [&, drops] {
+        if (curtain) curtain->Drop();
+        if (const HWND picture = FindPicture(GetCurrentProcessId())) drops->Watch(picture);
+    };
     graphics.Set(std::move(options));
 
     Network network(settings.mac, log);  // outlives the machines, the guest keeps its address when it restarts
@@ -326,7 +339,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     });
     std::unique_ptr<Windows::WindowDesk> desk;
     if (!settings.windowAgent.empty() && !settings.installing && HasDesktop()) {
-        desk = std::make_unique<Windows::WindowDesk>(Windows::WindowDesk::Mac{.graphics = graphics, .input = input, .agent = agent, .sockets = sockets, .pointer = pointer, .folder = settings.folder, .helper = settings.windowAgent, .reveal = [] { ShowPicture(GetCurrentProcessId()); }}, log);
+        desk = std::make_unique<Windows::WindowDesk>(Windows::WindowDesk::Mac{.graphics = graphics, .input = input, .agent = agent, .sockets = sockets, .pointer = pointer, .drops = drops, .folder = settings.folder, .helper = settings.windowAgent, .reveal = [] { const bool seen = PictureSeen(GetCurrentProcessId()); return ShowPicture(GetCurrentProcessId()) && !seen; }, .conceal = [] { HidePicture(GetCurrentProcessId()); }, .offer = [&](const std::vector<std::wstring>& files) { return folders.Offer(files, log); }}, log);
         if (auto opened = desk->Open(); !opened) return Fail(opened.error());
         commands.Apart([&](std::wstring app) { desk->Show(std::move(app)); });
         if (Guest::IsIdentifier(settings.open)) desk->Expect(settings.open);
@@ -339,11 +352,15 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     HostSleep sleep(log, [&](ULONGLONG time) { slept += time, SetEvent(awake.get()); });
     ChannelWatch channels(log);
 
+    clipped.find = [&](std::wstring_view file) {
+        const std::unique_lock guard(driving, std::try_to_lock);  // it may come or go just now
+        return guard && drive ? drive->Find(file) : std::wstring();
+    };
     std::optional<Bridges::Clipboard> clipboard;
     const auto shareClipboard = [&](bool shared) {
         clipboard.reset();
         if (!shared || !window || settings.installing) return;
-        if (auto opened = clipboard.emplace(agent, sockets, log).Open(); !opened) say(opened.error());  // macOS runs without it too
+        if (auto opened = clipboard.emplace(agent, sockets, clipped, log).Open(); !opened) say(opened.error());  // macOS runs without it too
     };
     shareClipboard(settings.shared.clipboard);
     const auto giveDrive = [&](bool given) {

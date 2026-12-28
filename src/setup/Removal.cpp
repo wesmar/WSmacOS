@@ -2,6 +2,7 @@
 #include "setup/Removal.h"
 #include "apps/MacApps.h"
 #include "apps/Shortcut.h"
+#include "bridges/Clipboard.h"
 #include "support/Handle.h"
 #include "support/Journal.h"
 #include "support/Settings.h"
@@ -73,6 +74,7 @@ void ForgetUser() {
     Settings::RemoveAll();
     std::error_code ignored;
     fs::remove_all(Journal::Folder(), ignored);
+    fs::remove_all(Bridges::Clipboard::Room(), ignored);
     fs::remove(Journal::Folder().parent_path(), ignored);
 }
 

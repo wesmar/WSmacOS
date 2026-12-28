@@ -2,6 +2,24 @@
 
 When reporting a problem, **Help › Save a report for support** collects the version and everything else that helps.
 
+## 0.2.2
+
+- **Files through the clipboard.** Copy files or folders in Explorer and paste them in Finder, or the other way round. Files of
+  Windows are read where they are, so nothing is copied twice, and macOS sees only the ones that were copied. With
+  **Files of macOS in Windows** turned on, Explorer copies large ones from that drive itself, with its own progress and Cancel.
+- **Files dragged from Explorer into macOS.** Onto the window of a single Mac program, or onto the whole desktop with its folders and
+  its Dock. They arrive where you let them go: in a letter as an attachment, on a page that takes files, in a folder of Finder.
+  A program that takes nothing at that place opens them, if it can show them.
+- **macOS starts with Windows, when you want it.** The menu has **Start macOS with Windows, in the background**. macOS then starts
+  as you log in, with nothing but its icon in the notification area, and its programs open without the wait for its start.
+- **A locked macOS asks for its password.** After a while without use macOS locks itself, and a program opened from Windows then had no
+  window. Now the picture of macOS comes with the question for the password, and goes again when only the program is wanted. While
+  windows of Mac programs are on your desktop, macOS does not lock itself: the lock of Windows is there for that.
+- **Notifications of long sessions.** WSmacOS no longer keeps those that were closed or opened in Windows.
+- **The report for support knows more about the network.** It says when an adapter takes no large sends. On that of Hyper-V this makes
+  macOS send to Windows several times slower; on my laptop it had been turned off, and with it back on a copy from macOS runs
+  at 960 MB/s where it was 240.
+
 ## 0.2.1
 
 - **Films over the whole monitor, also from the window of a single program.** The full screen of a page, as on YouTube, covers the
