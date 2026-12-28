@@ -1,23 +1,40 @@
 # WSmacOS
 
+**Programs of macOS beside your Windows programs.** Open Safari, Notes or Terminal from the Start menu, and that program comes in
+a window of its own, with its icon in the taskbar, its round corners and its shadow. Behind it is a complete macOS Tahoe 26, on
+**pure Hyper-V**, with **Metal drawn by your own graphics card**. Its desktop is one click away when you want it, and out of sight
+when you do not.
+
+One native C++23 program does all of it: the windows, a command line and the host of the virtual machine. No QEMU, no Python,
+no .NET. It loads macOS from Apple's servers, installs it without a question and starts it with **WSBoot**, a UEFI loader of my
+own, 16,896 bytes long.
+
+## The idea
+
+A virtual machine usually gives you a second computer in a window, with a desktop, a menu and files of its own, and a border around it
+that you cross all day. I wanted the programs without the border.
+
+- **Windows stays your desktop.** Programs of macOS are where programs belong: in the Start menu, in the taskbar, on the desktop.
+  Their notifications arrive in Windows, folders and the clipboard are shared, and Ctrl+C copies on both sides
+- **Nothing is imitated.** A window shows what macOS draws, pixel for pixel. Its corners and its shadow are measured from macOS, its
+  menus are the real ones, and closing it asks macOS, so unsaved work is safe
+- **macOS stays whole.** It is the system from Apple's servers, with its updates, its Terminal and its Xcode command line tools.
+  Work on its full desktop for an hour, or never look at it
+- **Your graphics card does the drawing**, also for films, and rests when nobody looks: a desktop out of sight is drawn 15 times a
+  second instead of 60 or 120
+
 <div align="center">
 
 ![macOS Tahoe in a window of Windows 11: Safari, Terminal and the Dock](images/macos.webp)
 
-*macOS Tahoe 26.7.5 in a window of Windows 11, drawn by the Arc 140V of a laptop*
+*The other way to use it: the whole desktop of macOS Tahoe 26.7.5 in one window, drawn by the Arc 140V of a laptop*
 
 </div>
 
-macOS Tahoe 26 on Windows, on **pure Hyper-V**, with **Metal drawn by your own graphics card**.
-One native C++23 program: a window, a command line and the host of the virtual machine. No QEMU, no Python, no .NET.
-macOS is started by **WSBoot**, a UEFI loader of my own, 16,896 bytes long.
-
-WSmacOS loads macOS from Apple's servers, installs it without a question and starts it in a window of its own.
-Your desktop then has Finder, Safari, Terminal and Xcode's command line tools beside your Windows programs.
-
 > [!IMPORTANT]
 > **WSmacOS is young.** I test it on two computers: one with an Intel Core Ultra 7 258V and Arc 140V,
-> one with a Core i7-9750H and GeForce GTX 1650. If yours is different, you may be the first to try it there, and
+> one with a Core i7-9750H and GeForce GTX 1650. The windows of single programs are new in 0.2.0 and were made and tried on the
+> first. If your computer is different, you may be the first to try it there, and
 > [a report](#when-something-does-not-work) helps either way.
 
 **Download:** `WSmacOS.msi` or the portable `WSmacOS.zip` from the [latest release](https://github.com/wesmar/WSmacOS/releases/latest).
@@ -40,6 +57,8 @@ The [film on kvc.pl](https://kvc.pl/wsmacos) has all 60 pictures a second, this 
    Recovery. The installation itself then took 20 to 27 minutes on my two laptops and needs nobody at the keyboard.
 3. macOS starts by itself when it is ready. Later starts show the Dock after 12 to 16 seconds. Updates of macOS install as
    on a Mac, in System Settings.
+4. Open the Start menu of Windows. The folder **macOS** has the programs of the Mac, ready to be pinned to the taskbar. When macOS
+   is off, a click there starts it first, and the window came after about half a minute on my Arc 140V.
 
 **Your user in macOS.** The name and the password are your choice, none come with WSmacOS. This user is the administrator of
 macOS, and macOS logs in with it by itself, unless you untick **Log in automatically** there. You change the password in
@@ -142,8 +161,12 @@ architectures. An ARM64 version would be a port of its own and needs people with
   Windows is back. After 46 minutes of hibernation with macOS running, its network and the drive were there at once
 - **A clean end** - closing the window asks macOS to turn off, unsaved work is asked about, and Windows waits for it when
   it shuts down itself. When a program of macOS does not end, you see which one
-- **Alt+Tab switches between the windows of Windows**, also out of macOS. All other keys go to macOS while its window is active.
-  Ctrl+Alt+Win gives them back to Windows until you click into macOS again
+- **Alt+Tab switches between the windows of Windows**, also out of macOS. All other keys go to macOS while the window with its
+  desktop is active, and the Windows key is Command there. Ctrl+Alt+Win gives them back to Windows until you click into macOS
+  again
+- **Keys in the window of a single program** are those of Windows: Ctrl is Command, so Ctrl+C copies, Ctrl+W closes a window
+  and Ctrl+Q ends the program. Alt+F4 closes a window too. In a terminal Ctrl stays Control, and the Windows key always belongs
+  to Windows
 - **21 languages**, light and dark. A language is one text file in the folder `language`, so a better word for yours is
   a small change that anybody can send
 
