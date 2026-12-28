@@ -101,7 +101,7 @@ index 9047bc873..1f409275b 100644
  # `exception::catch` around every call of a host function (`ffi::host_call`, `ffi/catch/macos.rs`).
  objc2.workspace = true
 diff --git a/crates/reims-vgpu-c/include/reims_vgpu.h b/crates/reims-vgpu-c/include/reims_vgpu.h
-index 70c17ead3..f08732f26 100644
+index 70c17ead3..cf1a1958b 100644
 --- a/crates/reims-vgpu-c/include/reims_vgpu.h
 +++ b/crates/reims-vgpu-c/include/reims_vgpu.h
 @@ -74,6 +74,14 @@
@@ -241,7 +241,30 @@ index 70c17ead3..f08732f26 100644
  // The device's region: its first byte, page-aligned, and, through `size` where it is not NULL,
  // its size, a power of two. The host maps it into the guest as BAR 2, once; it is memory of the
  // host's process (on Linux a shared mapping of a memfd of the library's, on macOS private
-@@ -1428,6 +1517,79 @@ RvgStatus rvg_graphics_device_display_frame_at(RvgGraphicsDevice *device,
+@@ -1243,6 +1332,22 @@ RvgStatus rvg_graphics_device_set_display_connected(RvgGraphicsDevice *device,
+                                                     uint32_t display,
+                                                     uint32_t connected);
+ 
++// Has display `display`, one without a window, offer `sizes[0..count)`, in pixels, from now on
++// besides the mode its config gave it and the smaller ones of that shape, each at the same rate:
++// a width rounded down to a multiple of 16 and a height to one of 2, one with a side of 0 left
++// out. They replace those of the last call. A display that is not connected yet lists them from
++// the start; another tells the guest at its next refresh (DISPLAY_CHANGED). Refused
++// (RVG_ERR_INVALID_ARGUMENT): a display with a window or past the device's count, and more than 16
++// sizes. On any thread, the host's lock held or not: waits for nothing. Calls back: never.
++//
++// # Safety
++// `device` is NULL or a live graphics device handle; `sizes` points at `count` sizes, or is NULL
++// with a `count` of 0.
++RvgStatus rvg_graphics_device_set_display_sizes(RvgGraphicsDevice *device,
++                                                uint32_t display,
++                                                const RvgDisplayCoord *sizes,
++                                                uint32_t count);
++
+ // A 32-bit read of BAR 0 at `offset`, below RVG_GRAPHICS_MSIX_OFFSET; offsets with no register
+ // read 0. On any thread, the vCPU's included. Calls back: never.
+ //
+@@ -1428,6 +1533,79 @@ RvgStatus rvg_graphics_device_display_frame_at(RvgGraphicsDevice *device,
                                                 uint32_t *width,
                                                 uint32_t *height);
  
@@ -322,7 +345,7 @@ index 70c17ead3..f08732f26 100644
  // more. A release of NULL does nothing. Before or after its device's release, but before
  // rvg_quiesce_for_exit, and before the release of the process's last device where that is to let
 diff --git a/crates/reims-vgpu-c/src/graphics.rs b/crates/reims-vgpu-c/src/graphics.rs
-index 72663503f..2b590575b 100644
+index 72663503f..f29fac920 100644
 --- a/crates/reims-vgpu-c/src/graphics.rs
 +++ b/crates/reims-vgpu-c/src/graphics.rs
 @@ -14,7 +14,6 @@ use reims_vgpu::{
@@ -484,7 +507,48 @@ index 72663503f..2b590575b 100644
  /// The device's scanouts, those of displays 1 and up on a device whose displays have a connected
  /// state (RvgGraphicsDeviceConfig's `connected_displays`): their first byte, page-aligned, right
  /// past the region's last (rvg_graphics_device_region), and, through `size` where it is not NULL,
-@@ -1281,6 +1348,39 @@ pub unsafe extern "C" fn rvg_graphics_device_reset(device: *mut RvgGraphicsDevic
+@@ -1101,6 +1168,40 @@ pub unsafe extern "C" fn rvg_graphics_device_set_display_connected(
+     })
+ }
+ 
++/// Has display `display`, one without a window, offer `sizes[0..count)`, in pixels, from now on
++/// besides the mode its config gave it and the smaller ones of that shape, each at the same rate:
++/// a width rounded down to a multiple of 16 and a height to one of 2, one with a side of 0 left
++/// out. They replace those of the last call. A display that is not connected yet lists them from
++/// the start; another tells the guest at its next refresh (DISPLAY_CHANGED). Refused
++/// (RVG_ERR_INVALID_ARGUMENT): a display with a window or past the device's count, and more than 16
++/// sizes. On any thread, the host's lock held or not: waits for nothing. Calls back: never.
++///
++/// # Safety
++/// `device` is NULL or a live graphics device handle; `sizes` points at `count` sizes, or is NULL
++/// with a `count` of 0.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rvg_graphics_device_set_display_sizes(
++    device: *mut RvgGraphicsDevice,
++    display: u32,
++    sizes: *const RvgDisplayCoord,
++    count: u32,
++) -> RvgStatus {
++    ffi::export(|| {
++        if count > 16 || (count > 0 && sizes.is_null()) {
++            return RVG_ERR_INVALID_ARGUMENT;
++        }
++        let sizes: Vec<(u16, u16)> = (0..count as usize)
++            .map(|at| {
++                // SAFETY: the caller's contract.
++                let size = unsafe { sizes.add(at).read() };
++                (size.x, size.y)
++            })
++            .collect();
++        // SAFETY: the caller's contract.
++        unsafe { pool_call(device, |d| d.set_display_sizes(display, &sizes)) }
++    })
++}
++
+ /// A 32-bit read of BAR 0 at `offset`, below RVG_GRAPHICS_MSIX_OFFSET; offsets with no register
+ /// read 0. On any thread, the vCPU's included. Calls back: never.
+ ///
+@@ -1281,6 +1382,39 @@ pub unsafe extern "C" fn rvg_graphics_device_reset(device: *mut RvgGraphicsDevic
      })
  }
  
@@ -524,7 +588,7 @@ index 72663503f..2b590575b 100644
  /// Asks the guest to shut down: 1 where the guest's driver took the wire's STOP_REQUEST since the
  /// device's last reset, which our kexts do, and the device then posts the request to the
  /// guest once, at display 0's next refresh after the driver's start; 0, with nothing posted, where
-@@ -1342,6 +1442,233 @@ pub unsafe extern "C" fn rvg_graphics_device_disk_full(device: *mut RvgGraphicsD
+@@ -1342,6 +1476,233 @@ pub unsafe extern "C" fn rvg_graphics_device_disk_full(device: *mut RvgGraphicsD
      })
  }
  
@@ -933,7 +997,7 @@ index 9b6e71041..4e59419db 100644
  #[cfg(test)]
  mod tests;
 diff --git a/crates/reims-vgpu-c/tests/c/harness.c b/crates/reims-vgpu-c/tests/c/harness.c
-index c3d92334d..cf8e085db 100644
+index c3d92334d..7176cbfbd 100644
 --- a/crates/reims-vgpu-c/tests/c/harness.c
 +++ b/crates/reims-vgpu-c/tests/c/harness.c
 @@ -12,6 +12,9 @@
@@ -1013,7 +1077,20 @@ index c3d92334d..cf8e085db 100644
  #else
      int doorbell[2];
      CHECK(pipe(doorbell) == 0);
-@@ -724,6 +780,8 @@ static int refused_create(void) {
+@@ -348,6 +404,12 @@ static void check_displays(void) {
+         CHECK_STATUS(rvg_graphics_device_set_display_connected(d, 0, 0), RVG_ERR_INVALID_ARGUMENT);
+         CHECK_STATUS(rvg_graphics_device_set_display_connected(d, 2, 1), RVG_ERR_INVALID_ARGUMENT);
+         CHECK_STATUS(rvg_graphics_device_set_display_connected(d, 1, 2), RVG_ERR_INVALID_ARGUMENT);
++        /* Further sizes of a display without a window. */
++        const RvgDisplayCoord sizes[2] = {{1920, 1200}, {2560, 1440}};
++        CHECK_STATUS(rvg_graphics_device_set_display_sizes(d, 1, sizes, 2), RVG_OK);
++        CHECK_STATUS(rvg_graphics_device_set_display_sizes(d, 1, NULL, 0), RVG_OK);
++        CHECK_STATUS(rvg_graphics_device_set_display_sizes(d, 1, NULL, 1), RVG_ERR_INVALID_ARGUMENT);
++        CHECK_STATUS(rvg_graphics_device_set_display_sizes(d, 2, sizes, 2), RVG_ERR_INVALID_ARGUMENT);
+         rvg_graphics_device_reset(d);
+         CHECK(rvg_graphics_device_scanouts_open(d) == 0);
+         CHECK_STATUS(rvg_graphics_device_set_display_connected(d, 1, 1), RVG_ERR_INVALID_ARGUMENT);
+@@ -724,6 +786,8 @@ static int refused_create(void) {
      RvgGraphicsDevice *d = NULL;
      CHECK_STATUS(rvg_graphics_device_create(&c, &d), RVG_ERR_INVALID_ARGUMENT);
      CHECK(d == NULL && destroyed == 1);
@@ -1022,7 +1099,7 @@ index c3d92334d..cf8e085db 100644
      bool may_exit = rvg_quiesce_for_exit(5000);
      printf("harness: after a refused create, quiesce answered %s\n", may_exit ? "true" : "false");
      fflush(NULL);
-@@ -739,6 +797,10 @@ int main(int argc, char **argv) {
+@@ -739,6 +803,10 @@ int main(int argc, char **argv) {
      if (argc > 1 && strcmp(argv[1], "refused-create") == 0) {
          return refused_create();
      }
@@ -1034,7 +1111,7 @@ index c3d92334d..cf8e085db 100644
      check_graphics();
      check_memory_files();
 diff --git a/crates/reims-vgpu-c/tests/c_harness.rs b/crates/reims-vgpu-c/tests/c_harness.rs
-index 9841f6e74..48b4ccd51 100644
+index 9841f6e74..459703729 100644
 --- a/crates/reims-vgpu-c/tests/c_harness.rs
 +++ b/crates/reims-vgpu-c/tests/c_harness.rs
 @@ -267,7 +267,7 @@ fn c_harness_calls_every_function() {
@@ -1042,7 +1119,7 @@ index 9841f6e74..48b4ccd51 100644
      // under `#if !defined(_WIN32)`) is declared once per form, one after the other.
      declared.dedup();
 -    assert_eq!(declared.len(), 43, "{declared:?}");
-+    assert_eq!(declared.len(), 52, "{declared:?}");
++    assert_eq!(declared.len(), 53, "{declared:?}");
      let missing: Vec<&str> = declared
          .iter()
          .copied()
@@ -1114,7 +1191,7 @@ index 2bcf59f0a..4efae495e 100644
  
  // `SURFACE_HOLD_LOWERED`: the host lowered a cached surface's hold word that a lock waited on
 diff --git a/crates/reims-vgpu-graphics/src/device.rs b/crates/reims-vgpu-graphics/src/device.rs
-index cebb93adc..120406fcd 100644
+index cebb93adc..697e02195 100644
 --- a/crates/reims-vgpu-graphics/src/device.rs
 +++ b/crates/reims-vgpu-graphics/src/device.rs
 @@ -280,7 +280,7 @@
@@ -1126,7 +1203,15 @@ index cebb93adc..120406fcd 100644
  
  use parking_lot::{Condvar, Mutex, MutexGuard};
  use zerocopy::{FromBytes, IntoBytes};
-@@ -353,6 +353,13 @@ const _: () = assert!(RGFX_SCANOUTS_OFFSET == REGION_SIZE);
+@@ -294,6 +294,7 @@ use crate::device::lanes::{Hand, Key, Lanes};
+ use crate::display::cursor_color::CursorColor;
+ use crate::display::{
+     CursorImage, Mode, Scanout, ScanoutRoom, Screen, fixed_rate_mode, offered_modes_shaped_in,
++    with_sizes,
+ };
+ use crate::ops::RgfxCommandBuffer;
+ use crate::region::Region;
+@@ -353,6 +354,13 @@ const _: () = assert!(RGFX_SCANOUTS_OFFSET == REGION_SIZE);
  /// whole for as long as it lives (`region.rs`).
  const REFRESH_SLEEP_PART: Duration = Duration::from_millis(50);
  
@@ -1140,7 +1225,7 @@ index cebb93adc..120406fcd 100644
  /// How long a post waits for room in a full completion ring before it looks again, where nothing
  /// wakes it sooner ([`Room`]): the guest makes room by moving the ring's consumer count, which
  /// rings nothing.
-@@ -1550,6 +1557,11 @@ struct Pointer {
+@@ -1550,6 +1558,11 @@ struct Pointer {
      /// Each display's cursor as the guest's last `MOVE_CURSOR` of it left it: shown, hidden, or
      /// `None` before the guest moved it ([`Shared::cursor_hidden_for`]).
      shown: [Option<bool>; RGFX_DISPLAYS_MAX as usize],
@@ -1152,7 +1237,7 @@ index cebb93adc..120406fcd 100644
      /// Each display's cursor image, its size and hot spot, as its last `SET_CURSOR` gave them.
      shapes: [Option<CursorShape>; RGFX_DISPLAYS_MAX as usize],
      /// Each display whose last `MOVE_CURSOR` that showed its cursor showed only the part of the
-@@ -1801,6 +1813,9 @@ impl Pointer {
+@@ -1801,6 +1814,9 @@ impl Pointer {
              shown,
              shapes: _,
              over_edge,
@@ -1162,7 +1247,7 @@ index cebb93adc..120406fcd 100644
              // Counted from the load, where the displays' cursors are hidden.
              hidden_since: _,
              places,
-@@ -1869,6 +1884,7 @@ impl Pointer {
+@@ -1869,6 +1885,7 @@ impl Pointer {
          if !shown.contains(&Some(true)) && shown.contains(&Some(false)) {
              pointer.hidden_since = Some(now);
          }
@@ -1170,7 +1255,7 @@ index cebb93adc..120406fcd 100644
          pointer
      }
  
-@@ -2061,6 +2077,15 @@ impl PointerLink {
+@@ -2061,6 +2078,15 @@ impl PointerLink {
          self.shared.upgrade()?.cursor_hidden_for()
      }
  
@@ -1186,7 +1271,7 @@ index cebb93adc..120406fcd 100644
      /// The host's pointing device moved by (`dx`, `dy`) of its counts, turned its wheel `wheel`
      /// notches up, and holds the `RGFX_POINTER_BUTTON_*` `buttons` after it: where the guest took
      /// [`RGFX_FEATURE_POINTER_MOTION`], it is sent `POINTER_MOTION` ([`RgfxPointerMotion`]).
-@@ -2776,6 +2801,13 @@ impl Device {
+@@ -2776,6 +2802,13 @@ impl Device {
          Some(Device { shared })
      }
  
@@ -1200,7 +1285,7 @@ index cebb93adc..120406fcd 100644
      /// The region's first byte, which the host maps into the guest as BAR 2.
      pub fn region_base(&self) -> *mut u8 {
          self.shared.region.base()
-@@ -3186,8 +3218,8 @@ impl Device {
+@@ -3186,8 +3219,8 @@ impl Device {
      }
  
      /// Sets how long [`Self::quiesce`] waits for the device's work under way, in place of 5 s: for
@@ -1211,7 +1296,7 @@ index cebb93adc..120406fcd 100644
      pub(crate) fn set_quiesce_within(&self, within: Duration) {
          *self.shared.quiesce_within.lock() = within;
      }
-@@ -4669,10 +4701,15 @@ impl Shared {
+@@ -4669,10 +4702,15 @@ impl Shared {
              .iter()
              .all(|shown| *shown != Some(true));
          if !hidden {
@@ -1228,7 +1313,7 @@ index cebb93adc..120406fcd 100644
              pointer.place = HiddenPlace::default();
          } else if hidden_move && moved {
              pointer.place.followed = true;
-@@ -4755,6 +4792,15 @@ impl Shared {
+@@ -4755,6 +4793,15 @@ impl Shared {
          Some(now_ns().saturating_sub(since))
      }
  
@@ -1244,7 +1329,33 @@ index cebb93adc..120406fcd 100644
      /// [`PointerLink::motion`]: the motion joins the last owed `POINTER_MOTION` where that holds
      /// the same buttons, else is owed after it, and the owed go out in order. Whether the guest
      /// takes it.
-@@ -7306,6 +7352,9 @@ impl Shared {
+@@ -5084,11 +5131,14 @@ impl Shared {
+         let room = self.room(id as u32);
+         let told = self.driver_took(RGFX_FEATURE_DISPLAY_SCALE);
+         let step = screen.shape_step();
++        let sizes = screen.sizes();
+         if !self.driver_took_ext(RGFX_FEATURE_EXT_DISPLAY_RATE) {
+-            return offered_modes_shaped_in(screen.mode(), &[], room, told, step);
++            let modes = offered_modes_shaped_in(screen.mode(), &[], room, told, step);
++            return with_sizes(modes, &sizes, room);
+         }
+         let Some(fixed) = screen.fixed_rate() else {
+-            return offered_modes_shaped_in(screen.mode(), &screen.rates(), room, told, step);
++            let modes = offered_modes_shaped_in(screen.mode(), &screen.rates(), room, told, step);
++            return with_sizes(modes, &sizes, room);
+         };
+         let (mode, lowered) = fixed_rate_mode(screen.mode(), fixed);
+         let to = if lowered { mode.refresh_mhz } else { 0 };
+@@ -5101,7 +5151,7 @@ impl Shared {
+                 hz(mode.refresh_mhz)
+             );
+         }
+-        offered_modes_shaped_in(mode, &[], room, told, step)
++        with_sizes(offered_modes_shaped_in(mode, &[], room, told, step), &sizes, room)
+     }
+ 
+     /// The time between `display`'s refreshes, in nanoseconds: the period of the rate the guest
+@@ -7306,6 +7356,9 @@ impl Shared {
                  held = Some(period);
                  continue;
              }
@@ -1254,7 +1365,7 @@ index cebb93adc..120406fcd 100644
              let now = now_ns();
              let wait = |tick| self.sleep_to_tick(shown, now, tick);
              if !self.refresh_on_grid(display, &mut grid, period, now, wait) {
-@@ -7314,6 +7363,30 @@ impl Shared {
+@@ -7314,6 +7367,30 @@ impl Shared {
          }
      }
  
@@ -1613,10 +1724,49 @@ index 628144213..6652e4279 100644
  /// has yet to show the cursor on the pointer's display, the cursor hidden on every display counts
  /// from a second after it at the earliest, so a slow guest's crossing (an arm64 guest under TCG
 diff --git a/crates/reims-vgpu-graphics/src/display.rs b/crates/reims-vgpu-graphics/src/display.rs
-index 8d352dff4..4c4a08bb7 100644
+index 8d352dff4..5f39a3d8f 100644
 --- a/crates/reims-vgpu-graphics/src/display.rs
 +++ b/crates/reims-vgpu-graphics/src/display.rs
-@@ -580,6 +580,14 @@ pub trait Screen: Send + Sync + 'static {
+@@ -366,6 +366,24 @@ pub fn offered_modes_shaped_in(
+     modes
+ }
+ 
++/// `modes`, a display's, with each of `sizes` it lacks behind them, at the rate and scale of the
++/// first: those whose scanout fits `room`, up to [`MODES_MAX`] modes ([`Screen::sizes`]).
++pub fn with_sizes(mut modes: Vec<Mode>, sizes: &[(u32, u32)], room: ScanoutRoom) -> Vec<Mode> {
++    let first = modes[0];
++    for &(width, height) in sizes {
++        let fits = width > 0 && height > 0 && laid_out(width, height) <= room.bytes;
++        let new = !modes.iter().any(|m| (m.width, m.height) == (width, height));
++        if fits && new && modes.len() < MODES_MAX {
++            modes.push(Mode {
++                width,
++                height,
++                ..first
++            });
++        }
++    }
++    modes
++}
++
+ /// The size of a mode other than its first a display offers, for a width of `width` pixels:
+ /// where its window keeps a shape of `step` pixels, the largest whole number of steps at most
+ /// that wide (`None` below one step); otherwise `width` rounded down to a multiple of 16, and
+@@ -552,6 +570,13 @@ pub trait Screen: Send + Sync + 'static {
+         Vec::new()
+     }
+ 
++    /// Sizes the display offers besides its mode's and the smaller ones of that shape, last in its
++    /// list ([`with_sizes`]). Asked with [`Screen::mode`]. None by default. WSmacOS's local
++    /// change.
++    fn sizes(&self) -> Vec<(u32, u32)> {
++        Vec::new()
++    }
++
+     /// The one refresh rate, in thousandths of a hertz, set for the display (a VM's refresh rate,
+     /// `reims-vgpu-window`'s `REIMS_VGPU_WINDOW_REFRESH_RATE`), which it then offers every size
+     /// at alone, in place of [`Screen::mode`]'s rate and [`Screen::rates`], and at most the
+@@ -580,6 +605,14 @@ pub trait Screen: Send + Sync + 'static {
          true
      }
  
@@ -1631,7 +1781,41 @@ index 8d352dff4..4c4a08bb7 100644
      /// The device's handle to wake the display's refresh thread ([`ScreenWake`]), given once,
      /// as the device is made, before the thread asks anything. A screen whose answers to
      /// [`Screen::mode`], [`Screen::rates`], [`Screen::fixed_rate`], [`Screen::shape_step`] or
-@@ -720,16 +728,16 @@ mod tests {
+@@ -702,6 +735,33 @@ mod tests {
+         assert_eq!(mode(59_940).period_ns(), 16_683_350);
+     }
+ 
++    /// The sizes a screen offers follow a display's own modes, each once, at the first one's rate
++    /// and scale: none of no pixels, none past the room, none past [`MODES_MAX`] modes, and the
++    /// first mode stays the first
++    #[test]
++    fn a_screen_s_sizes_follow_the_display_s_modes() {
++        let first = Mode {
++            width: 7680,
++            height: 4320,
++            refresh_mhz: 60_000,
++            scale_120ths: 120,
++        };
++        let room = ScanoutRoom {
++            start: 0,
++            bytes: laid_out(7680, 4320),
++            fitted: false,
++        };
++        let sizes = [(1920, 1200), (7680, 4320), (0, 1080), (1920, 1200), (7680, 8640), (3840, 2160)];
++        let sized = |modes: &[Mode]| -> Vec<_> { modes.iter().map(|m| (m.width, m.height)).collect() };
++        let modes = with_sizes(vec![first], &sizes, room);
++        assert_eq!(sized(&modes), [(7680, 4320), (1920, 1200), (3840, 2160)]);
++        assert!(modes.iter().all(|m| (m.refresh_mhz, m.scale_120ths) == (60_000, 120)));
++        let many: Vec<_> = (1..=2 * u32::try_from(MODES_MAX).unwrap()).map(|n| (n * 16, 16)).collect();
++        let full = with_sizes(vec![first], &many, room);
++        assert_eq!((full.len(), full[0]), (MODES_MAX, first));
++        assert_eq!(with_sizes(vec![first], &[], room), [first]);
++    }
++
+     /// The scanout's room is split evenly, in 64 KiB steps: 128 MiB for one display, 64 MiB each
+     /// for two, 0x2aa_0000 bytes each for three and 32 MiB each for four, display 0's where the
+     /// one display's always was
+@@ -720,16 +780,16 @@ mod tests {
      }
  
      /// With a connected state, display 0's room is the whole scanout span, as one display's is,
@@ -1653,7 +1837,7 @@ index 8d352dff4..4c4a08bb7 100644
              let room = ScanoutRoom::connected(display);
              assert!(room.fitted);
              assert_eq!(
-@@ -744,8 +752,8 @@ mod tests {
+@@ -744,8 +804,8 @@ mod tests {
          assert!(room.holds(room.start, room.bytes));
          assert!(!room.holds(room.start - 4, 8));
          assert!(!room.holds(room.start + room.bytes - 4, 8));
@@ -1664,7 +1848,7 @@ index 8d352dff4..4c4a08bb7 100644
      }
  
      /// A display whose window keeps a shape offers whole numbers of the shape's step alone: its
-@@ -838,7 +846,7 @@ mod tests {
+@@ -838,7 +898,7 @@ mod tests {
              offered_modes(mode, &[], 1, true)
          );
          let modes = offered_modes_in(mode, &[], ScanoutRoom::connected(2), true);
@@ -11734,7 +11918,7 @@ index 0d50b112b..e545176b4 100644
      "Win32_UI_WindowsAndMessaging",
  ] }
 diff --git a/crates/reims-vgpu-window/src/close.rs b/crates/reims-vgpu-window/src/close.rs
-index 6fd6ab788..ff1050efc 100644
+index 6fd6ab788..3f1833517 100644
 --- a/crates/reims-vgpu-window/src/close.rs
 +++ b/crates/reims-vgpu-window/src/close.rs
 @@ -13,6 +13,10 @@
@@ -11757,7 +11941,21 @@ index 6fd6ab788..ff1050efc 100644
  /// The question, the dialog's title (an alert's message on macOS).
  pub(crate) const QUESTION: &str = "Turn off the VM?";
  
-@@ -183,7 +189,7 @@ static LOST: AtomicBool = AtomicBool::new(false);
+@@ -177,13 +183,21 @@ fn forget_turn_off(asks: &mut Asks) {
+ /// with.
+ static LOST: AtomicBool = AtomicBool::new(false);
+ 
++/// The GPU's device is lost, from any thread: a host that speaks with the person hears it at once.
++/// A window tells of a loss only when it shows a frame, so nobody would hear of one without a
++/// window, nor of one before the window was opened (WSmacOS's local change).
++pub fn device_lost() {
++    LOST.store(true, Ordering::Release);
++    host::tell(host::News::GpuLost);
++}
++
+ /// The GPU's device of a window that showed frames is lost, on the windows' thread: what its window
+ /// does, as for a close, where `host_hears` says whether the host would hear of one: the person is
+ /// told ([`Step::Ask`], of [`Topic::GpuLost`]), or nothing where the host would not hear of Turn
  /// Off, a question is open already, the VM is being saved, or the person has turned it off.
  pub(crate) fn gpu_lost(host_hears: bool) -> Step {
      LOST.store(true, Ordering::Release);
@@ -11766,7 +11964,7 @@ index 6fd6ab788..ff1050efc 100644
          return Step::Nothing;
      }
      match request(host_hears) {
-@@ -218,7 +224,7 @@ pub(crate) fn disk_full_changed(host_hears: bool) -> Step {
+@@ -218,7 +232,7 @@ pub(crate) fn disk_full_changed(host_hears: bool) -> Step {
  /// while the VM waits for room on the host's disk.
  pub(crate) fn title_note() -> &'static str {
      if LOST.load(Ordering::Acquire) {
@@ -11775,7 +11973,7 @@ index 6fd6ab788..ff1050efc 100644
      } else if NO_ROOM.load(Ordering::Acquire) {
          DISK_FULL_NOTE
      } else {
-@@ -316,6 +322,10 @@ thread_local! {
+@@ -316,6 +330,10 @@ thread_local! {
  pub(crate) fn request(host_hears: bool) -> Step {
      ASKS.with_borrow_mut(|asks| {
          forget_turn_off(asks);
@@ -11965,16 +12163,17 @@ index 5f189aaf2..b48e95e23 100644
      /// its guest follows that screen ([`Window::screen`], [`Window::filled_screen`]), so the
 diff --git a/crates/reims-vgpu-window/src/host.rs b/crates/reims-vgpu-window/src/host.rs
 new file mode 100644
-index 000000000..99854acac
+index 000000000..99a543722
 --- /dev/null
 +++ b/crates/reims-vgpu-window/src/host.rs
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,109 @@
 +//! WSmacOS's local change: a host that speaks with the person itself ([`set`]). Its guest has an
 +//! agent, so macOS shuts down properly and asks in its own words, and what is left to say the host
 +//! says in the person's language. The windows then ask nothing and tell the host:
 +//!
 +//! - a close, by the window's close callback, at once and each time (`crate::close`);
-+//! - the loss of the GPU ([`News::GpuLost`]), once a window;
++//! - the loss of the GPU ([`News::GpuLost`]), as the device is lost, with a window or without one
++//!   (`crate::close::device_lost`), and once a window;
 +//! - the end of the Windows session ([`News::SessionEnds`]), which the window holds as before
 +//!   (`crate::native`, `hold_session`) while macOS shuts down.
 +//!
@@ -12008,7 +12207,7 @@ index 000000000..99854acac
 +    pub release_both: String,
 +}
 +
-+/// Told on the windows' thread, which it must not hold.
++/// Told on the windows' thread or, of a lost GPU, on that of its completions: it must not hold them.
 +type Tells = Box<dyn Fn(News) + Send + Sync>;
 +
 +static HOST: OnceLock<(Words, Tells)> = OnceLock::new();
@@ -12066,6 +12265,9 @@ index 000000000..99854acac
 +        assert_eq!(close::request(true), close::Step::Tell);
 +        assert_eq!(close::request(false), close::Step::Nothing);
 +        assert_eq!(close::title_note(), "");
++        close::device_lost();
++        assert_eq!(*HEARD.lock().unwrap(), [News::GpuLost], "no window yet");
++        HEARD.lock().unwrap().clear();
 +        assert_eq!(close::gpu_lost(true), close::Step::Nothing);
 +        assert_eq!(*HEARD.lock().unwrap(), [News::GpuLost]);
 +        assert_eq!(close::title_note(), " \u{2013} stands still");
@@ -12075,7 +12277,7 @@ index 000000000..99854acac
 +    }
 +}
 diff --git a/crates/reims-vgpu-window/src/lib.rs b/crates/reims-vgpu-window/src/lib.rs
-index 430105baa..538577303 100644
+index 430105baa..3eb1c1bf1 100644
 --- a/crates/reims-vgpu-window/src/lib.rs
 +++ b/crates/reims-vgpu-window/src/lib.rs
 @@ -61,6 +61,7 @@ pub mod game;
@@ -12095,6 +12297,15 @@ index 430105baa..538577303 100644
  #[cfg_attr(
      target_os = "macos",
      allow(dead_code, reason = "SDL's windows alone tell most of these lines")
+@@ -95,7 +98,7 @@ pub mod shape_checks {
+     pub use crate::native::shape_checks::*;
+ }
+ 
+-pub use close::{vm_disk_full, vm_saving};
++pub use close::{device_lost, vm_disk_full, vm_saving};
+ pub use config::{
+     BUTTON_EXTRA, BUTTON_LEFT, BUTTON_MIDDLE, BUTTON_RIGHT, BUTTON_SIDE, CloseFn, GuestScroll,
+     KeyFn, Landed, MomentumPhase, PointerBeyond, PointerFn, PointerMotion, ResumeFn, ScrollEvent,
 diff --git a/crates/reims-vgpu-window/src/native/sdl_thread/input.rs b/crates/reims-vgpu-window/src/native/sdl_thread/input.rs
 index a57e59ba9..a2007c43b 100644
 --- a/crates/reims-vgpu-window/src/native/sdl_thread/input.rs
@@ -12631,7 +12842,7 @@ index 000000000..e6b66cd82
 +    }
 +}
 diff --git a/crates/reims-vgpu/src/graphics.rs b/crates/reims-vgpu/src/graphics.rs
-index 5a12a2070..fda9fa2ee 100644
+index 5a12a2070..ad97cf50b 100644
 --- a/crates/reims-vgpu/src/graphics.rs
 +++ b/crates/reims-vgpu/src/graphics.rs
 @@ -70,6 +70,7 @@ use parking_lot::{RawRwLock, RwLock};
@@ -12823,7 +13034,23 @@ index 5a12a2070..fda9fa2ee 100644
                      .collect(),
                  None => (0..count).map(|_| None).collect(),
              };
-@@ -1539,6 +1562,8 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1456,6 +1479,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+                         Arc::new(HeadlessScreen {
+                             shown: Arc::clone(&shown),
+                             mode: headless_mode(window_config.mode),
++                            sizes: Vec::new(),
+                         })
+                     }
+                     None => {
+@@ -1464,6 +1488,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+                         Arc::new(HeadlessScreen {
+                             shown: Arc::clone(&shown),
+                             mode: headless[display],
++                            sizes: Vec::new(),
+                         })
+                     }
+                 };
+@@ -1539,6 +1564,8 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
                      blocks: AtomicBool::new(config.loads_snapshot),
                      video: Mutex::new(awaited_video),
                  },
@@ -12832,7 +13059,7 @@ index 5a12a2070..fda9fa2ee 100644
              })
          })
      }
-@@ -1613,6 +1638,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1613,6 +1640,13 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
          }
      }
  
@@ -12846,7 +13073,54 @@ index 5a12a2070..fda9fa2ee 100644
      /// The region's first byte: BAR 2's memory, which the host maps into the guest, write-back.
      /// It stays mapped until the device and its window's GPU work have ended.
      pub fn region_base(&self) -> *mut u8 {
-@@ -1962,6 +1994,20 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+@@ -1776,6 +1810,38 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+         })
+     }
+ 
++    /// The sizes, in pixels, that a display without a window offers from now on besides that of its
++    /// config and the smaller ones of that shape ([`Screen::sizes`]): each rounded down as the
++    /// config's is, at the same rate and scale. Set before the display is connected, the guest
++    /// finds them in its first list; later it is told at the display's next refresh
++    /// (`DISPLAY_CHANGED`). `InvalidArgument` for a display with a window and one that is not
++    /// there. WSmacOS's local change: its second display, which nobody sees as a whole, takes the
++    /// size of a monitor while a program of macOS is in full screen on it, and a guest that only
++    /// sets another mode does not lose the display meanwhile. Any thread; waits for nothing.
++    pub fn set_display_sizes(&self, display: u32, sizes: &[(u16, u16)]) -> Result<(), Error> {
++        entry::run(|| {
++            let plugs = &self.plugs;
++            let _one_at_a_time = plugs.lock.lock();
++            let at = display as usize;
++            let slot = plugs.slots.get(at).ok_or(Error::InvalidArgument)?;
++            if plugs.configs.get(at).is_some_and(Option::is_some) {
++                return Err(Error::InvalidArgument);
++            }
++            let sizes = (sizes.iter())
++                .filter(|&&(w, h)| w != 0 && h != 0)
++                .map(|&size| headless_mode(Some(size)))
++                .map(|mode| (mode.width, mode.height))
++                .collect();
++            let screen = HeadlessScreen {
++                shown: Arc::clone(&slot.shown),
++                mode: slot.slot.mode(),
++                sizes,
++            };
++            drop(slot.slot.swap(Arc::new(screen), &slot.shown));
++            Ok(())
++        })
++    }
++
+     /// Opens display `at`'s window, where the device has windows, and gives the display's screen
+     /// to it, told what the guest last told the display ([`ScreenSlot::swap`]). At a load, `told`
+     /// is the mode the guest was told of it before the save, the window's size then, which it opens
+@@ -1824,6 +1890,7 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
+         let headless = HeadlessScreen {
+             shown: Arc::clone(&display.shown),
+             mode: display.slot.screen().mode(),
++            sizes: Vec::new(),
+         };
+         drop(display.slot.swap(Arc::new(headless), &display.shown));
+         *plugs.presented[at].window.lock() = None;
+@@ -1962,6 +2029,20 @@ impl<P: ApiPlatform> GraphicsDevice<P> {
          entry::run(|| self.device.reset());
      }
  
@@ -12867,7 +13141,7 @@ index 5a12a2070..fda9fa2ee 100644
      /// Where the guest last put display `display`'s cursor's hot spot, in the display's pixels,
      /// each axis kept to 0 to 65535: (0, 0) before it moved it, after a reset, and for a display at
      /// or past the device's count. The host reads it at its `cursor_move`
-@@ -3221,6 +3267,9 @@ pub(crate) struct Presented<P: Platform> {
+@@ -3221,6 +3302,9 @@ pub(crate) struct Presented<P: Platform> {
      /// The display's view of the copy it shows, or showed last, by which a release finds that
      /// copy among the textures it showed before (`retired`) ([`Self::copy_for_release`]).
      copy_view: Mutex<Weak<ShownView<P>>>,
@@ -12877,7 +13151,7 @@ index 5a12a2070..fda9fa2ee 100644
  }
  
  /// For the tests: the timing lines' clock stays at 0.
-@@ -3250,6 +3299,8 @@ impl<P: Platform> Presented<P> {
+@@ -3250,6 +3334,8 @@ impl<P: Platform> Presented<P> {
              color: Mutex::new((0, Arc::default())),
              copies: OnceLock::new(),
              copy_view: Mutex::new(Weak::new()),
@@ -12886,7 +13160,7 @@ index 5a12a2070..fda9fa2ee 100644
          }
      }
  
-@@ -3258,6 +3309,10 @@ impl<P: Platform> Presented<P> {
+@@ -3258,6 +3344,10 @@ impl<P: Platform> Presented<P> {
      /// read of the display (`read`'s module doc, "Which frame") that counted before it looks again.
      fn changed(&self) {
          self.changes.fetch_add(1, Ordering::Release);
@@ -12897,7 +13171,7 @@ index 5a12a2070..fda9fa2ee 100644
      }
  
      /// The count of the changes ([`Self::changed`]).
-@@ -5941,6 +5996,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -5941,6 +6031,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
      ) {
          entry::run(|| {
              let creating = Creating::of(&job, ticket);
@@ -12905,7 +13179,7 @@ index 5a12a2070..fda9fa2ee 100644
              let again = if remade { None } else { job.again() };
              let (compiled, fill) = stage::making(|| compile_refusing::<P>(&self.device, job));
              match (fill, again) {
-@@ -5958,7 +6014,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -5958,7 +6049,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
                      if remade && compiled.is_refused() {
                          reims_vgpu_vulkan::answer::count_kind(compile::HELD_CREATE_REFUSED);
                      }
@@ -12914,7 +13188,7 @@ index 5a12a2070..fda9fa2ee 100644
                  }
              }
          });
-@@ -6001,6 +6057,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6001,6 +6092,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
              return;
          }
          let what = again.what().to_owned();
@@ -12922,7 +13196,7 @@ index 5a12a2070..fda9fa2ee 100644
          let me = Arc::clone(self);
          let settle = move || {
              if end == FillEnd::Filled && me.pending.live(creating.ticket) {
-@@ -6012,7 +6069,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6012,7 +6104,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
                      if end != FillEnd::Filled {
                          reims_vgpu_vulkan::answer::count_kind(compile::HELD_CREATE_REFUSED);
                      }
@@ -12931,7 +13205,7 @@ index 5a12a2070..fda9fa2ee 100644
                  });
              }
          };
-@@ -6027,11 +6084,13 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6027,11 +6119,13 @@ impl<P: ApiPlatform> GraphicsControl<P> {
      /// current thread ([`Self::post_reply`]) so ring 0 unblocks immediately, then submitting
      /// [`Self::store_made`] (driver `finish` + table insert) as a lower-priority [`CompileKind::Finish`]
      /// job so synchronous pipeline replies never wait behind unreferenced `vkCreate*Pipelines` work.
@@ -12945,7 +13219,7 @@ index 5a12a2070..fda9fa2ee 100644
      ) {
          self.post_reply(&compiled, creating, poster);
          if compiled.is_refused() || !self.pending.live(creating.ticket) {
-@@ -6043,7 +6102,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
+@@ -6043,7 +6137,7 @@ impl<P: ApiPlatform> GraphicsControl<P> {
          let me = Arc::clone(self);
          let store: crate::graphics::compile::CompileJob =
              Box::new(move || entry::run(|| me.store_made(compiled, creating)));
@@ -12954,7 +13228,7 @@ index 5a12a2070..fda9fa2ee 100644
              store();
          }
      }
-@@ -7418,23 +7477,28 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
+@@ -7418,23 +7512,28 @@ fn vt_features(vt: &paravirt::Host) -> u64 {
  
  /// The decoders and encoders VideoToolbox's paravirtual path lists to a guest of `arch`, of the
  /// host's `decoders` and `encoders`: an arm64 guest's every one, as its hardware video takes this
@@ -12989,7 +13263,27 @@ index 5a12a2070..fda9fa2ee 100644
          GuestArch::X86_64 => (Vec::new(), Vec::new()),
      }
  }
-@@ -7947,6 +8011,10 @@ impl Screen for ScreenSlot {
+@@ -7811,6 +7910,8 @@ struct HeadlessScreen {
+     shown: Arc<Shown>,
+     /// The mode it offers ([`headless_mode`]).
+     mode: Mode,
++    /// The sizes it offers besides ([`GraphicsDevice::set_display_sizes`]).
++    sizes: Vec<(u32, u32)>,
+ }
+ 
+ /// The mode a display without a window offers for the config's `headless_mode`
+@@ -7835,6 +7936,10 @@ impl Screen for HeadlessScreen {
+         self.mode
+     }
+ 
++    fn sizes(&self) -> Vec<(u32, u32)> {
++        self.sizes.clone()
++    }
++
+     fn scanout(&self, scanout: Option<Scanout>) {
+         self.shown.set_scanout(scanout);
+     }
+@@ -7947,6 +8052,10 @@ impl Screen for ScreenSlot {
          self.state.lock().screen.mode()
      }
  
@@ -13000,7 +13294,18 @@ index 5a12a2070..fda9fa2ee 100644
      fn watch(&self, wake: ScreenWake) {
          let state = self.state.lock();
          if self.wake.set(wake.clone()).is_ok() {
-@@ -8279,6 +8347,10 @@ impl Screen for WindowScreen {
+@@ -7958,6 +8067,10 @@ impl Screen for ScreenSlot {
+         self.state.lock().screen.rates()
+     }
+ 
++    fn sizes(&self) -> Vec<(u32, u32)> {
++        self.state.lock().screen.sizes()
++    }
++
+     fn fixed_rate(&self) -> Option<u32> {
+         self.state.lock().screen.fixed_rate()
+     }
+@@ -8279,6 +8392,10 @@ impl Screen for WindowScreen {
          reims_vgpu_window::env::settings().refresh_mhz
      }
  
@@ -13011,7 +13316,7 @@ index 5a12a2070..fda9fa2ee 100644
      /// Its mode changes with the drawable the window last drew into ([`Shown::drawn`]) and with
      /// the host screen the window is on (`Window::watch_screen`): each wakes the display's
      /// refresh thread.
-@@ -8388,13 +8460,16 @@ fn scanout_sink<P: ApiPlatform>(
+@@ -8388,13 +8505,16 @@ fn scanout_sink<P: ApiPlatform>(
  }
  
  /// `SURFACE_CACHE_EVERY` where the platform caches every surface in the per-shape form (`shapes`,
@@ -13035,7 +13340,7 @@ index 5a12a2070..fda9fa2ee 100644
          RGFX_FEATURE_SURFACE_CACHE_EVERY
      } else {
          0
-@@ -8402,17 +8477,17 @@ fn cache_every(shapes: bool, pool: bool) -> u64 {
+@@ -8402,17 +8522,17 @@ fn cache_every(shapes: bool, pool: bool) -> u64 {
  }
  
  /// `MANAGED_AT_COPY` where the GPU shares the CPU's memory (`unified`), the platform keeps a pin
@@ -13343,6 +13648,18 @@ index 000000000..0f4b8145f
 +        })
 +    }
 +}
+diff --git a/crates/reims-vgpu/src/graphics/d3d_removed.rs b/crates/reims-vgpu/src/graphics/d3d_removed.rs
+index 2b6e77ec5..a365552a3 100644
+--- a/crates/reims-vgpu/src/graphics/d3d_removed.rs
++++ b/crates/reims-vgpu/src/graphics/d3d_removed.rs
+@@ -52,6 +52,7 @@ pub(crate) fn set() {
+ /// The line of the lost device on the DXGI adapter of `luid`: none held where it names none.
+ #[cfg(windows)]
+ fn at_loss(luid: Option<[u8; 8]>) -> String {
++    reims_vgpu_window::device_lost();
+     let answers = luid.map(reims_vgpu_video::vaapi::removed_reasons);
+     removed_line(&answers.unwrap_or_default())
+ }
 diff --git a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs b/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
 index 14cc3acf6..a43ca96da 100644
 --- a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs

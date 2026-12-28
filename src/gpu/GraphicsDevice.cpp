@@ -77,6 +77,7 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     callbacks.ctx = this;
     callbacks.raise_interrupt = [](void* context, uint32_t) {
         auto& self = *static_cast<GraphicsDevice*>(context);
+        if (self.m_abandoned) return;
         ++self.m_raised;
         self.Interrupt();
     };
@@ -92,10 +93,10 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     };
 
     callbacks.cursor_glyph = [](void* context, uint32_t display, const RvgCursorGlyph* glyph) {
-        if (const auto& cursor = static_cast<GraphicsDevice*>(context)->m_options.cursor; cursor && display == kSecondDisplay) cursor(*glyph);
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.cursor && !self.m_abandoned && display == kSecondDisplay) self.m_options.cursor(*glyph);
     };
     callbacks.cursor_show = [](void* context, uint32_t display, uint8_t show) {
-        if (const auto& shown = static_cast<GraphicsDevice*>(context)->m_options.cursorShown; shown && display == kSecondDisplay) shown(show != 0);
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.cursorShown && !self.m_abandoned && display == kSecondDisplay) self.m_options.cursorShown(show != 0);
     };
 
     RvgWindowCallbacks hands{};
@@ -103,13 +104,13 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     hands.ctx = this;
     // The library itself sends only the wheel, and the motion for games that hide the pointer.
     hands.pointer = [](void* context, uint16_t x, uint16_t y, uint16_t width, uint16_t height, uint32_t buttons) {
-        if (const auto& pointer = static_cast<GraphicsDevice*>(context)->m_options.pointer) pointer(x, y, width, height, buttons);
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.pointer && !self.m_abandoned) self.m_options.pointer(x, y, width, height, buttons);
     };
     hands.key = [](void* context, uint16_t usage, bool down) {
-        if (const auto& key = static_cast<GraphicsDevice*>(context)->m_options.key) key(usage, down);
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.key && !self.m_abandoned) self.m_options.key(usage, down);
     };
     hands.close = [](void* context) {
-        if (const auto& closed = static_cast<GraphicsDevice*>(context)->m_options.closed) closed();
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.closed && !self.m_abandoned) self.m_options.closed();
     };
     RvgWindowConfig window{};
     window.struct_size = sizeof window;
@@ -155,6 +156,12 @@ bool GraphicsDevice::Release() {
     m_dark = false;  // a last look at the display may be under way and has nobody to tell
     m_library.release(std::exchange(m_device, nullptr));
     return m_library.quiesce(kQuiesceMs);
+}
+
+void GraphicsDevice::Abandon() {
+    m_abandoned = true;
+    m_dark = false;
+    m_device = nullptr;
 }
 
 UINT32 GraphicsDevice::ReadRegister(UINT64 offset, bool) { return m_library.read(m_device, offset); }

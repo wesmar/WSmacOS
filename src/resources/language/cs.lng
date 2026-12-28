@@ -113,6 +113,9 @@
 14000=Změnit
 14001=Vypnout
 14006=Odpojit napájení
+18069=Restartovat macOS
+18072=Ukončit
+18073=Přesto vypnout
 14008=Zastavit
 14007=Přispět
 14002=Spustit
@@ -182,8 +185,10 @@
 14090=Heslo potřebuje alespoň {} znaky.
 14091=Zadaná hesla se liší.
 14092=Grafická karta přestala pracovat
-14093=Obraz zamrzl, ale macOS stále běží a nic se neztratilo. Vypněte ho, svou práci přitom uloží, a pak ho znovu spusťte.
+14093=Obraz zamrzl, ale macOS stále běží. Vypne se jako obvykle, takže soubory zůstanou v pořádku, a hned potom se znovu spustí.
 14094=obraz zamrzl
+18070={} neodpovídá
+18071=Možná je jen zaneprázdněný. Pokud ho teď ukončíte, přijdete o vše, co jste v něm neuložili.
 14095=Ctrl+Alt+Win uvolní klávesnici
 14096=Ctrl+Alt+Win uvolní myš
 14097=Ctrl+Alt+Win uvolní klávesnici a myš
@@ -307,7 +312,7 @@
 17004=macOS běží dál. Kliknutím pravým tlačítkem na tuto ikonu zobrazíte vše, co s ním můžete dělat; ikona zmizí, když se macOS vypne.
 17005=macOS zůstává zapnutý: aplikace {} se neukončila.
 17006=macOS zůstává zapnutý
-17007=Aplikace {} se neukončila. Možná se na něco ptá v okně macOS.
+17007=Možná se na něco ptá ve svém okně. Pokud macOS přesto vypnete, přijdete o vše, co jste v aplikaci neuložili.
 17008=macOS při vypínání selhal. Zůstane vypnutý.
 17010=Vyberte složku, kterou macOS uvidí
 17011=macOS vidí změnu sdílených složek

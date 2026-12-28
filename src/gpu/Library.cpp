@@ -33,6 +33,7 @@ Result<Library> Library::Load(const std::wstring& path) {
     take(library.cards, "rvg_gpus");
     take(library.secondOpen, "rvg_graphics_device_scanouts_open");
     take(library.plug, "rvg_graphics_device_set_display_connected");
+    take(library.sizes, "rvg_graphics_device_set_display_sizes");
     take(library.watch, "rvg_graphics_device_watch");
     take(library.target, "rvg_graphics_device_cut_target");
     take(library.releaseTarget, "rvg_cut_target_release");

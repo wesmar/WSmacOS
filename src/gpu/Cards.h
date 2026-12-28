@@ -2,6 +2,7 @@
 // The graphics cards of this computer, as the graphics library sees them.
 #pragma once
 #include "support/Common.h"
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -26,5 +27,9 @@ Result<std::string> DescribeCards(const std::wstring& library);
 
 // From now on the library of this process draws on this card, if it is there. Empty: it chooses itself.
 void Choose(const std::wstring& id);
+
+// Megabytes of memory that only this card has; empty: the card that has the most, which the library takes too. A card in a processor
+// has hardly any, and its pictures lie in the memory of Windows. 0: it is not there.
+std::uint64_t OwnMemoryMb(const std::wstring& id);
 
 }  // namespace WM::Gpu

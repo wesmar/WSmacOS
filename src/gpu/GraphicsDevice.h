@@ -45,6 +45,9 @@ public:
     void Prepare(const Pci::GuestMemory& memory);
     // After the host is torn down. False: the library still has work running, end the process at once.
     bool Release();
+    // The card is lost, and its driver may never let go of the threads that wait for it: nothing is asked of the library any more,
+    // and it no longer calls anybody but this object, which must stay until the process ends.
+    void Abandon();
     // What the library has done so far, into the log. Asked twice, 2 to 60 s apart, it adds what held the picture back in between:
     // the card, macOS or us.
     void WriteCounts() const { m_library.counts(); }
@@ -52,6 +55,9 @@ public:
     // The second display, for windows/WindowDesk.h. Only between the start of a machine and Release.
     // Plugs it in or out. False: macOS has not started that far.
     bool ConnectSecond(bool connected);
+    // Further sizes that macOS may give it, at most 16, best before it is connected: a change takes it from macOS for a moment.
+    // Each width becomes a multiple of 16.
+    bool OfferSecond(std::span<const RvgDisplayCoord> sizes) const { return m_device && m_library.sizes(m_device, kSecondDisplay, sizes.data(), static_cast<std::uint32_t>(sizes.size())) == RVG_OK; }
     // Sets this event whenever it shows something else; nullptr: none.
     void WatchSecond(HANDLE shown);
     // A texture of Direct3D 11 on the card of the library (Adapter), BGRA, shared by this handle, for CutSecond.
@@ -104,6 +110,7 @@ private:
     // of the library asks this, not the device.
     std::atomic<const std::uint8_t*> m_region = nullptr;
     std::atomic<bool> m_dark = true;  // no picture since the start
+    std::atomic<bool> m_abandoned = false;
     bool m_reads = false;  // it knows the memory of the guest
     bool m_early = false;  // it was made before there was any, and no machine has used it
     std::atomic<bool> m_mapped = false, m_second = false;

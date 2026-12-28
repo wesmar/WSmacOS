@@ -113,6 +113,9 @@
 14000=Thay đổi
 14001=Tắt
 14006=Ngắt nguồn
+18069=Khởi động lại macOS
+18072=Kết thúc
+18073=Vẫn tắt
 14008=Dừng
 14007=Ủng hộ
 14002=Khởi động
@@ -182,8 +185,10 @@
 14090=Mật khẩu cần ít nhất {} ký tự.
 14091=Hai mật khẩu không giống nhau.
 14092=Card đồ họa đã ngừng hoạt động
-14093=Hình ảnh bị đứng nhưng macOS vẫn chạy và không mất gì. Hãy tắt macOS, nó sẽ lưu công việc, rồi khởi động lại.
+14093=Hình ảnh bị đứng nhưng macOS vẫn chạy. macOS sẽ tắt như bình thường nên tệp của bạn vẫn nguyên vẹn, rồi khởi động lại ngay sau đó.
 14094=hình ảnh bị đứng
+18070={} không phản hồi
+18071=Có thể nó vẫn đang bận. Nếu bạn kết thúc bây giờ, những gì chưa lưu trong đó sẽ mất.
 14095=Ctrl+Alt+Win giải phóng bàn phím
 14096=Ctrl+Alt+Win giải phóng chuột
 14097=Ctrl+Alt+Win giải phóng bàn phím và chuột
@@ -307,7 +312,7 @@
 17004=macOS tiếp tục chạy. Nhấp chuột phải vào biểu tượng này để xem mọi việc bạn có thể làm; biểu tượng biến mất khi macOS tắt.
 17005=macOS vẫn bật: {} chưa đóng.
 17006=macOS vẫn bật
-17007={} chưa đóng. Có thể nó đang hỏi điều gì đó trong cửa sổ của macOS.
+17007=Có thể nó đang hỏi điều gì đó trong cửa sổ của nó. Nếu bạn vẫn tắt macOS, những gì chưa lưu trong đó sẽ mất.
 17008=macOS gặp lỗi khi tắt. Nó vẫn ở trạng thái tắt.
 17010=Chọn một thư mục mà macOS được phép thấy
 17011=macOS đã thấy thay đổi của các thư mục dùng chung

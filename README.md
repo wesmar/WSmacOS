@@ -115,8 +115,8 @@ architectures. An ARM64 version would be a port of its own and needs people with
 - **Programs of macOS in windows of their own**, among those of Windows: Safari beside Outlook, with its own icon in the taskbar,
   its round corners and its shadow. Open them from the Start menu, where they have the folder **macOS**, from the panel
   **Apps**, or pin them to the taskbar. The menu bar of the program lies above its window, and the left Alt key goes
-  there. The whole desktop of macOS is one click away, or stays hidden. A film on the whole screen needs that desktop for
-  now, in a window it stays inside the page
+  there. A film goes over the whole monitor and comes back into its window, as in a browser of Windows. The whole desktop
+  of macOS is one click away, or stays hidden
 - **Notifications of macOS** arrive in Windows, and a click opens the program they are from
 - **Icons in Explorer** - a `.dmg` or `.pkg` shows the application inside, documents of Pages, Numbers and Keynote their first
   page

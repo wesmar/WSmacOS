@@ -1,5 +1,6 @@
 // WSmacOS © 2026 Marek Wesołowski - wesmar
 #include "windows/WindowDesk.h"
+#include "gui/Dialogs.h"
 #include "guest/Commands.h"
 #include "resources/resource.h"
 #include "support/Text.h"
@@ -22,7 +23,7 @@ namespace {
 using Microsoft::WRL::ComPtr;
 
 constexpr wchar_t kClass[] = L"WSmacOS.MacWindow";
-constexpr UINT kNews = WM_APP + 1, kPointer = WM_APP + 2, kStop = WM_APP + 3, kRead = WM_APP + 4;
+constexpr UINT kNews = WM_APP + 1, kPointer = WM_APP + 2, kStop = WM_APP + 3, kRead = WM_APP + 4, kDeaf = WM_APP + 5;
 constexpr UINT_PTR kPatience = 1;     // the timer that ends a weighing for which no picture comes
 constexpr UINT kPatienceMs = 700;
 constexpr UINT_PTR kRest = 3;         // the timer until the next weighing, after one that failed
@@ -77,10 +78,17 @@ void PutOver(HWND window, HWND below, const RECT& at, UINT flags) {
     SetWindowPos(window, next ? next : HWND_TOP, at.left, at.top, Width(at), Height(at), flags | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (next == window ? SWP_NOZORDER : 0));
 }
 
-RECT WorkArea(HMONITOR monitor) {
+MONITORINFO About(HMONITOR monitor) {
     MONITORINFO info{sizeof info};
     GetMonitorInfoW(monitor, &info);
-    return info.rcWork;
+    return info;
+}
+RECT WorkArea(HMONITOR monitor) { return About(monitor).rcWork; }
+
+HMONITOR MonitorOfPointer() {
+    POINT at{};
+    GetCursorPos(&at);
+    return MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
 }
 
 bool LightApps() {
@@ -142,8 +150,9 @@ HCURSOR MacPointer::Now() const {
 struct WindowDesk::View {
     std::uint32_t id = 0;
     std::uint64_t process = 0;
-    bool popup = false, bar = false, sizable = false, live = false, terminal = false;
+    bool popup = false, middle = false, bar = false, sizable = false, live = false, terminal = false;
     bool held = false;         // macOS does not show it for a moment
+    std::optional<WINDOWPLACEMENT> before;  // it covers its monitor, for the full screen of macOS: where it was
     std::wstring app, name, title;
     std::wstring key;          // under which its place is kept; empty: it has none of its own
     [[nodiscard]] bool above() const { return !popup && layer > 0; }  // a palette, or a question that the application waits for
@@ -194,6 +203,29 @@ void WindowDesk::Show(std::wstring app) {
         m_opens.push_back(std::move(app));
     }
     SetEvent(m_wanted.get());
+}
+
+// macOS learns the sizes of the monitors, for programs in full screen.
+void WindowDesk::OfferMonitors() {
+    std::vector<RvgDisplayCoord> sizes;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM list) -> BOOL {
+        auto& found = *reinterpret_cast<std::vector<RvgDisplayCoord>*>(list);
+        const RECT all = About(monitor).rcMonitor;
+        const RvgDisplayCoord size{static_cast<std::uint16_t>(Width(all)), static_cast<std::uint16_t>(Height(all))};
+        const bool known = std::ranges::any_of(found, [&](const RvgDisplayCoord& other) { return other.x == size.x && other.y == size.y; });
+        if (!known && found.size() < 16) found.push_back(size);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&sizes));
+    const auto same = [](const RvgDisplayCoord& a, const RvgDisplayCoord& b) { return a.x == b.x && a.y == b.y; };
+    const std::scoped_lock guard(m_lock);
+    if (std::ranges::is_permutation(sizes, m_sizes, same)) return;
+    if (!m_mac.graphics.OfferSecond(sizes) && m_log) m_log(L"windows: the card does not take the sizes of the monitors");
+    m_sizes = std::move(sizes);
+}
+
+std::wstring WindowDesk::Front() {
+    const std::unique_lock guard(m_lock, std::try_to_lock);  // after a fault in the driver nobody may ever give it back
+    return guard ? m_frontApp : std::wstring();
 }
 
 void WindowDesk::Say(const Json::Object& what) {
@@ -270,7 +302,7 @@ Result<> WindowDesk::Serve() {
             m_opens.assign(m_apps.begin(), m_apps.end());
             if (!m_opens.empty()) SetEvent(m_wanted.get());
         }
-        m_news.push_back(Json::Object{{L"windows", Json::Array{}}});
+        m_news.push_back(Json::Object{{L"windows", Json::Array{}}, {L"awake", false}});
         PostMessageW(m_messages, kNews, 0, 0);
     });
     const RECT room = WorkArea(MonitorFromPoint({}, MONITOR_DEFAULTTOPRIMARY));
@@ -299,6 +331,7 @@ Result<> WindowDesk::Serve() {
             if (auto news = Json::Parse(std::string_view(heard).substr(begin, end - begin))) {
                 if (const auto times = (*news)[L"ready"].UInt()) {  // while a person logs in, macOS may miss a display that comes
                     if (*times) m_mac.graphics.ConnectSecond(false);
+                    OfferMonitors();
                     const bool taken = m_mac.graphics.ConnectSecond(true);
                     m_waiting.Ready(true);
                     if (m_log) m_log(std::format(L"windows: the second display is {}, time {}", taken ? L"plugged in" : L"refused by the card", *times + 1));
@@ -337,6 +370,7 @@ LRESULT CALLBACK WindowDesk::Heard(HWND window, UINT message, WPARAM first, LPAR
     if (desk && window == desk->m_messages) {
         if (message == kNews) return desk->TakeNews(), 0;
         if (message == kStop) return PostQuitMessage(0), 0;
+        if (message == kDeaf) return desk->AskToEnd(static_cast<std::uint32_t>(first)), 0;
         if (message == kRead) return desk->Weighed(std::move(*std::unique_ptr<Image>(reinterpret_cast<Image*>(second)))), 0;
         if (message == WM_TIMER && first == kArrival) return desk->GiveLate(), 0;
         if (message == WM_TIMER && first == kRest) return KillTimer(window, kRest), desk->Weigh(), 0;
@@ -378,6 +412,7 @@ LRESULT WindowDesk::Hear(View& view, UINT message, WPARAM first, LPARAM second) 
     switch (message) {
     case WM_MOUSEMOVE:
         Point(view, {GET_X_LPARAM(second), GET_Y_LPARAM(second)}, m_buttons);
+        if (view.before) return 0;
         if (view.bar) {
             TRACKMOUSEEVENT leave{sizeof leave, TME_LEAVE, window, 0};
             TrackMouseEvent(&leave);
@@ -485,14 +520,14 @@ LRESULT WindowDesk::Hear(View& view, UINT message, WPARAM first, LPARAM second) 
 
     case WM_NCCALCSIZE:
         if (!first) return usual();
-        if (IsZoomed(window)) reinterpret_cast<NCCALCSIZE_PARAMS*>(second)->rgrc[0] = WorkArea(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+        if (IsZoomed(window) && !view.before) reinterpret_cast<NCCALCSIZE_PARAMS*>(second)->rgrc[0] = WorkArea(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
         return 0;  // all of it is the picture of macOS
     case WM_NCACTIVATE: return TRUE;
     case WM_NCPAINT: return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: return ValidateRect(window, nullptr), 0;
     case WM_NCHITTEST: {
-        if (view.popup) return HTCLIENT;
+        if (view.popup || view.before) return HTCLIENT;
         RECT all;
         GetWindowRect(window, &all);
         if (const POINT at{GET_X_LPARAM(second) - all.left, GET_Y_LPARAM(second) - all.top}; PtInRect(&view.mini, at)) return HTMINBUTTON;
@@ -522,7 +557,7 @@ LRESULT WindowDesk::Hear(View& view, UINT message, WPARAM first, LPARAM second) 
     case WM_SIZE:
         if (view.popup || first == SIZE_MINIMIZED) return Picture(view), 0;
         if (m_minimized.erase(view.id)) Say({{L"front", std::uint64_t{view.id}}});
-        if (!m_fitting && !view.edge && (LOWORD(second) != Width(view.mac) || HIWORD(second) != Height(view.mac))) Ask(view, LOWORD(second), HIWORD(second));
+        if (!m_fitting && !view.edge && !view.before && (LOWORD(second) != Width(view.mac) || HIWORD(second) != Height(view.mac))) Ask(view, LOWORD(second), HIWORD(second));
         Picture(view);
         return 0;
     case WM_WINDOWPOSCHANGED: {
@@ -530,6 +565,10 @@ LRESULT WindowDesk::Hear(View& view, UINT message, WPARAM first, LPARAM second) 
         if (!view.popup) Surround(view), Bar();
         return result;
     }
+    case WM_DISPLAYCHANGE:
+        OfferMonitors();
+        if (view.before) Cover(view, true);
+        return usual();
     case WM_SYSCOMMAND:
         if ((first & 0xFFF0) == SC_KEYMENU) return 0;  // Alt is a key of macOS here
         return usual();
@@ -539,6 +578,7 @@ LRESULT WindowDesk::Hear(View& view, UINT message, WPARAM first, LPARAM second) 
 
 void WindowDesk::Point(View& view, POINT at, std::uint32_t buttons) {
     if (!m_room.cx) return;
+    if (RECT all; view.before && GetClientRect(view.window, &all) && all.right && all.bottom) at.x = MulDiv(at.x, Width(view.mac), all.right), at.y = MulDiv(at.y, Height(view.mac), all.bottom);
     const auto x = static_cast<std::uint32_t>(std::clamp(view.mac.left + at.x, 0L, m_room.cx - 1)), y = static_cast<std::uint32_t>(std::clamp(view.mac.top + at.y, 0L, m_room.cy - 1));
     // What comes while the cursor of macOS is still on its way to this display waits for it: a finger on the screen clicks at once.
     if (const Spot spot{x, y, buttons}; !m_spots.empty() && m_spots.back().buttons == buttons) m_spots.back() = spot;
@@ -588,8 +628,10 @@ void WindowDesk::TakeNews() {
             if (m_log) m_log(m_room.cx ? std::format(L"windows: a display of {} x {} pixels, {} for a point", m_room.cx, m_room.cy, m_scale) : std::wstring(L"windows: the second display is gone"));
         }
         if (said[L"windows"].IsArray()) Take(said);
+        if (const auto awake = said[L"awake"].Bool()) SetThreadExecutionState(ES_CONTINUOUS | (*awake ? ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : 0));  // of this thread
         if (const auto id = said[L"zoom"].UInt())
             if (const auto view = m_views.find(static_cast<std::uint32_t>(*id)); view != m_views.end()) Zoom(*view->second);
+        if (const auto id = said[L"deaf"].UInt()) PostMessageW(m_messages, kDeaf, static_cast<WPARAM>(*id), 0);
         if (const auto missing = said[L"missing"].String(); missing && m_log) m_log(Text::Format(IDS_ERR_APP_UNKNOWN, *missing));
         if (const auto trouble = said[L"trouble"].String(); trouble && m_log) m_log(L"windows: macOS refuses " + *trouble);
     }
@@ -605,6 +647,7 @@ void WindowDesk::Take(const Json::Value& state) {
     std::vector<Seen> seen;
     std::set<std::uint32_t> here;
     m_order.clear();
+    SIZE fit = Is(state[L"full"]) ? m_fit : SIZE{};
     for (const Json::Value& facts : state[L"windows"].Items()) {
         const auto id = static_cast<std::uint32_t>(facts[L"id"].UInt().value_or(0));
         const auto known = m_views.find(id);
@@ -614,12 +657,22 @@ void WindowDesk::Take(const Json::Value& state) {
             if (!IsIconic(known->second->window)) m_minimized.insert(id), ShowWindow(known->second->window, SW_SHOWMINNOACTIVE);
             continue;
         }
-        const bool popup = facts.StringOr(L"kind") == L"popup", fresh = known == m_views.end();
+        const bool popup = facts.StringOr(L"kind") == L"popup", fresh = known == m_views.end(), full = Is(facts[L"full"]);
+        if (full && !Is(facts[L"held"])) {
+            // In full screen there is nothing else on the display, so it becomes as large as the monitor. Until then the window waits.
+            const RECT screen = About(known != m_views.end() && known->second->window ? MonitorFromWindow(known->second->window, MONITOR_DEFAULTTONEAREST) : MonitorOf(facts[L"pid"].UInt().value_or(0))).rcMonitor;
+            fit = {Width(screen), Height(screen)};
+            if (UintOr(facts[L"width"]) > Width(screen) || UintOr(facts[L"height"]) > Height(screen)) {
+                if (!fresh) here.insert(id), m_order.push_back(id), known->second->held = true;
+                continue;
+            }
+        }
         if (fresh && !popup && !Is(facts[L"placed"])) continue;  // on its way
         if (fresh) m_views[id] = std::make_unique<View>();
         View& view = *m_views[id];
         view.id = id;
         view.popup = popup;
+        view.middle = Is(facts[L"middle"]);
         view.process = facts[L"pid"].UInt().value_or(0);
         view.sizable = Is(facts[L"sizable"]);
         view.held = Is(facts[L"held"]);
@@ -629,7 +682,7 @@ void WindowDesk::Take(const Json::Value& state) {
         view.zoom = Button(facts[L"zoom"]);
         view.mini = Button(facts[L"mini"]);
         view.terminal = std::ranges::contains(kTerminals, std::wstring_view(view.app));
-        if (const double corner = facts[L"corner"].Double().value_or(0); corner != view.corner) {
+        if (const double corner = facts[L"corner"].Double().value_or(0); corner != view.corner && !full) {
             view.corner = corner;
             view.round = corner > 0 ? Frame::Round(corner) : nullptr;
             view.frames[0].reset(), view.frames[1].reset();
@@ -647,6 +700,10 @@ void WindowDesk::Take(const Json::Value& state) {
         here.insert(id);
         m_order.push_back(id);
         seen.push_back({&view, &facts, fresh});
+    }
+    if (fit.cx != m_fit.cx || fit.cy != m_fit.cy) {
+        m_fit = fit;
+        Say({{L"fit", Json::Array{static_cast<std::uint64_t>(fit.cx), static_cast<std::uint64_t>(fit.cy)}}});
     }
     {
         std::set<std::wstring> apps;
@@ -676,11 +733,13 @@ void WindowDesk::Take(const Json::Value& state) {
             if (view.popup || view.above() != above) continue;
             std::wstring title = each.facts->StringOr(L"title");
             if (each.fresh) {
-                view.key = !above ? view.app : view.layer < kModalLayer ? view.app + L"|" + title : std::wstring();
+                const bool film = Is((*each.facts)[L"full"]);  // a browser has made it for this alone
+                view.key = film ? std::wstring() : !above ? view.app : view.layer < kModalLayer ? view.app + L"|" + title : std::wstring();
                 Make(view);
             } else if (above) {
                 Belong(view);
             }
+            Cover(view, Is((*each.facts)[L"full"]) || (view.before && view.held));
             if (view.title != title || each.fresh) SetWindowTextW(view.window, (title.empty() ? view.name : title).c_str()), view.title = std::move(title);
             Fit(view);
         }
@@ -709,6 +768,10 @@ void WindowDesk::Take(const Json::Value& state) {
     });
     // The front window of macOS is that of Windows, as long as the person works with windows of macOS.
     if (!m_front) return;
+    {
+        const std::scoped_lock guard(m_lock);
+        m_frontApp = m_views[m_front]->app;
+    }
     if (m_claimed == m_front) m_claimed = 0;
     if (m_claimed && GetTickCount64() - m_claimedAt < kClaimMs) return;
     m_claimed = 0;
@@ -719,11 +782,7 @@ void WindowDesk::Take(const Json::Value& state) {
 }
 
 void WindowDesk::Make(View& view) {
-    const RECT room = WorkArea([] {
-        POINT at;
-        GetCursorPos(&at);
-        return MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
-    }());
+    const RECT room = WorkArea(MonitorOfPointer());
     // In the middle, each next one a little further down.
     const LONG step = static_cast<LONG>(std::ranges::count_if(m_views, [](const auto& each) { return each.second->window && !each.second->popup; }) % 8) * kStep;
     LONG x = std::max(room.left, room.left + (Width(room) - Width(view.mac)) / 2 + step), y = std::max(room.top, room.top + (Height(room) - Height(view.mac)) / 2 + step);
@@ -747,10 +806,14 @@ void WindowDesk::Make(View& view) {
             view.place.zoomed = last->zoomed && view.sizable;
         }
     }
+    // Some are larger than any screen in their first moment. What Windows keeps for a maximised window, to restore it, has to fit.
+    const RECT spot{x, y, x + 1, y + 1}, work = WorkArea(MonitorFromRect(&spot, MONITOR_DEFAULTTONEAREST));
+    const LONG width = std::min(Width(view.mac), Width(work)), height = std::min(Height(view.mac), Height(work));
+    x = std::max(work.left, std::min(x, work.right - width)), y = std::max(work.top, std::min(y, work.bottom - height));
     view.place.x = x, view.place.y = y;
     const DWORD style = view.sizable ? WS_OVERLAPPEDWINDOW : WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     m_fitting = true;
-    const HWND window = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | (view.above() ? 0 : WS_EX_APPWINDOW), kClass, L"", style, x, y, Width(view.mac), Height(view.mac), owner, nullptr, GetModuleHandleW(nullptr), &view);
+    const HWND window = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | (view.above() ? 0 : WS_EX_APPWINDOW), kClass, L"", style, x, y, width, height, owner, nullptr, GetModuleHandleW(nullptr), &view);
     m_fitting = false;
     if (!window) {
         view.window = nullptr;
@@ -766,7 +829,7 @@ void WindowDesk::Make(View& view) {
     DwmSetWindowAttribute(window, DWMWA_NCRENDERING_POLICY, &policy, sizeof policy);
     view.dressed = Dress(view.window, view.app, view.name, m_mac.folder);
     m_fitting = true;
-    SetWindowPos(window, nullptr, x, y, Width(view.mac), Height(view.mac), SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);  // without a frame
+    SetWindowPos(window, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);  // without a frame
     m_fitting = false;
 }
 
@@ -823,7 +886,7 @@ void WindowDesk::Remove(std::uint32_t id) {
     m_views.erase(found);
     m_minimized.erase(id);
     if (!view->window) return;
-    if (!view->key.empty())
+    if (!view->key.empty() && !view->before)
         if (const Place place = PlaceOf(view->window); place != view->place) WritePlace(view->key, place);
     for (const auto& [other, above] : m_views)  // they stay, until macOS closes them too
         if (above->above() && above->window && GetWindow(above->window, GW_OWNER) == view->window) SetWindowLongPtrW(above->window, GWLP_HWNDPARENT, 0), ShowInTaskbar(above->window, true);
@@ -860,7 +923,7 @@ WindowDesk::View* WindowDesk::ParentOf(const View& popup) {
     for (auto below = self == m_order.end() ? self : self + 1; below != m_order.end(); ++below) {
         View& view = *m_views[*below];
         if (!view.window || (view.popup ? view.process != popup.process : ofBar)) continue;
-        if (Touch(view.mac, popup.mac)) return &view;
+        if (!popup.middle && Touch(view.mac, popup.mac)) return &view;
         if (!any && !view.popup && view.process == popup.process) any = &view;
     }
     return ofBar ? m_bar.get() : any;
@@ -871,10 +934,11 @@ void WindowDesk::Hang(View& view) {
     if (!parent) return;
     POINT origin{};
     ClientToScreen(parent->window, &origin);
-    const LONG wantedX = origin.x + view.mac.left - parent->mac.left, wantedY = origin.y + view.mac.top - parent->mac.top;
+    LONG wantedX = origin.x + view.mac.left - parent->mac.left, wantedY = origin.y + view.mac.top - parent->mac.top;
+    if (view.middle) wantedX = origin.x + (Width(parent->mac) - Width(view.mac)) / 2, wantedY = origin.y + (Height(parent->mac) - Height(view.mac)) / 4;
     const RECT room = WorkArea(MonitorFromWindow(parent->window, MONITOR_DEFAULTTONEAREST));
     const LONG x = std::max(room.left, std::min(wantedX, room.right - Width(view.mac))), y = std::max(room.top, std::min(wantedY, room.bottom - Height(view.mac)));
-    view.moved = parent->bar || x != wantedX || y != wantedY;
+    view.moved = view.middle || parent->bar || x != wantedX || y != wantedY;
     view.over = view.moved ? nullptr : parent->window;
     if (!view.window) {
         const HWND owner = parent->popup ? GetWindow(parent->window, GW_OWNER) : parent->window;
@@ -885,7 +949,7 @@ void WindowDesk::Hang(View& view) {
 }
 
 void WindowDesk::Fit(View& view) {
-    if (!view.window || IsIconic(view.window) || IsZoomed(view.window) || (view.asked && !view.edge)) return;
+    if (!view.window || view.before || view.held || IsIconic(view.window) || IsZoomed(view.window) || (view.asked && !view.edge)) return;
     RECT now;
     GetWindowRect(view.window, &now);
     const LONG width = Width(view.mac), height = Height(view.mac);
@@ -897,15 +961,53 @@ void WindowDesk::Fit(View& view) {
     m_fitting = false;
 }
 
+// A window without a frame that is as large as the monitor: Windows lays it over the taskbar.
+void WindowDesk::Cover(View& view, bool covers) {
+    if (!view.window || (!covers && !view.before)) return;
+    const auto style = [&](LONG_PTR now) { SetWindowLongPtrW(view.window, GWL_STYLE, now); };
+    constexpr LONG_PTR kFrame = WS_CAPTION | WS_THICKFRAME;
+    const LONG_PTR now = GetWindowLongPtrW(view.window, GWL_STYLE);
+    if (covers) {
+        if (IsIconic(view.window)) return;
+        if (!view.before) {
+            WINDOWPLACEMENT placement{.length = sizeof placement};
+            GetWindowPlacement(view.window, &placement);
+            view.before = placement;
+            style(now & ~(kFrame | WS_MAXIMIZE));  // without this Windows would keep it above the taskbar
+        }
+        const RECT screen = About(MonitorFromWindow(view.window, MONITOR_DEFAULTTONEAREST)).rcMonitor;
+        RECT at;
+        GetWindowRect(view.window, &at);
+        if (!EqualRect(&at, &screen)) SetWindowPos(view.window, nullptr, screen.left, screen.top, Width(screen), Height(screen), SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        return;
+    }
+    WINDOWPLACEMENT before = *std::exchange(view.before, std::nullopt);
+    style(now | WS_CAPTION | (view.sizable ? WS_THICKFRAME : 0));
+    if (IsIconic(view.window)) before.flags = before.showCmd == SW_SHOWMAXIMIZED ? WPF_RESTORETOMAXIMIZED : 0, before.showCmd = SW_SHOWMINNOACTIVE;
+    else if (before.showCmd != SW_SHOWMAXIMIZED) before.showCmd = SW_SHOWNOACTIVATE;
+    m_fitting = true;  // Windows makes a maximised window small first, and macOS would do the same
+    SetWindowPlacement(view.window, &before);
+    SetWindowPos(view.window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    m_fitting = false;
+    RECT inside;
+    if (before.showCmd == SW_SHOWMAXIMIZED && GetClientRect(view.window, &inside) && (inside.right != Width(view.mac) || inside.bottom != Height(view.mac))) Ask(view, inside.right, inside.bottom);
+}
+
+// Where the person has the windows of this application.
+HMONITOR WindowDesk::MonitorOf(std::uint64_t process) const {
+    const auto one = std::ranges::find_if(m_views, [&](const auto& each) { return each.second->process == process && each.second->window && !each.second->popup && !IsIconic(each.second->window); });
+    return one == m_views.end() ? MonitorOfPointer() : MonitorFromWindow(one->second->window, MONITOR_DEFAULTTONEAREST);
+}
+
 void WindowDesk::Picture(const View& view) {
     if (!view.window || !m_pictures) return;
     const auto frame = FrameOf(view);
-    const bool full = IsZoomed(view.window);
+    const bool full = IsZoomed(view.window) || view.before;
     const bool weighed = m_weighing && m_weighing->laid && Overlap(m_weighing->part, view.mac);  // there are sheets under it
     const bool light = LightApps();
     m_pictures->Set(view.id, {.window = view.window, .shade = full ? nullptr : view.shade, .x = static_cast<std::uint32_t>(std::max(view.mac.left, 0L)), .y = static_cast<std::uint32_t>(std::max(view.mac.top, 0L)),
                               .width = static_cast<std::uint32_t>(Width(view.mac)), .height = static_cast<std::uint32_t>(Height(view.mac)), .live = view.live && !weighed && !IsIconic(view.window),
-                              .kind = view.bar ? Look::Kind::kMenuBar : full ? Look::Kind::kFull : frame ? Look::Kind::kWindow : Look::Kind::kUnknown, .frame = frame,
+                              .kind = view.bar ? Look::Kind::kMenuBar : full ? Look::Kind::kFull : frame ? Look::Kind::kWindow : Look::Kind::kUnknown, .stretched = view.before.has_value(), .frame = frame,
                               .ink = light ? RGB(0x1A, 0x1A, 0x1A) : RGB(0xFF, 0xFF, 0xFF), .paper = light ? RGB(0xF9, 0xF9, 0xF9) : RGB(0x2C, 0x2C, 0x2C)});
 }
 
@@ -925,7 +1027,7 @@ std::shared_ptr<const Frame> WindowDesk::FrameOf(const View& view) const {
 
 void WindowDesk::Surround(View& view) {
     const auto frame = FrameOf(view);
-    if (!view.window || !frame || !frame->margin || !IsWindowVisible(view.window) || IsIconic(view.window) || IsZoomed(view.window)) {
+    if (!view.window || !frame || !frame->margin || !IsWindowVisible(view.window) || IsIconic(view.window) || IsZoomed(view.window) || view.before) {
         if (view.shade) ShowWindow(view.shade, SW_HIDE);
         return;
     }
@@ -993,7 +1095,17 @@ void WindowDesk::Bar() {
 }
 
 void WindowDesk::Zoom(View& view) {
-    if (view.window && view.sizable) ShowWindow(view.window, IsZoomed(view.window) ? SW_RESTORE : SW_MAXIMIZE);
+    if (view.window && view.sizable && !view.before) ShowWindow(view.window, IsZoomed(view.window) ? SW_RESTORE : SW_MAXIMIZE);
+}
+
+// As Windows asks about its own programs. The windows go on meanwhile, also this one may go.
+void WindowDesk::AskToEnd(std::uint32_t id) {
+    const auto view = m_views.find(id);
+    if (view == m_views.end() || !view->second->window || std::exchange(m_asks, true)) return;
+    const std::wstring name = view->second->name;
+    if (m_log) m_log(L"windows: " + name + L" does not answer");
+    if (Ui::Confirm(view->second->window, Text::Format(IDS_DEAF_HEADING, name), Text::Get(IDS_DEAF_MESSAGE), Text::Get(IDS_BTN_END), true)) Say({{L"end", std::uint64_t{id}}});
+    m_asks = false;
 }
 
 void WindowDesk::Weigh() {

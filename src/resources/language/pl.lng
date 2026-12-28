@@ -113,6 +113,9 @@
 14000=Zmień
 14001=Wyłącz
 14006=Odetnij zasilanie
+18069=Uruchom macOS ponownie
+18072=Zakończ
+18073=Wyłącz mimo to
 14008=Przerwij
 14007=Wesprzyj
 14002=Uruchom
@@ -182,8 +185,10 @@
 14090=Hasło musi mieć co najmniej {} znaki.
 14091=Hasła się różnią.
 14092=Karta graficzna przestała działać
-14093=Obraz stoi, ale macOS dalej działa i nic nie przepadło. Wyłącz go, a zapisze swoją pracę, i uruchom ponownie.
+14093=Obraz stoi, ale macOS dalej działa. Wyłączy się jak zwykle, więc pliki pozostaną w porządku, i zaraz potem uruchomi się ponownie.
 14094=obraz stoi
+18070={} nie odpowiada
+18071=Może być jeszcze zajęty. Jeśli zakończysz go teraz, przepadnie to, czego w nim nie zapisano.
 14095=Ctrl+Alt+Win zwalnia klawiaturę
 14096=Ctrl+Alt+Win zwalnia mysz
 14097=Ctrl+Alt+Win zwalnia klawiaturę i mysz
@@ -307,7 +312,7 @@
 17004=macOS działa dalej. Prawy przycisk na tej ikonie pokazuje wszystko, co można z nim zrobić. Ikona zniknie, gdy macOS się wyłączy.
 17005=macOS pozostaje włączony: program {} nie zakończył pracy.
 17006=macOS pozostaje włączony
-17007=Program {} nie zakończył pracy. Być może pyta o coś w oknie macOS.
+17007=Być może pyta o coś w swoim oknie. Jeśli mimo to wyłączysz macOS, przepadnie to, czego w nim nie zapisano.
 17008=macOS napotkał błąd podczas wyłączania. Pozostaje wyłączony.
 17010=Wybierz folder, który zobaczy macOS
 17011=macOS widzi zmianę wspólnych folderów

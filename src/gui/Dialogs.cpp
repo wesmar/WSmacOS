@@ -422,6 +422,7 @@ private:
             m_access.Attach(m_hwnd, *this);
             return 0;
         case WM_DESTROY:
+            m_done = true;  // also when the window it belongs to takes it along
             m_access.Detach();
             for (HWND edit : m_edits) Access::NameControl(edit, {});
             if (m_mono) Access::NameControl(m_mono, {});

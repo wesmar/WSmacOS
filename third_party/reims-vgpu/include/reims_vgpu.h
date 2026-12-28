@@ -1332,6 +1332,22 @@ RvgStatus rvg_graphics_device_set_display_connected(RvgGraphicsDevice *device,
                                                     uint32_t display,
                                                     uint32_t connected);
 
+// Has display `display`, one without a window, offer `sizes[0..count)`, in pixels, from now on
+// besides the mode its config gave it and the smaller ones of that shape, each at the same rate:
+// a width rounded down to a multiple of 16 and a height to one of 2, one with a side of 0 left
+// out. They replace those of the last call. A display that is not connected yet lists them from
+// the start; another tells the guest at its next refresh (DISPLAY_CHANGED). Refused
+// (RVG_ERR_INVALID_ARGUMENT): a display with a window or past the device's count, and more than 16
+// sizes. On any thread, the host's lock held or not: waits for nothing. Calls back: never.
+//
+// # Safety
+// `device` is NULL or a live graphics device handle; `sizes` points at `count` sizes, or is NULL
+// with a `count` of 0.
+RvgStatus rvg_graphics_device_set_display_sizes(RvgGraphicsDevice *device,
+                                                uint32_t display,
+                                                const RvgDisplayCoord *sizes,
+                                                uint32_t count);
+
 // A 32-bit read of BAR 0 at `offset`, below RVG_GRAPHICS_MSIX_OFFSET; offsets with no register
 // read 0. On any thread, the vCPU's included. Calls back: never.
 //

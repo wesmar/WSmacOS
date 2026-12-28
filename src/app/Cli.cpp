@@ -46,6 +46,7 @@ namespace {
 constexpr DWORD kOrphanMs = 30'000;
 
 Vmm::Requests g_requests;  // to the machine that runs here
+bool g_unclean = false;    // the graphics library still has threads at work: nothing may run after the command
 
 // Ctrl+C asks macOS to turn off, the second one cuts its power. A console that closes gives no time to ask.
 BOOL WINAPI OnControl(DWORD event) {
@@ -56,12 +57,13 @@ BOOL WINAPI OnControl(DWORD event) {
 
 bool Ask(Vmm::Question question, std::stop_token over) {
     struct Words { UINT heading, message, yes; };
-    static constexpr Words kWords[]{{IDS_CUT_HEADING, IDS_CUT_MESSAGE, IDS_BTN_CUT}, {IDS_BREAK_HEADING, IDS_BREAK_MESSAGE, IDS_BTN_BREAK}, {IDS_LOST_HEADING, IDS_LOST_MESSAGE, IDS_BTN_STOP}};
+    static constexpr Words kWords[]{{IDS_CUT_HEADING, IDS_CUT_MESSAGE, IDS_BTN_CUT}, {IDS_BREAK_HEADING, IDS_BREAK_MESSAGE, IDS_BTN_BREAK}, {IDS_LOST_HEADING, IDS_LOST_MESSAGE, IDS_BTN_AGAIN}, {IDS_STAYS, IDS_STAYS_TEXT, IDS_BTN_ANYWAY}};
     const Words& words = kWords[static_cast<int>(question)];
     MSG message;
     PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // this thread has a queue now, for the end of the question
     const std::stop_callback end(over, [thread = GetCurrentThreadId()] { PostThreadMessageW(thread, WM_QUIT, 0, 0); });
-    return Ui::Confirm(nullptr, Text::Get(words.heading), Text::Get(words.message), Text::Get(words.yes), true);
+    const std::wstring heading = question == Vmm::Question::Stays ? Text::Format(words.heading, Settings::Read(Vmm::kStaysSetting)) : Text::Get(words.heading);
+    return Ui::Confirm(nullptr, heading, Text::Get(words.message), Text::Get(words.yes), true);
 }
 
 std::optional<std::uint32_t> Parse(const std::wstring& text, std::uint32_t low, std::uint32_t high) {
@@ -188,16 +190,16 @@ int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm
         }
         static constexpr const wchar_t* kEnds[]{L"macOS turned off", L"the window was closed", L"its power was cut", L"the time is over"};
         console.Status(Level::Success, std::format(L"Ended: {}", kEnds[static_cast<int>(outcome->end)]));
-        if (off && outcome->end == Vmm::Outcome::End::Guest) off(log);
+        if (off && outcome->end == Vmm::Outcome::End::Guest && !outcome->again) off(log);
         console.Status(outcome->refused ? Level::Warning : Level::Info,
                        std::format(L"Graphics interrupts: {} raised, {} delivered, {} refused; keys: {} sent, {} taken; sound: {} frames played, {} recorded", outcome->raised, outcome->delivered,
                                    outcome->refused, outcome->keysSent, outcome->keysTaken, outcome->framesPlayed, outcome->framesRecorded));
         if (!outcome->clean) {
-            console.Status(Level::Warning, L"The graphics library did not finish in time");
-            console.~Console();  // the prompt comes back; nothing runs after this
-            ExitProcess(kOk);
+            if (!outcome->lost) console.Status(Level::Warning, L"The graphics library did not finish in time");
+            g_unclean = true;
         }
-        return kOk;
+        if (outcome->again) Settings::Write(kAgainSetting, outcome->open);
+        return outcome->again ? kAgain : kOk;
     });
 }
 
@@ -331,7 +333,19 @@ int Install(Console& console, std::span<wchar_t*> arguments) {
     });
 }
 
-int Start(Console& console, std::span<wchar_t*> arguments) {
+// The same command in a new process, whose card is not lost. It has the console from here on: this process would keep the
+// memory of the old machine as long as it lives.
+int Again() {
+    std::wstring line = GetCommandLineW();
+    if (const std::wstring open = Settings::Read(kAgainSetting); Guest::CanOpen(open)) line += L" --open \"" + open + L'"';  // the last one counts
+    STARTUPINFOW startup{.cb = sizeof startup};
+    PROCESS_INFORMATION child{};
+    if (!CreateProcessW(ModulePath().c_str(), line.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &child)) return kFailed;
+    const KernelHandle process(child.hProcess), thread(child.hThread);
+    return kOk;
+}
+
+int Start(Console& console, std::span<wchar_t*> arguments, bool forWindow) {
     bool window = true, recovery = false;
     std::wstring open;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
@@ -350,12 +364,13 @@ int Start(Console& console, std::span<wchar_t*> arguments) {
         return settings;
     };
     // As long as the machine is this program's own, nobody starts it.
-    return Run(console, recovery ? L"recovery" : L"start", prepare, [&](const LogFn& log) {
+    const int code = Run(console, recovery ? L"recovery" : L"start", prepare, [&](const LogFn& log) {
         constexpr std::uint64_t kWorthSaying = 1ull << 30;
         const auto less = Setup::ShrinkSystemDisk(Vmm::Files(store.folder()).systemDisk);
         if (!less) log(less.error());
         else if (*less >= kWorthSaying) log(Text::Format(IDS_LOG_SHRUNK, FormatBytes(*less)));
     });
+    return code == kAgain && !forWindow ? Again() : code;
 }
 
 // To another folder, while macOS is off.
@@ -593,13 +608,12 @@ int CheckLanguages(Console& console, const std::wstring& file) {
     return good ? kOk : kFailed;
 }
 
-}  // namespace
-
-int Run(int argc, wchar_t** argv) {
+int Dispatch(int argc, wchar_t** argv) {
     const bool shortcut = argc > 2 && argv[1] == std::wstring_view(L"open-app") && argv[2] == std::wstring_view(L"--start");
     Console console(!shortcut);
     std::span arguments(argv + 1, static_cast<std::size_t>(argc - 1));
-    if (!arguments.empty() && arguments[0] == std::wstring_view(kForWindow)) {
+    const bool forWindow = !arguments.empty() && arguments[0] == std::wstring_view(kForWindow);
+    if (forWindow) {
         Text::UseSaved();
         arguments = arguments.subspan(1);
     }
@@ -627,7 +641,7 @@ int Run(int argc, wchar_t** argv) {
         const bool install = arguments.size() == 2 && std::wstring_view(arguments[1]) == L"--yes";
         return arguments.size() > (install ? 2u : 1u) ? Usage(console, L"update takes only --yes") : Update(console, install);
     }
-    if (command == L"start") return Start(console, arguments.subspan(1));
+    if (command == L"start") return Start(console, arguments.subspan(1), forWindow);
     if (command == L"run") return RunMachine(console, arguments.subspan(1));
     if (command == L"picture" || command == L"stop") {
         const bool now = arguments.size() == 2 && std::wstring_view(arguments[1]) == L"--now";
@@ -676,6 +690,14 @@ int Run(int argc, wchar_t** argv) {
         return kFailed;
     }
     return Usage(console, std::format(L"Unknown command {}", command));
+}
+
+}  // namespace
+
+int Run(int argc, wchar_t** argv) {
+    const int code = Dispatch(argc, argv);  // the console is free again
+    if (g_unclean) TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));  // no farewell to a driver that may hang
+    return code;
 }
 
 }  // namespace WM::Cli

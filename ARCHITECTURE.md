@@ -111,8 +111,11 @@ Rules learned, all **[measured]**:
 - Pinned memory costs Windows twice its size of what it can hold in place (`ResidentAvailablePages`): once for the machine
   and once for the view of it that our devices have. A machine of 8 GB takes 16.6 GB of that, page by page 8.4. Memory in
   one go counts once: 6 GB on the i7-9750H took 6.4 **[measured]**. Every read and write of any program needs a little of it. With 14 of 32 GB pinned, nothing was
-  left: console programs ended with "Insufficient quota" (0x5AD) in the second in which macOS started. So `Vmm::Run`
-  asks Windows how much there is, and leaves 2 GB or takes the memory page by page.
+  left: console programs ended with "Insufficient quota" (0x5AD) in the second in which macOS started. A graphics card
+  without memory of its own needs it too, for its pictures lie in the memory of Windows: a 4K film on the display of the
+  single windows held up to 5.5 GB in place. With 12 of 32 GB pinned for macOS, 39 MB were left, the driver refused an
+  allocation and the Vulkan device was lost **[measured]**. So `Vmm::Run` asks Windows how much there is, and leaves 8 GB
+  beside such a card and 2 GB beside one that has 3 GB or more of its own, or takes the memory page by page. With the same 12 GB and the same film 11 GB stayed free then **[measured]**.
 - `vti=9` among the arguments of the kernel is Apple's own switch for virtual machines: locks are waited for 256 s, not 32.
   It is for a Windows that knows no priority for processors.
 - The hypercall page is mapped at its first use, which must not happen with preemption off.
@@ -247,13 +250,23 @@ macOS stays where it is.
   painted one and not yet the other. A shadow that stays unknown leaves a line in the log, with the point that was in the way.
 - **Palettes and questions** of a program, which macOS keeps on layers above its documents, are owned windows in Windows: over their
   document, in the order of macOS, minimised with it and without a button in the taskbar.
+- **Little windows without a button or an edge**, which an application lists among its windows all the same, lie on the one they
+  belong to, as "Restore pages?" of Chrome. "Hold ⌘Q to Quit" lies in the middle of the hidden display instead, far away from
+  everything, so Windows shows it in the middle of the window below it.
 - **The place of a window is not enough.** macOS gives each display a space of its own, and a window that is moved while a person logs
   in can be on one display by its coordinates and be drawn on the other. The helper compares both and moves such a window over and back,
   after half a second and then ever more rarely. It also looks after its own sheets, which macOS moves when a display comes.
-- **Full screen of macOS** has no place among windows. macOS gives it a space of its own and slides there, and meanwhile the lists of
-  windows are wrong: some are missing, others have the size of the whole display. The helper takes the window out of full screen, holds
-  what it told Windows until the lists are right again, and Windows shows the window maximised. A film that a page puts in full screen
-  comes back into the page in the same way. For a film on the whole screen there is the desktop of macOS.
+- **Full screen of macOS** is a space of its own: macOS slides there, and the display shows one window and nothing else. Windows then
+  covers the monitor with the window of that program, and the others keep their last picture. A display of 7680 x 4320 would only be
+  scaled down on the way, so it changes to the size of the monitor meanwhile, and a page gets exactly the pixels it is seen with. The
+  sizes of all monitors of Windows are among the modes of the display from the start, because of a trap: when our card changes its
+  first mode instead, macOS takes the display away for 2 to 5 s, and everything on it moves. A change among the modes it knows takes
+  half a second, and the whole way in or out 1.2 s **[measured]**.
+- **What macOS shows on the way** is not to be believed: lists of windows without some of them, copies with the size of the display.
+  The helper keeps to the window that covered the display so far, holds what it told Windows until the lists are right again, and
+  then gives each window its size and its place back.
+- **A film keeps the screen on.** The helper hears from the power management of macOS when a program asks for that, and Windows gets
+  the same wish.
 - **Whose turn it is.** Windows moves a window and macOS never knows, because on the invisible display it stays at its place. The size
   belongs to both: while the edge is dragged, macOS follows, and what it answers is the size. Its menus and pop-ups are windows of
   macOS too, so each becomes one of Windows, at the same place beside its own.
@@ -330,6 +343,24 @@ Measured on a Core Ultra 7 258V with Apple's files already loaded, 6 processors 
 the program to an installed macOS that is turned off. The first start takes about 3 minutes to a quiet desktop, the later ones show
 the Dock after 12 to 16 seconds.
 
+### A lost graphics card
+
+A driver that starts anew takes the Vulkan device away from every program, and a process never gets it back. macOS itself runs on
+and knows nothing. WSmacOS asks, also where only windows of single programs are on the screen, and **Restart macOS** does this:
+
+1. macOS turns off as usual. A program in it that waits for the card for ever would stop that, so after 12 s `shutdown` goes on without
+   it, and when macOS is still there after 60 s, WSmacOS offers to cut the power.
+2. The process of the machine gives back what it has from Windows: USB devices, the drive, the network. The card is the exception. In
+   one of five tries the graphics library waited 30 s for work that the driver never finished, so nothing of the card is waited for.
+   In another two of twelve the driver of Intel wrote to address 0 while it was reset, on a thread that was drawing. Such a fault
+   would end the process, and with it the power of macOS. `Journal::Survive` keeps only that thread from going on, for good, and
+   treats the card as lost. Faults elsewhere, in the heap of Windows above all, still end the process.
+3. The process ends with an exit code of its own, and the window starts a new one, with the application that was in front if the
+   desktop of macOS was not shown.
+
+Tried with `dxcap -forcetdr`, which resets the driver: macOS was off after 23 to 33 s, and the window of the program was back
+after about a minute **[measured]**.
+
 ### Turning off
 
 Nothing the person does in Windows cuts the power of a running macOS without asking. All **[measured]**:
@@ -339,9 +370,10 @@ Nothing the person does in Windows cuts the power of a running macOS without ask
 | The window is closed | macOS asks in its own words and language, and turns off by itself after 60 s |
 | "Turn off" in WSmacOS, `stop`, Ctrl+C | turns off without that question; programs save, or ask about unsaved work |
 | Windows restarts, shuts down or signs out | the same; Windows is held meanwhile and shows why |
-| The graphics card is lost (driver reset) | macOS runs on without a picture; WSmacOS says so and offers to turn it off |
+| The graphics card is lost (driver reset) | macOS runs on without a picture; WSmacOS says so and offers to start it again, see below |
 | macOS does not answer (it still starts) | WSmacOS asks before it cuts the power |
-| A program in macOS does not end | macOS stays on; the window, its icon or `stop` name the program |
+| A program in macOS does not end within a minute, as with a question open | macOS stays on, by its own rule; WSmacOS names the program and offers to turn off anyway: all programs are asked once more, and after 12 s `shutdown` goes on without them |
+| A program in macOS does not close its window | after 6.8 s WSmacOS asks whether to end it, as Windows does; what is not saved in it is lost |
 | `stop --now`, a second Ctrl+C, the console closes | the power is cut |
 | WSmacOS.exe itself is ended by force | the power is cut; the next start ends what is left of the machine in 0.4 s and goes on |
 
@@ -675,7 +707,7 @@ Nothing is decided by a vendor's name. The program asks the machine and steps do
 
 | Part | First choice | Then |
 |---|---|---|
-| Graphics card | the best card with Vulkan 1.3 that can present; the user may name another (Machine > Graphics card) | the next card, then a plain message about its driver; when it is lost, macOS is turned off properly |
+| Graphics card | the best card with Vulkan 1.3 that can present; the user may name another (Machine > Graphics card) | the next card, then a plain message about its driver; when it is lost, macOS is turned off properly and started again in a new process |
 | Films | NVDEC on NVIDIA, else Direct3D 11, per codec and size, on the card Vulkan runs on (by LUID) | the guest's processor |
 | Picture of a film | drawn into the surface by the GPU | copied by the CPU |
 | Processors | threads one step above the usual priority of Windows | the priority that Windows chooses |
@@ -684,7 +716,7 @@ Nothing is decided by a vendor's name. The program asks the machine and steps do
 | Cameras | those of Windows, as they come and go | none while Windows' privacy settings refuse them; they come as soon as these allow it, told by an event of the registry **[measured]** |
 | Location | that of Windows, while Location Services are on in macOS | none while any of Windows' three switches for it is off; macOS then says that it does not know where it is **[measured]** |
 | Memory of macOS | what the settings say | the whole gigabytes that leave Windows 3 GB free, 4 at least |
-| Kind of that memory | in one go or pinned, as long as Windows can hold its size in place, pinned twice its size, and 2 GB more **[measured]** | page by page |
+| Kind of that memory | in one go or pinned, as long as Windows can hold its size in place, pinned twice its size, and 2 GB more, 8 with a graphics card that has no memory of its own **[measured]** | page by page |
 
 Which card that is, the window says before macOS is installed. The answer comes from the graphics library itself
 (`rvg_gpus`, our export): the same check and the same choice as when macOS starts, not a second list of requirements that

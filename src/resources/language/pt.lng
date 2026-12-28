@@ -113,6 +113,9 @@
 14000=Alterar
 14001=Desligar
 14006=Cortar a alimentação
+18069=Reiniciar o macOS
+18072=Encerrar
+18073=Desligar mesmo assim
 14008=Parar
 14007=Doar
 14002=Iniciar
@@ -182,8 +185,10 @@
 14090=A senha precisa de pelo menos {} caracteres.
 14091=As duas senhas são diferentes.
 14092=A placa de vídeo parou
-14093=A imagem está parada, mas o macOS continua em execução e nada foi perdido. Desligue-o, ele salva o trabalho, e inicie-o novamente.
+14093=A imagem está parada, mas o macOS continua em execução. Ele desliga como sempre, os seus arquivos ficam em ordem, e inicia novamente logo em seguida.
 14094=a imagem está parada
+18070={} não responde
+18071=Talvez ainda esteja ocupado. Se você o encerrar agora, o que não foi salvo nele será perdido.
 14095=Ctrl+Alt+Win libera o teclado
 14096=Ctrl+Alt+Win libera o mouse
 14097=Ctrl+Alt+Win libera o teclado e o mouse
@@ -307,7 +312,7 @@
 17004=O macOS continua em execução. Um clique com o botão direito neste ícone mostra tudo o que você pode fazer com ele; o ícone desaparece quando o macOS é desligado.
 17005=O macOS continua ligado: {} não foi encerrado.
 17006=O macOS continua ligado
-17007={} não foi encerrado. Talvez esteja perguntando algo na janela do macOS.
+17007=Talvez esteja perguntando algo na janela dele. Se você desligar o macOS mesmo assim, o que não foi salvo nele será perdido.
 17008=O macOS falhou ao desligar. Ele permanece desligado.
 17010=Escolha uma pasta que o macOS possa ver
 17011=O macOS vê a alteração nas pastas compartilhadas

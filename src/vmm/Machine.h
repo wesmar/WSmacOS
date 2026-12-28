@@ -18,7 +18,8 @@ namespace WM::Vmm {
 enum class Question {
     Cut,    // macOS does not answer: cut its power?
     Break,  // the window of an installation was closed: break it off?
-    Lost,   // the graphics card is gone and the picture stands still: turn macOS off?
+    Lost,   // the graphics card is gone and the picture stands still: restart macOS?
+    Stays,  // a program of macOS, which `farewell` has named, did not end, and macOS stays on: turn it off anyway?
 };
 
 // What macOS shares with Windows. It can change while macOS runs.
@@ -85,7 +86,10 @@ struct Outcome {
     enum class End { Guest, Window, Stop, Time } end = End::Guest;
     std::uint64_t raised = 0, delivered = 0, refused = 0, keysSent = 0, keysTaken = 0, framesPlayed = 0, framesRecorded = 0;
     std::uint32_t restarts = 0;
-    bool clean = true;  // false: the graphics library still has threads at work, leave with ExitProcess
+    bool clean = true;  // false: the graphics library still has threads at work, end the process at once
+    bool lost = false;  // because the graphics card was lost
+    bool again = false;  // the graphics card was lost and the person wants macOS back: only a new process gets the card again
+    std::wstring open;   // then: the application whose windows were in front, when there was no other window
 };
 
 // Runs the machine until macOS turns off, its power is cut or the time is over. A restart of the guest

@@ -113,6 +113,9 @@
 14000=Wijzigen
 14001=Uitzetten
 14006=Stroom afbreken
+18069=macOS herstarten
+18072=Beëindigen
+18073=Toch uitzetten
 14008=Stoppen
 14007=Doneren
 14002=Starten
@@ -182,8 +185,10 @@
 14090=Het wachtwoord moet minstens {} tekens hebben.
 14091=De twee wachtwoorden zijn verschillend.
 14092=De grafische kaart is gestopt
-14093=Het beeld staat stil, maar macOS draait nog en er is niets verloren. Zet het uit, het slaat zijn werk op, en start het opnieuw.
+14093=Het beeld staat stil, maar macOS draait nog. Het wordt gewoon uitgezet, je bestanden blijven dus in orde, en start meteen daarna weer.
 14094=het beeld staat stil
+18070={} reageert niet
+18071=Misschien is het nog bezig. Als je het nu beëindigt, ben je kwijt wat je er niet in hebt bewaard.
 14095=Ctrl+Alt+Win geeft het toetsenbord vrij
 14096=Ctrl+Alt+Win geeft de muis vrij
 14097=Ctrl+Alt+Win geeft het toetsenbord en de muis vrij
@@ -307,7 +312,7 @@
 17004=macOS blijft draaien. Klik met de rechtermuisknop op dit pictogram voor alles wat u ermee kunt doen; het pictogram verdwijnt wanneer macOS uit is.
 17005=macOS blijft aan: {} is niet afgesloten.
 17006=macOS blijft aan
-17007={} is niet afgesloten. Misschien vraagt de app iets in het venster van macOS.
+17007=Misschien vraagt de app iets in zijn venster. Als je macOS toch uitzet, ben je kwijt wat je er niet in hebt bewaard.
 17008=macOS kreeg een fout tijdens het uitzetten. Het blijft uit.
 17010=Kies een map die macOS mag zien
 17011=macOS ziet de wijziging van de gedeelde mappen

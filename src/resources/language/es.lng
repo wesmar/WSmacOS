@@ -113,6 +113,9 @@
 14000=Cambiar
 14001=Apagar
 14006=Cortar la corriente
+18069=Reiniciar macOS
+18072=Finalizar
+18073=Apagar de todos modos
 14008=Detener
 14007=Donar
 14002=Iniciar
@@ -182,8 +185,10 @@
 14090=La contraseña necesita al menos {} caracteres.
 14091=Las dos contraseñas son distintas.
 14092=La tarjeta gráfica dejó de funcionar
-14093=La imagen está parada, pero macOS sigue en marcha y no se ha perdido nada. Apágalo, guardará su trabajo, e inícialo de nuevo.
+14093=La imagen está parada, pero macOS sigue en marcha. Se apagará como siempre, así que tus archivos quedarán en orden, y se iniciará de nuevo enseguida.
 14094=la imagen está parada
+18070={} no responde
+18071=Puede que siga ocupado. Si lo cierras ahora, se perderá lo que no hayas guardado en él.
 14095=Ctrl+Alt+Win libera el teclado
 14096=Ctrl+Alt+Win libera el ratón
 14097=Ctrl+Alt+Win libera el teclado y el ratón
@@ -307,7 +312,7 @@
 17004=macOS sigue en marcha. Un clic derecho en este icono muestra todo lo que puedes hacer con él; el icono desaparece cuando macOS se apaga.
 17005=macOS sigue encendido: {} no terminó.
 17006=macOS sigue encendido
-17007={} no terminó. Puede que pregunte algo en la ventana de macOS.
+17007=Puede que pregunte algo en su ventana. Si apagas macOS de todos modos, se perderá lo que no hayas guardado en él.
 17008=macOS falló al apagarse. Se queda apagado.
 17010=Elige una carpeta que macOS pueda ver
 17011=macOS ve el cambio de las carpetas compartidas

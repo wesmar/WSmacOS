@@ -26,14 +26,17 @@ constexpr wchar_t kAsRoot[] = L"s=/bin/zsh; [ -x $s ] || s=/bin/bash; SHELL=$s e
 // locked), "shut" does not. Then it listens what comes of it. It writes "asked", "cancelled", "stays <name>" when that program
 // did not end, so that macOS stays on, and "ends" when all have: the Finder is the last one. It has to end then too, because
 // macOS would wait 5 seconds for diskarbitrationd, which serves whoever uses NSWorkspace. 3: no event was taken.
+// With "firm" in front of the events it says neither "cancelled" nor "stays" and ends with 4 instead.
 constexpr wchar_t kAskLogin[] = LR"js(function run(events) {
     ObjC.import("AppKit"); ObjC.import("stdlib");
     const code = text => [...text].reduce((sum, c) => sum * 256 + c.charCodeAt(0), 0);
     const say = text => $.NSFileHandle.fileHandleWithStandardOutput.writeData($(text + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
     const on = (name, then) => $.NSDistributedNotificationCenter.defaultCenter.addObserverForNameObjectQueueUsingBlock("com.apple.logout" + name, $(), $(), then);
+    const firm = events[0] == "firm" && events.shift();
     try {
-        on("Cancelled", () => { say("cancelled"); $.exit(0); });
+        on("Cancelled", () => { if (firm) $.exit(4); say("cancelled"); $.exit(0); });
         on("Interrupted", note => {
+            if (firm) $.exit(4);
             const id = ObjC.unwrap(note.object);  // in small letters
             const program = $.NSWorkspace.sharedWorkspace.runningApplications.js.find(one => String(one.bundleIdentifier.js).toLowerCase() == id.toLowerCase());
             say("stays " + (program ? program.localizedName.js : id));
@@ -57,8 +60,11 @@ constexpr wchar_t kAskLogin[] = LR"js(function run(events) {
 
 // Turns macOS off as above; at once where nobody is logged in, and below the assistant that macOS shows after an update:
 // it never ends by itself. Not when the listener was only hung up (a signal).
+// With FIRM nothing keeps it on for longer than that many seconds: programs that wait for a lost graphics card never end.
 constexpr wchar_t kTurnOff[] =
-    LR"(export PATH=/usr/bin:/bin:/usr/sbin:/sbin; u=$(stat -f %u /dev/console); if [ "$u" -ge 500 ] && [ -x /usr/bin/osascript ] && ! pgrep -qx "Setup Assistant"; then launchctl asuser "$u" sudo -u "#$u" osascript -l JavaScript -e "$@"; r=$?; if [ $r = 0 ] || [ $r -gt 128 ]; then exit; fi; fi; echo ends; exec shutdown -h now)";
+    LR"(export PATH=/usr/bin:/bin:/usr/sbin:/sbin; [ -z "$FIRM" ] || (trap '' HUP; sleep $FIRM; exec shutdown -h now) </dev/null >/dev/null 2>&1 & u=$(stat -f %u /dev/console); if [ "$u" -ge 500 ] && [ -x /usr/bin/osascript ] && ! pgrep -qx "Setup Assistant"; then launchctl asuser "$u" sudo -u "#$u" osascript -l JavaScript -e "$@"; r=$?; if [ $r = 0 ] || [ $r -gt 128 ]; then exit; fi; fi; echo ends; exec shutdown -h now)";
+
+constexpr int kFirmSeconds = 12;
 
 // Until the next start of macOS: two services that a virtual Mac has no use for, and that macOS waits for when it turns off.
 // AirDrop's does not end without a Wi-Fi card (5 s). The other one paints the login screen of FileVault, which macOS refuses
@@ -274,7 +280,7 @@ void Commands::Serve() {
     }
 }
 
-bool Commands::TurnOff(bool question) {
+bool Commands::TurnOff(bool question, bool firm) {
     if (WaitForSingleObject(m_agent.listening(), 0) != WAIT_OBJECT_0) return false;
     if (m_asked.exchange(true)) return true;
     if (m_farewell.joinable()) {  // it may still listen what came of the last time
@@ -282,13 +288,14 @@ bool Commands::TurnOff(bool question) {
         m_farewell.join();
         ResetEvent(m_again.get());
     }
-    m_farewell = std::jthread([this, question] {
+    m_farewell = std::jthread([this, question, firm] {
         SetThreadDescription(GetCurrentThread(), L"WSmacOS farewell");
         const ScopeExit answered([this] { m_asked = false; });
         m_ends = false;
         m_told(Farewell::Begins, {});
         Command command{.words = {L"/bin/sh", L"-c", kTurnOff, L"sh", kAskLogin}, .environment = {L"LANG=en_US.UTF-8"}, .terminal = Size{200, 50}};
-        if (question) command.words.push_back(L"rsdn");
+        if (firm) command.environment.push_back(std::format(L"FIRM={}", kFirmSeconds)), command.words.push_back(L"firm");
+        else if (question) command.words.push_back(L"rsdn");
         command.words.push_back(L"shut");
         auto process = Process::Start(m_agent, m_sockets, command);
         if (!process) return;

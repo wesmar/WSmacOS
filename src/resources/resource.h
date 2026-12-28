@@ -409,5 +409,10 @@
 #define IDS_MI_DRIVE                     18066
 #define IDS_LOG_DRIVE                    18067
 #define IDS_LOG_NO_DRIVE                 18068
+#define IDS_BTN_AGAIN                    18069
+#define IDS_DEAF_HEADING                 18070
+#define IDS_DEAF_MESSAGE                 18071
+#define IDS_BTN_END                      18072
+#define IDS_BTN_ANYWAY                   18073
 
 #endif

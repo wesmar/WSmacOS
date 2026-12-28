@@ -52,6 +52,7 @@ struct Look {
     std::uint32_t x = 0, y = 0, width = 0, height = 0;  // on the second display
     bool live = false;                                  // false: the window keeps the picture it has
     Kind kind = Kind::kWindow;
+    bool stretched = false;              // over all of its window, which may be a few pixels larger
     std::shared_ptr<const Frame> frame;  // nullptr: a rectangle
     COLORREF ink = 0, paper = 0;         // of a menu bar
 

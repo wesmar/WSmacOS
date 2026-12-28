@@ -113,6 +113,9 @@
 14000=Ändern
 14001=Ausschalten
 14006=Strom trennen
+18069=macOS neu starten
+18072=Beenden
+18073=Trotzdem ausschalten
 14008=Abbrechen
 14007=Spenden
 14002=Starten
@@ -182,8 +185,10 @@
 14090=Das Passwort braucht mindestens {} Zeichen.
 14091=Die beiden Passwörter sind verschieden.
 14092=Die Grafikkarte hat aufgehört zu arbeiten
-14093=Das Bild steht still, aber macOS läuft weiter und nichts ist verloren. Schalte es aus, es sichert seine Arbeit, und starte es wieder.
+14093=Das Bild steht still, aber macOS läuft weiter. Es wird wie gewohnt ausgeschaltet, deine Dateien bleiben also in Ordnung, und startet gleich danach wieder.
 14094=das Bild steht still
+18070={} antwortet nicht
+18071=Vielleicht ist es noch beschäftigt. Wenn du es jetzt beendest, geht verloren, was du darin nicht gesichert hast.
 14095=Strg+Alt+Win gibt die Tastatur frei
 14096=Strg+Alt+Win gibt die Maus frei
 14097=Strg+Alt+Win gibt Tastatur und Maus frei
@@ -307,7 +312,7 @@
 17004=macOS läuft weiter. Ein Rechtsklick auf dieses Symbol zeigt alles, was du damit tun kannst; das Symbol verschwindet, wenn macOS aus ist.
 17005=macOS bleibt an: {} wurde nicht beendet.
 17006=macOS bleibt an
-17007={} wurde nicht beendet. Vielleicht fragt es etwas im Fenster von macOS.
+17007=Vielleicht fragt es etwas in seinem Fenster. Wenn du macOS trotzdem ausschaltest, geht verloren, was du darin nicht gesichert hast.
 17008=macOS hatte beim Ausschalten einen Fehler. Es bleibt aus.
 17010=Wähle einen Ordner, den macOS sehen darf
 17011=macOS sieht die Änderung der freigegebenen Ordner

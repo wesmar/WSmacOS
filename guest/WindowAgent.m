@@ -18,21 +18,31 @@
 //       zoom, mini: [x, y, width, height] of its green and its yellow button, where it has one that works
 //       corner: the radius of its corners, where macOS says it (26 and later)
 //       held: it is not on the display for a moment, and the rest is as it was
+//       middle: a popup that belongs in the middle of the window below it, wherever it lies
+//       full: it is in the full screen of macOS; when it is not held too, it is all there is on the display
 //     "covered": a window that Windows does not show lies on the display for now
+//     "full": the display shows the full screen of macOS. Windows says "fit" then, and again afterwards
 //     "menu": [left, right, height]                    the part of the menu bar with the menus of the front application
 //   {"zoom": id}                                      it wants all the room there is
 //   {"backed": [id, color]}                           see below
+//   {"deaf": id}                                      it was to close, and its application does not answer
+//   {"awake": true}                                   a film plays, and its screen is to stay on; false: no more
 // From Windows:
 //   {"open": id of an application}      its windows come to the second display, those it has and those it will have
 //   {"most": [width, height]}           no new window is larger, in pixels
 //   {"scale": 1 | 2}                    pixels of a point
+//   {"fit": [width, height]}            the display gets the size of the monitor where a program is in full screen, so that a film is
+//                                       as large as the screen it is seen on; [0, 0]: all it can have
 //   {"size": [id, width, height, number]}   in pixels
 //   {"front": id}, {"close": id}, {"home": id}, {"settle": id}
+//   {"end": id}                         its application ends at once
 //   {"back": [id, color]}               a black (0) or white (1) sheet under the window and around it, or none: from both
 //                                       pictures follows how much of each pixel the window and its shadow cover
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
+#include <IOKit/pwr_mgt/IOPMLib.h>
 #include <dlfcn.h>
+#include <notify.h>
 #include <sys/socket.h>
 #include <sys/vsock.h>
 
@@ -51,6 +61,7 @@ extern AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *window);
 static const CGFloat kGap = 80;          // around each window, in points: its shadow lies there; between two windows there is room for both shadows
 static const CGFloat kMenuRadius = 14, kMenuInset = 1;  // of the sheet under a menu, which is not to be seen beside it
 static const float kPatience = 2;        // seconds, for an application that does not answer
+static const int kDeaf = 2;              // so often in a row it does not when its window is to close: then it is said
 static const double kAskLater = 0.3;     // seconds, when it did not: it starts, or is busy
 static const double kIdle = 300;         // seconds without any window, then the second display goes: it costs memory of the card
 static const double kLogin = 60;         // seconds: what was started so shortly before this program came with the login
@@ -58,7 +69,7 @@ static const CGSize kMenus = {1400, 1000};  // where the menus of the menu bar o
 static const CGFloat kMenuBar = 30;      // its height
 static const double kSettle = 0.5;       // seconds, until a window that has been moved belongs to the display where it is
 static const unsigned kSends = 6;        // so often at most, and each time it gets twice as long
-static const double kHold = 0.2, kPull = 1, kElsewhere = 10, kBack = 3;  // seconds: between two looks while macOS shows another space, between two tries to end that, for all of it, and until the lists are right again afterwards
+static const double kHold = 0.2, kElsewhere = 10, kBack = 3;  // seconds: between two looks while macOS goes from one space to another, for all of it, and until the lists are right again afterwards
 static const int kLaid = 20;              // so often at most: macOS has the last word
 static const CGFloat kShelf = 128 / 255.0;  // the grey under the menu bar
 static const uint32_t kEvents[] = {804, 806, 807, 808, 815, 816, 1325, 1326, 1401};  // closed, moved, resized, ordered, shown, hidden, made, destroyed, another space
@@ -71,9 +82,12 @@ static const uint32_t kEvents[] = {804, 806, 807, 808, 815, 816, 1325, 1326, 140
 @property CGRect frame;                  // of the last look, in points of the whole desktop
 @property CGPoint home;                  // its place on the second display
 @property BOOL placed, moving;
+@property BOOL back, returning;          // the display was as small as a monitor, and macOS may have made the window smaller: it gets its size again; and it does now
 @property CGSize wished;                 // zero: none
 @property CGSize good, limit;            // the last size that Windows has room for, and the one it has asked for
 @property CGRect zoom, mini;             // the green and the yellow button, from the corner of the window
+@property BOOL words;                    // see Belongs
+@property CGSize left;                   // the size it had when Windows asked for another one, until it has given it up
 @property BOOL grown;                    // Windows has been told that it wants all the room
 @property(copy) NSDictionary *facts;     // what was told of it last
 @property unsigned long asked, done;   // of the last question for a size, and of the last one carried out
@@ -113,8 +127,10 @@ static NSCountedSet<NSNumber *> *gSent;  // windows that were sent to the displa
 static NSMutableDictionary<NSNumber *, NSNumber *> *gStray;  // since when windows are drawn on another display than the one where they are
 static CGDirectDisplayID gDesk;
 static CGRect gRoom;             // of the second display, in points of the whole desktop
+static CGSize gWhole;            // of that display while nothing is in full screen, in pixels
 static CGFloat gScale = 1, gBar;  // pixels of a point; the height of the menu bar
 static int gWantedScale;
+static CGSize gFit;              // zero: all the pixels of the display
 static CGSize gMost;             // in pixels; zero: not told
 static BOOL gIdle, gResting;     // the display has been given back; that is near
 static BOOL gShown;             // there is a window on it
@@ -198,14 +214,16 @@ static CGDirectDisplayID FindDesk(void) {
     return 0;
 }
 
-// The mode with all pixels of the display and this many of them to a point.
-static void SetScale(CGDirectDisplayID display, int scale) {
+// The mode with all pixels of the display, or as many as fit, and this many of them to a point.
+static void SetMode(CGDirectDisplayID display, int scale, CGSize fit) {
     NSArray *modes = CFBridgingRelease(CGDisplayCopyAllDisplayModes(display, (__bridge CFDictionaryRef)@{(id)kCGDisplayShowDuplicateLowResolutionModes: @YES}));
     CGDisplayModeRef best = NULL;
     for (id each in modes) {
         CGDisplayModeRef mode = (__bridge CGDisplayModeRef)each;
-        if (CGDisplayModeGetPixelWidth(mode) != CGDisplayModeGetWidth(mode) * scale || !CGDisplayModeIsUsableForDesktopGUI(mode)) continue;
-        if (!best || CGDisplayModeGetPixelWidth(mode) > CGDisplayModeGetPixelWidth(best)) best = mode;
+        const size_t width = CGDisplayModeGetPixelWidth(mode), height = CGDisplayModeGetPixelHeight(mode);
+        if (width != CGDisplayModeGetWidth(mode) * scale || !CGDisplayModeIsUsableForDesktopGUI(mode)) continue;
+        if (fit.width > 0 && (width > fit.width || height > fit.height)) continue;
+        if (!best || width * height > CGDisplayModeGetPixelWidth(best) * CGDisplayModeGetPixelHeight(best)) best = mode;
     }
     id now = CFBridgingRelease(CGDisplayCopyDisplayMode(display));
     if (!best || CFEqual(best, (__bridge CGDisplayModeRef)now)) return;
@@ -221,9 +239,10 @@ static NSRect Flipped(CGRect frame) {
 }
 
 static NSWindow *Sheet(NSColor *color, NSWindowLevel level) {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 8, 8) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    NSWindow *window = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 8, 8) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     window.backgroundColor = color;
     window.level = level;
+    window.hidesOnDeactivate = NO;
     window.hasShadow = NO;
     window.releasedWhenClosed = NO;
     window.animationBehavior = NSWindowAnimationBehaviorNone;
@@ -275,7 +294,7 @@ static BOOL KeepSheets(void) {
 
 static void LookAtDesk(void) {
     CGDirectDisplayID desk = FindDesk();
-    if (desk && gWantedScale) SetScale(desk, gWantedScale);
+    if (desk && gWantedScale) SetMode(desk, gWantedScale, gFit);
     const CGRect room = desk ? CGDisplayBounds(desk) : CGRectZero;
     id mode = desk ? CFBridgingRelease(CGDisplayCopyDisplayMode(desk)) : nil;
     const CGFloat scale = mode ? (CGFloat)CGDisplayModeGetPixelWidth((__bridge CGDisplayModeRef)mode) / MAX(1, CGDisplayModeGetWidth((__bridge CGDisplayModeRef)mode)) : 0;
@@ -284,8 +303,10 @@ static void LookAtDesk(void) {
     gDesk = desk;
     gRoom = room;
     gScale = scale;
+    const BOOL narrow = desk && room.size.width * scale < gWhole.width;
+    if (desk && !narrow) gWhole = CGSizeMake(room.size.width * scale, room.size.height * scale);
     for (Application *application in gApplications.allValues)
-        for (Window *window in application.windows.allValues) window.placed = NO;
+        for (Window *window in application.windows.allValues) window.placed = NO, window.back |= narrow;
     if (!desk) {
         [gGround orderOut:nil];
         [gShelf orderOut:nil];
@@ -387,6 +408,23 @@ static Window *Find(uint32_t number, Application **owner) {
         return window;
     }
     return nil;
+}
+
+// Without a button or a size to change it is no window to people, though the application lists it as one. It belongs to the one it
+// lies on, as "Restore pages?" of Chrome does. Or it is a few words for a moment, as "Hold ⌘Q to Quit": these lie in the middle
+// of the display, which is far away from what the person sees.
+static BOOL Belongs(Application *application, Window *window) {
+    BOOL (^const bare)(Window *) = ^BOOL(Window *one) {
+        return !one.sizable && one.zoom.size.width == 0 && one.mini.size.width == 0 && [one.subrole isEqualToString:(__bridge NSString *)kAXUnknownSubrole];
+    };
+    if (!bare(window)) return NO;
+    BOOL beside = NO;
+    for (Window *other in application.windows.allValues) {
+        if (other == window || other.sheet || other.away || bare(other)) continue;
+        if (CGRectIntersectsRect(other.frame, window.frame)) return YES;
+        beside = YES;
+    }
+    return window.words = beside && !window.title.length;
 }
 
 // A menu is of glass, and behind it there would be black where it leaves its window. A sheet with the color of a window lies under it.
@@ -520,31 +558,71 @@ static void Tell(NSDictionary *state) {
     Send(state);
 }
 
+// The window that covers the display in the full screen of macOS: that of a program, or the one in which a browser shows a film.
+// `last`: the one that did so far. On the way out, a picture of it covers the display for a moment, and that is no window.
+static NSDictionary *Covering(NSNumber *last) {
+    const BOOL known = last && Find(last.unsignedIntValue, NULL).full;
+    for (NSDictionary *each in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID))) {
+        Application *application = gApplications[each[(id)kCGWindowOwnerPID]];
+        CGRect frame;
+        if (!application || ![each[(id)kCGWindowLayer] isEqual:@0] || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)each[(id)kCGWindowBounds], &frame)) continue;
+        if (!CGRectContainsRect(CGRectInset(frame, -2, -kMenuBar), gRoom)) continue;
+        NSNumber *number = each[(id)kCGWindowNumber];
+        if (known && ![number isEqual:last] && !application.windows[number].full) continue;
+        return @{@"id": number, @"pid": @(application.pid), @"app": application.identifier, @"name": application.name, @"title": application.windows[number].title ?: @"", @"layer": @0, @"kind": @"window", @"placed": @YES, @"full": @YES,
+                 @"x": @0, @"y": @0, @"width": @(gRoom.size.width * gScale), @"height": @(gRoom.size.height * gScale)};
+    }
+    return nil;
+}
+
+// As it was told last, and not on the display now.
+static NSDictionary *Held(NSDictionary *facts, Window *window) {
+    NSMutableDictionary *held = [facts mutableCopy];
+    held[@"held"] = @YES;
+    held[@"full"] = window.full ? @YES : nil;
+    return held;
+}
+
+static BOOL Exists(NSNumber *number) {
+    const void *one = (const void *)(uintptr_t)number.unsignedIntValue;
+    NSArray *numbers = CFBridgingRelease(CFArrayCreate(NULL, &one, 1, NULL));
+    return [CFBridgingRelease(CGWindowListCreateDescriptionFromArray((__bridge CFArrayRef)numbers)) count] > 0;
+}
+
 // Full screen of macOS is a space of its own, which covers all windows of the display, and the way there and back takes a second.
-// Meanwhile no place and no list of windows can be relied on. In Windows, all of them keep their last picture.
+// Meanwhile no place and no list of windows can be relied on. In Windows, all of them keep their last picture, and the one in
+// full screen covers the monitor. Afterwards the display needs a moment to become as large as it was.
 static BOOL Elsewhere(void) {
-    static double since, pulled;
-    static BOOL waits;
-    const uint64_t space = SpaceOf(gDesk);
-    const BOOL slides = KeepSheets(), full = space && SLSSpaceGetType(gConnection, space) != 0;
-    if (!slides && !full) return since = 0, NO;
+    static double since, last;       // it was in full screen for the last time
+    static NSNumber *coverer;        // the window that was
+    static BOOL waits, was;
     const double now = CFAbsoluteTimeGetCurrent();
+    const uint64_t space = SpaceOf(gDesk);
+    const BOOL slides = KeepSheets(), there = space && SLSSpaceGetType(gConnection, space) != 0;
+    if (was && !there)
+        for (Application *application in gApplications.allValues) Ask(application);  // which of them are still in full screen?
+    was = there;
+    NSDictionary *covering = there ? Covering(coverer) : nil;
+    if (covering) coverer = covering[@"id"];
+    if (there) last = now;
+    // A display that gets another size is gone for a second or two, and its full screen with it. Has it really ended?
+    Window *known = coverer ? Find(coverer.unsignedIntValue, NULL) : nil;
+    if (!there && coverer && (now - last > kBack || (known && !known.full) || !Exists(coverer))) coverer = nil;
+    const BOOL full = there || coverer, narrow = !full && gRoom.size.width * gScale < gWhole.width;
+    if (!slides && !full && !narrow) return since = 0, NO;
     gElsewhere = now;
-    if (!since) since = now, Trace(@"is elsewhere, %@", full ? @"another space" : @"it slides");
-    if (now - since > kElsewhere) return NO;
-    if (full && now - pulled >= kPull) {
-        pulled = now;
-        for (Application *application in gApplications.allValues) Ask(application);  // it ends that, see there
-    }
+    if (!since) Trace(@"is elsewhere, %@", full ? @"full screen" : narrow ? @"the display is small" : @"it slides");
+    if (!since || covering) since = now;
+    if (!full && now - since > kElsewhere) return gWhole = CGSizeZero, NO;  // it stays as small as it is
     NSMutableArray *held = [NSMutableArray array];
+    if (covering) [held addObject:covering];
     for (NSDictionary *each in gTold) {
-        if ([each[@"kind"] isEqual:@"popup"]) continue;
-        NSMutableDictionary *facts = [each mutableCopy];
-        if (!facts[@"away"]) facts[@"held"] = @YES;
-        [held addObject:facts];
+        if ([each[@"kind"] isEqual:@"popup"] || [each[@"id"] isEqual:covering[@"id"]]) continue;
+        [held addObject:each[@"away"] ? each : Held(each, Find([each[@"id"] unsignedIntValue], NULL))];
     }
-    Tell(@{@"windows": held, @"front": @(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier), @"covered": @YES});
-    if (!waits) {
+    Tell(@{@"windows": held, @"front": @(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier), @"covered": @YES, @"full": @(full)});
+    // The window server tells when the film is over.
+    if (!waits && !(covering && !slides) && now - since <= kElsewhere) {
         waits = YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kHold * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             waits = NO;
@@ -570,6 +648,11 @@ static void Look(void) {
     NSDictionary<NSNumber *, NSNumber *> *corners = Corners(all);
     NSMutableDictionary<NSNumber *, NSDictionary *> *others = [NSMutableDictionary dictionary];
     NSMutableArray<NSNumber *> *home = [NSMutableArray array];
+    for (NSDictionary *each in all) {  // first of all, for the front ones are looked at before those that they lie on
+        CGRect frame;
+        Window *window = gApplications[each[(id)kCGWindowOwnerPID]].windows[each[(id)kCGWindowNumber]];
+        if (window && CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)each[(id)kCGWindowBounds], &frame)) window.frame = frame;
+    }
     for (NSDictionary *each in all) {
         const pid_t pid = [each[(id)kCGWindowOwnerPID] intValue];
         const int layer = [each[(id)kCGWindowLayer] intValue];
@@ -586,7 +669,6 @@ static void Look(void) {
         [followed addObject:number];
         Window *window = application.windows[number];
         if (!window && [application.past containsObject:number]) continue;
-        window.frame = frame;
         if (application && !window && Ordinary(layer) && ![application.strange containsObject:number]) {  // it is new: what does the application say about it?
             Ask(application);
             continue;
@@ -595,16 +677,32 @@ static void Look(void) {
             gElsewhere = CFAbsoluteTimeGetCurrent();  // the picture with which macOS leaves full screen; the window itself comes after it
             continue;
         }
+        if (window && !window.placed && !window.sheet && Belongs(application, window)) window.sheet = YES;
         if (window && !window.sheet && Ordinary(layer)) {
-            if (window.full) continue;  // on its way back, see Ask
+            if (window.full) continue;  // it is in full screen, and macOS shows another space for now; or it comes back, see Elsewhere
             const CGSize most = CGSizeMake(MAX(gMost.width / gScale, window.limit.width), MAX(gMost.height / gScale, window.limit.height));
             const BOOL large = gMost.width > 0 && (frame.size.width > most.width + 1 || frame.size.height > most.height + 1);
+            if (!CGSizeEqualToSize(window.left, frame.size)) window.left = CGSizeZero;
+            if (window.back) {
+                if (!window.moving && !window.returning && window.good.width > 0 && !CGSizeEqualToSize(window.good, frame.size)) {
+                    window.home = FindHome(window, window.good);
+                    window.placed = window.returning = YES;
+                    window.wished = window.good;
+                    Move(application, window);
+                }
+                if (!window.moving) window.back = window.returning = NO;  // once is enough: macOS has the last word
+            }
+            if (window.back && window.facts) {
+                [told addObject:Held(window.facts, window)];
+                seen[number] = @{@"frame": [NSValue valueWithRect:frame], @"layer": @(layer)};
+                continue;
+            }
             if (!window.placed) {
                 const CGSize size = large ? CGSizeMake(MIN(frame.size.width, most.width), MIN(frame.size.height, most.height)) : frame.size;
                 window.home = FindHome(window, size);
                 window.placed = YES;
                 if (large) window.wished = size;
-            } else if (large && !window.moving && window.wished.width == 0) {  // it fills the display, as after a double click on its title: Windows has a screen for that
+            } else if (large && !window.moving && window.wished.width == 0 && window.left.width == 0) {  // it fills the display, as after a double click on its title: Windows has a screen for that
                 window.wished = window.good.width > 0 ? window.good : CGSizeMake(MIN(frame.size.width, most.width), MIN(frame.size.height, most.height));
                 Grow(window);
             }
@@ -636,6 +734,7 @@ static void Look(void) {
             @"x": @((frame.origin.x - gRoom.origin.x) * gScale), @"y": @((frame.origin.y - gRoom.origin.y) * gScale), @"width": @(frame.size.width * gScale), @"height": @(frame.size.height * gScale)} mutableCopy];
         if (proper && corners[number]) facts[@"corner"] = @(corners[number].doubleValue * gScale);
         if (proper && window.zoom.size.width > 0) facts[@"zoom"] = Pixels(window.zoom);
+        if (window.words) facts[@"middle"] = @YES;
         if (proper && window.mini.size.width > 0) facts[@"mini"] = Pixels(window.mini);
         [told addObject:facts];
         if (proper) window.facts = facts;
@@ -666,9 +765,7 @@ static void Look(void) {
             if (window.away && !seen[@(window.number)])
                 [told addObject:@{@"id": @(window.number), @"pid": @(application.pid), @"app": application.identifier, @"name": application.name, @"title": window.title ?: @"", @"away": @YES}];
             else if (window.facts && !seen[@(window.number)]) {  // on its way: from full screen, or while the display changes
-                NSMutableDictionary *facts = [window.facts mutableCopy];
-                facts[@"held"] = @YES;
-                [told addObject:facts];
+                [told addObject:Held(window.facts, window)];
             }
     gSeen = seen;
     if (told.count || gShown) gUsed = CFAbsoluteTimeGetCurrent();
@@ -740,10 +837,9 @@ static void Ask(Application *application) {
             window.zoom = Button(element, Attribute(element, CFSTR("AXFullScreenButton")) ?: Attribute(element, kAXZoomButtonAttribute));
             window.mini = Button(element, Attribute(element, kAXMinimizeButtonAttribute));
             window.full = Yes(Attribute(element, CFSTR("AXFullScreen")));
-            // Full screen of macOS is a space of its own that covers all other windows of the display. Windows does it with its own window.
-            if (window.full) AXUIElementSetAttributeValue((__bridge AXUIElementRef)element, CFSTR("AXFullScreen"), kCFBooleanFalse);
             [found addObject:window];
             if ([application.heard containsObject:@(number)]) continue;
+            Trace(@"new %u %@ sizable %d buttons %d", number, window.subrole, sizable, window.zoom.size.width > 0 || window.mini.size.width > 0);
             BOOL told = YES;
             for (NSString *name in @[(__bridge id)kAXTitleChangedNotification, (__bridge id)kAXWindowMiniaturizedNotification, (__bridge id)kAXWindowDeminiaturizedNotification, (__bridge id)kAXUIElementDestroyedNotification])
                 told = told && AXObserverAddNotification((__bridge AXObserverRef)application.observer, (__bridge AXUIElementRef)element, (__bridge CFStringRef)name, (__bridge void *)application) != kAXErrorCannotComplete;
@@ -764,7 +860,6 @@ static void Ask(Application *application) {
             NSMutableDictionary<NSNumber *, Window *> *windows = [NSMutableDictionary dictionary];
             for (Window *window in found) {
                 Window *known = application.windows[@(window.number)];
-                if (window.full) Grow(known ?: window);
                 if (known) {
                     known.title = window.title;
                     known.sizable = window.sizable;
@@ -887,12 +982,14 @@ static void Obey(NSDictionary *said) {
     if ((value = said[@"open"])) Open(value);
     if ((value = said[@"most"])) gMost = CGSizeMake([value[0] doubleValue], [value[1] doubleValue]);
     if ((value = said[@"scale"])) gWantedScale = [value intValue], LookAtDesk();
+    if ((value = said[@"fit"])) gFit = CGSizeMake([value[0] doubleValue], [value[1] doubleValue]), LookAtDesk();
     if ((value = said[@"front"])) Front(First(value));
     if ((value = said[@"back"])) Back(First(value), [value count] > 1 ? value[1] : nil);
     if ((value = said[@"size"])) {
         Window *window = Find(First(value), &application);
         window.wished = CGSizeMake(round([value[1] doubleValue] / gScale), round([value[2] doubleValue] / gScale));
         window.limit = window.wished;
+        window.left = window.frame.size;  // some change it only a little after they have agreed
         window.asked = [value[3] unsignedLongValue];
         if (window) Move(application, window), Changed();
     }
@@ -904,9 +1001,17 @@ static void Obey(NSDictionary *said) {
         Window *window = Find(First(value), &application);
         if (window) window.home = FindHome(window, window.frame.size), Move(application, window);
     }
+    if ((value = said[@"end"])) {
+        if (Find(First(value), &application)) [[NSRunningApplication runningApplicationWithProcessIdentifier:application.pid] forceTerminate];
+    }
     if ((value = said[@"close"])) {
         Window *window = Find(First(value), &application);
-        if (window) dispatch_async(application.queue, ^{ Press(window.element, kAXCloseButtonAttribute); });
+        if (window) dispatch_async(application.queue, ^{
+            Press(window.element, kAXCloseButtonAttribute);
+            for (int tries = 0; tries < kDeaf; ++tries)
+                if (Answers(application.element)) return;
+            Send(@{@"deaf": @(window.number)});
+        });
     }
 }
 
@@ -915,6 +1020,19 @@ static void Reconfigured(CGDirectDisplayID display, CGDisplayChangeSummaryFlags 
 }
 
 static void Told(uint32_t event, void *data, size_t length, void *context) { Changed(); }
+
+// A program that plays a film asks macOS to leave the display on. The screen is that of Windows, so Windows is asked too.
+static const char kAssertions[] = "com.apple.system.powermanagement.assertions.anychange";
+static void TellAwake(void) {
+    static BOOL told;
+    CFDictionaryRef levels = NULL;
+    if (IOPMCopyAssertionsStatus(&levels) != kIOReturnSuccess) return;
+    NSDictionary *asked = CFBridgingRelease(levels);
+    const BOOL awake = [asked[(__bridge id)kIOPMAssertPreventUserIdleDisplaySleep] intValue] > 0 || [asked[(__bridge id)kIOPMAssertionTypeNoDisplaySleep] intValue] > 0;
+    if (awake == told) return;
+    told = awake;
+    Send(@{@"awake": @(awake)});
+}
 
 // While a person logs in, macOS may miss that a display has been plugged in.
 static void WantDesk(int times) {
@@ -975,6 +1093,12 @@ int main(int count, char **words) {
         }];
         // The end of a drag: what was moved goes home.
         [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseUp handler:^(NSEvent *event) { Changed(); }];
+        int changes;
+        // It is posted only while somebody has asked for it, which "pmset -g assertionslog" does in this way too.
+        IOReturn (*ask)(const char *name, int request) = dlsym(RTLD_DEFAULT, "IOPMAssertionNotify");
+        if (ask) ask(kAssertions, 1);
+        notify_register_dispatch(kAssertions, &changes, dispatch_get_main_queue(), ^(int token) { TellAwake(); });
+        TellAwake();
         LookAtDesk();
         WantDesk(0);
 

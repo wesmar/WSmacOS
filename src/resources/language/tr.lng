@@ -113,6 +113,9 @@
 14000=Değiştir
 14001=Kapat
 14006=Gücü kes
+18069=macOS’u yeniden başlat
+18072=Sonlandır
+18073=Yine de kapat
 14008=Durdur
 14007=Bağış yap
 14002=Başlat
@@ -182,8 +185,10 @@
 14090=Parola en az {} karakter olmalıdır.
 14091=Parolalar aynı değil.
 14092=Ekran kartı çalışmayı durdurdu
-14093=Görüntü dondu, ancak macOS hâlâ çalışıyor ve hiçbir şey kaybolmadı. Kapatın, çalışmasını kaydeder, sonra yeniden başlatın.
+14093=Görüntü dondu, ancak macOS hâlâ çalışıyor. Her zamanki gibi kapanır, dosyalarınız düzgün kalır ve hemen ardından yeniden başlar.
 14094=görüntü dondu
+18070={} yanıt vermiyor
+18071=Hâlâ meşgul olabilir. Şimdi sonlandırırsanız içinde kaydetmedikleriniz kaybolur.
 14095=Ctrl+Alt+Win klavyeyi serbest bırakır
 14096=Ctrl+Alt+Win fareyi serbest bırakır
 14097=Ctrl+Alt+Win klavyeyi ve fareyi serbest bırakır
@@ -307,7 +312,7 @@
 17004=macOS çalışmaya devam ediyor. Yapabileceğiniz her şeyi görmek için bu simgeye sağ tıklayın; macOS kapanınca simge kaybolur.
 17005=macOS açık kalıyor: {} kapanmadı.
 17006=macOS açık kalıyor
-17007={} kapanmadı. macOS penceresinde bir şey soruyor olabilir.
+17007=Penceresinde bir şey soruyor olabilir. macOS’i yine de kapatırsanız içinde kaydetmedikleriniz kaybolur.
 17008=macOS kapanırken hata verdi. Kapalı kalıyor.
 17010=macOS’in görebileceği bir klasörü seçin
 17011=macOS paylaşılan klasörlerdeki değişikliği görüyor

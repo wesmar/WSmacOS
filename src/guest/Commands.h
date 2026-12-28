@@ -81,8 +81,9 @@ public:
     // `greeted`: called at each start of macOS, as soon as it listens, by a thread of its own.
     void Start(std::string script, bool always, HeardFn heard, GreetedFn greeted);
     // macOS turns off as by its Apple menu: programs end by themselves and may ask about unsaved work. With
-    // `question` it asks the person first. False: macOS does not listen.
-    bool TurnOff(bool question);
+    // `question` it asks the person first. False: macOS does not listen. `firm`: no question, and a program that does not
+    // end keeps it on for some seconds only.
+    bool TurnOff(bool question, bool firm = false);
     // The time of the day of Windows, for a macOS that stood still. When it does not listen yet, it looks itself.
     void SetClock();
     // It was asked to turn off, and all programs have ended: nothing can stop it any more.

@@ -12,6 +12,7 @@
 #include "input/InputDevice.h"
 #include "support/Config.h"
 #include "support/Handle.h"
+#include "support/Journal.h"
 #include "support/Settings.h"
 #include "support/Text.h"
 #include "usb/Bluetooth.h"
@@ -56,6 +57,8 @@ constexpr ULONGLONG kStartMs = 20'000;  // a kernel that cannot start has restar
 // all, 1, as soon as they compute, and one busy program of Windows for each processor stops macOS altogether, even its
 // start. Programs have 8: at the same level each of the many steps between macOS and its devices would wait for its turn.
 constexpr std::uint32_t kProcessorPriority = 9;
+constexpr DWORD kCloseMs = 3'000;  // for the windows of single programs, whose card is lost; usual are 100
+constexpr ULONGLONG kFirmMs = 60'000;  // for macOS to turn off when no program may keep it on, or without a graphics card; usual are 30
 constexpr ULONGLONG kPatienceMs = 180'000;  // with an uncertain start that says nothing and reads nothing; usual are 10 seconds until the first word
 
 Value Number(std::uint64_t n) { return Value(n); }
@@ -147,9 +150,12 @@ constexpr Way kWays[]{{true, Way::Memory::AtOnce},  // refused by 26300, taken b
 // The first way from `way` on that such a machine may be tried in. Only so much memory can be held in place, and every
 // program needs a little of it for each read and write. Memory in one go takes its size of that, for our devices see all
 // of it; pinned memory counts twice, once for the machine and once for the devices. With 14 of 32 GB pinned, consoles and
-// network services failed all over Windows, with 16 no program got a graphics card.
-std::size_t NextWay(std::size_t way, std::uint32_t megabytes) {
-    constexpr std::uint64_t kSparedMb = 2048;
+// network services failed all over Windows, with 16 no program got a graphics card. The pictures of macOS on a card without
+// memory of its own (`own`, in MB) are held in place too: up to 5.5 GB have been measured, with a film on the display of the single
+// windows. Where they find no room, the driver loses the card, and with it every picture until macOS starts again.
+std::size_t NextWay(std::size_t way, std::uint32_t megabytes, std::uint64_t own) {
+    constexpr std::uint64_t kOwnMb = 3072, kPicturesMb = 6144;
+    const std::uint64_t spared = 2048 + (own < kOwnMb ? kPicturesMb : 0);
     std::uint64_t lockable = LockableMb();
     if (!lockable) {
         MEMORYSTATUSEX memory{sizeof memory};
@@ -157,7 +163,7 @@ std::size_t NextWay(std::size_t way, std::uint32_t megabytes) {
         lockable = memory.ullTotalPhys / 10 * 9 >> 20;
     }
     const auto fits = [&](Way::Memory kind) {
-        return kind == Way::Memory::Paged || (kind == Way::Memory::Pinned ? 2ull : 1ull) * megabytes + kSparedMb <= lockable;
+        return kind == Way::Memory::Paged || (kind == Way::Memory::Pinned ? 2ull : 1ull) * megabytes + spared <= lockable;
     };
     while (way < std::size(kWays) && !fits(kWays[way].memory)) ++way;
     return way;
@@ -224,14 +230,16 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     const auto library = Gpu::Library::Load(settings.library);
     if (!library) return Fail(library.error());
     const WindowNews& news = Listen(*library, settings.installing);
+    Journal::Survive(news.lost.get());
 
     if (!settings.guestState.empty() && GetFileAttributesW(settings.guestState.c_str()) == INVALID_FILE_ATTRIBUTES)
         if (const HRESULT hr = HcsCreateEmptyGuestStateFile(settings.guestState.c_str()); FAILED(hr))
             return Fail(ErrorText(settings.guestState, static_cast<unsigned long>(hr)));
 
     const KernelHandle exited(CreateEventW(nullptr, TRUE, FALSE, nullptr)), closed(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
-        given_up(CreateEventW(nullptr, TRUE, FALSE, nullptr)), farewell(CreateEventW(nullptr, FALSE, FALSE, nullptr)), never(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-    if (!exited || !closed || !given_up || !farewell || !never || !news.lost || !news.leaving) return Fail(ErrorText(Text::Get(IDS_ERR_VM_CREATE), GetLastError()));
+        given_up(CreateEventW(nullptr, TRUE, FALSE, nullptr)), farewell(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
+        stays(CreateEventW(nullptr, FALSE, FALSE, nullptr)), insists(CreateEventW(nullptr, FALSE, FALSE, nullptr)), never(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!exited || !closed || !given_up || !farewell || !stays || !insists || !never || !news.lost || !news.leaving) return Fail(ErrorText(Text::Get(IDS_ERR_VM_CREATE), GetLastError()));
 
     // An installation has a window that only a preview shows (gui/Preview.h): nobody can click into it. Any other macOS
     // without its window has it all the same, hidden: "Show macOS" brings it (vmm/Picture.h). Not where the picture goes to a file.
@@ -244,9 +252,13 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
 
     // The order matters at the end: the devices let go of the machine, then it goes, then the device
     // host, then the devices.
-    Pci::GuestMemory memory(settings.memoryMb);
+    // A lost card is the exception (`leaves` below): what its threads may still use stays until the process ends.
+    auto heldMemory = std::make_unique<Pci::GuestMemory>(settings.memoryMb);
+    Pci::GuestMemory& memory = *heldMemory;
     Input::InputDevice input;
-    Gpu::GraphicsDevice graphics(*library);
+    auto heldGraphics = std::make_unique<Gpu::GraphicsDevice>(*library);
+    Gpu::GraphicsDevice& graphics = *heldGraphics;
+    const ScopeExit unwatched([] { Journal::Survive(nullptr); });  // before the card is given back, also when the start fails
     Audio::SoundDevice sound(Audio::Direction::Plays), microphone(Audio::Direction::Records);
     microphone.Allow(settings.shared.microphone);
     Guest::AgentDevice agent;
@@ -308,12 +320,13 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     Guest::Commands commands(agent, sockets, log, [&](Guest::Commands::Farewell what, const std::wstring& program) {
         if (what == Guest::Commands::Farewell::Stays) say(Text::Format(IDS_STAYS, program));
         if (settings.farewell) settings.farewell(what, program);
+        if (what == Guest::Commands::Farewell::Stays) SetEvent(stays.get());
         const std::scoped_lock guard(driving);
         if (drive) drive->Rest(what == Guest::Commands::Farewell::Begins);
     });
-    std::optional<Windows::WindowDesk> desk;
+    std::unique_ptr<Windows::WindowDesk> desk;
     if (!settings.windowAgent.empty() && !settings.installing && HasDesktop()) {
-        desk.emplace(Windows::WindowDesk::Mac{.graphics = graphics, .input = input, .agent = agent, .sockets = sockets, .pointer = pointer, .folder = settings.folder, .helper = settings.windowAgent, .reveal = [] { ShowPicture(GetCurrentProcessId()); }}, log);
+        desk = std::make_unique<Windows::WindowDesk>(Windows::WindowDesk::Mac{.graphics = graphics, .input = input, .agent = agent, .sockets = sockets, .pointer = pointer, .folder = settings.folder, .helper = settings.windowAgent, .reveal = [] { ShowPicture(GetCurrentProcessId()); }}, log);
         if (auto opened = desk->Open(); !opened) return Fail(opened.error());
         commands.Apart([&](std::wstring app) { desk->Show(std::move(app)); });
         if (Guest::IsIdentifier(settings.open)) desk->Expect(settings.open);
@@ -389,6 +402,13 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
 
     Asking asking(settings.ask);
     bool blind = false;  // the graphics card is lost, so nobody sees what macOS asks
+    // Its driver may never answer again: a reset of our card waited 30 s for it and then ended the process, once in five losses.
+    // So the card is left as it is, and macOS starts again in another process. An installation goes on without a picture.
+    const auto leaves = [&] { return blind && !settings.installing; };
+    const auto powerOff = [&] {
+        for (Pci::Device* device : devices)
+            if (device != &graphics || !leaves()) device->PowerOff();
+    };
 
     // Our devices answer the processors of the machine, so they must not wait behind them.
     const DWORD usual = GetPriorityClass(GetCurrentProcess());
@@ -396,7 +416,8 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     const ScopeExit restore([&] { SetPriorityClass(GetCurrentProcess(), usual); });
 
     Outcome outcome;
-    std::size_t way = NextWay(0, settings.memoryMb);
+    const std::uint64_t own = Gpu::OwnMemoryMb(settings.card);
+    std::size_t way = NextWay(0, settings.memoryMb, own);
     std::wstring refusals;
     bool sounds = false, connected = false;
     std::uint32_t refusedStarts = 0;
@@ -414,9 +435,11 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         DeviceHost host;
         Hcs::System system;
         const auto end = [&]() -> Result<> {
-            for (Pci::Device* device : devices) device->Detach();
+            for (Pci::Device* device : devices)
+                if (device != &graphics || !leaves()) device->Detach();
             auto terminated = system.Terminate();
-            memory.Close();
+            if (leaves()) host.handle = nullptr;
+            else memory.Close();
             host.Close();
             system.Close();
             return terminated;
@@ -442,7 +465,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         channels.Follow(guid);
         WM::Settings::Write(kMachineSetting, id);
         auto created = system.Create(id, Configuration(settings, network, serial, kWays[way]));
-        for (std::size_t next; !created && (next = NextWay(way + 1, settings.memoryMb)) < std::size(kWays);) {
+        for (std::size_t next; !created && (next = NextWay(way + 1, settings.memoryMb, own)) < std::size(kWays);) {
             refusals += std::format(L"; {} refused: {}", way + 1, created.error().substr(0, created.error().find(L'\n')));
             way = next;
             created = system.Create(id, Configuration(settings, network, serial, kWays[way]));
@@ -473,7 +496,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             while (kWays[way].memory != Way::Memory::Paged);
             say(Text::Format(IDS_LOG_MEMORY, why));
             (void)end();
-            for (Pci::Device* device : devices) device->PowerOff();
+            powerOff();
             continue;
         }
         if (!memory.open()) say(ErrorText(Text::Get(IDS_ERR_GUEST_MEMORY), static_cast<unsigned long>(memory.error())));
@@ -494,37 +517,50 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             if (settings.frame.empty()) return;
             if (auto saved = graphics.SaveFrame(settings.frame); !saved) say(saved.error());
         };
-        enum : DWORD { kExited, kClosed, kGivenUp, kFarewell, kLost, kLeaving, kTurnOff, kCut, kPicture, kAwake, kRefused, kAnswer, kPace };
+        enum : DWORD { kExited, kClosed, kGivenUp, kFarewell, kLost, kLeaving, kTurnOff, kCut, kPicture, kAwake, kRefused, kAnswer, kPace, kStays, kInsists };
         const auto or_never = [&](HANDLE event) { return event ? event : never.get(); };
         const bool uncertain = settings.uncertain && settings.uncertain();
-        HANDLE waits[]{exited.get(), closed.get(), given_up.get(), farewell.get(), news.lost.get(), news.leaving.get(), or_never(requests.turnOff), or_never(requests.cut), or_never(requests.picture), awake.get(), channels.refused(), uncertain ? agent.listening() : never.get(), or_never(requests.pace)};
+        HANDLE waits[]{exited.get(), closed.get(), given_up.get(), farewell.get(), news.lost.get(), news.leaving.get(), or_never(requests.turnOff), or_never(requests.cut), or_never(requests.picture), awake.get(), channels.refused(), uncertain ? agent.listening() : never.get(), or_never(requests.pace), settings.ask ? stays.get() : never.get(), insists.get()};
         const ULONGLONG limit = settings.seconds ? begin + settings.seconds * 1000ull : ULLONG_MAX;
         ULONGLONG patience = uncertain ? started + kPatienceMs : ULLONG_MAX;
         bool silent = false, refused = false;
         std::optional<std::uint64_t> reads = uncertain ? ReadsFrom(settings.disks.back()) : std::nullopt;
+        ULONGLONG off = ULLONG_MAX;  // until then macOS turns off, when nothing may keep it on
+        const auto turnOff = [&](bool question, bool firm = false) {
+            if (!commands.TurnOff(question, firm || blind)) return false;
+            if (firm || blind) off = GetTickCount64() + kFirmMs;
+            return true;
+        };
         for (bool running = true; running;) {
-            const ULONGLONG now = GetTickCount64(), until = std::min(limit, patience);
+            const ULONGLONG now = GetTickCount64(), until = std::min({limit, patience, off});
             switch (WaitForMultipleObjects(static_cast<DWORD>(std::size(waits)), waits, FALSE, until == ULLONG_MAX ? INFINITE : static_cast<DWORD>(until > now ? until - now : 0))) {
             case WAIT_OBJECT_0 + kExited: outcome.end = Outcome::End::Guest; running = false; break;
             case WAIT_OBJECT_0 + kClosed:  // macOS asks in its own words and language; when it does not answer, we do
                 if (settings.installing) asking.Ask(Question::Break, given_up.get());
                 else if (settings.keeps && settings.keeps() && HidePicture(GetCurrentProcessId())) say(Text::Get(IDS_LOG_KEEPS));
-                else if (!commands.TurnOff(!blind)) asking.Ask(Question::Cut, given_up.get());
+                else if (!turnOff(true)) asking.Ask(Question::Cut, given_up.get());
                 break;
             case WAIT_OBJECT_0 + kLost:
+                if (std::exchange(blind, true)) break;
                 say(Text::Get(IDS_LOG_LOST));
-                blind = true;
                 if (!settings.installing) asking.Ask(Question::Lost, farewell.get());
                 break;
             case WAIT_OBJECT_0 + kFarewell:
-                if (!commands.TurnOff(false)) asking.Ask(Question::Cut, given_up.get());
+                outcome.again = true;
+                // Who worked only with windows of single programs gets such a one back, not the whole desktop.
+                if (const HWND picture = FindPicture(GetCurrentProcessId()); desk && !(picture && IsWindowVisible(picture))) outcome.open = desk->Front();
+                if (!turnOff(false)) asking.Ask(Question::Cut, given_up.get());
+                break;
+            case WAIT_OBJECT_0 + kStays: asking.Ask(Question::Stays, insists.get()); break;
+            case WAIT_OBJECT_0 + kInsists:
+                if (!turnOff(false, true)) asking.Ask(Question::Cut, given_up.get());
                 break;
             case WAIT_OBJECT_0 + kLeaving:  // Windows waits for us and shows why; the person may go on without
                 ReturnPicture(GetCurrentProcessId());  // it waits only for programs with a window
-                if (!settings.installing) commands.TurnOff(false);
+                if (!settings.installing) turnOff(false);
                 break;
             case WAIT_OBJECT_0 + kTurnOff:
-                if (!commands.TurnOff(false)) say(Text::Get(IDS_NO_AGENT));
+                if (!turnOff(false)) say(Text::Get(IDS_NO_AGENT));
                 break;
             case WAIT_OBJECT_0 + kPicture: saveFrame(); break;
             case WAIT_OBJECT_0 + kPace:
@@ -550,6 +586,11 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
                 patience = ULLONG_MAX;
                 break;
             case WAIT_TIMEOUT:
+                if (GetTickCount64() >= off) {
+                    off = ULLONG_MAX;
+                    asking.Ask(Question::Cut, given_up.get());
+                    break;
+                }
                 silent = patience < limit;
                 if (silent)
                     if (const auto now_read = ReadsFrom(settings.disks.back()); now_read && now_read != std::exchange(reads, now_read)) {
@@ -570,7 +611,7 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             ++refusedStarts;
             say(Text::Get(IDS_LOG_CHANNEL_REFUSED));
             if (auto ended = end(); !ended) say(ended.error());
-            for (Pci::Device* device : devices) device->PowerOff();
+            powerOff();
             continue;
         }
         refusedStarts = 0;
@@ -587,19 +628,30 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
             say(Text::Get(IDS_LOG_RESTART_LOOP));
             again = false;
         }
-        if (!again) saveFrame();
+        if (again && leaves()) {
+            outcome.again = true;
+            again = false;
+        }
+        if (!again && !leaves()) saveFrame();
         // A machine that ended by itself has nothing left to terminate.
         if (auto ended = end(); !ended && outcome.end != Outcome::End::Guest) say(ended.error());
         if (!again && settings.trouble)
             if (const std::wstring why = settings.trouble(); !why.empty()) return Fail(Text::Format(IDS_ERR_LOADER, why));
         if (!again && shortRuns == kShortRuns)
             if (const std::wstring why = serial.panic(); !why.empty()) return Fail(Text::Format(IDS_ERR_PANIC, why));
-        for (Pci::Device* device : devices) device->PowerOff();
+        powerOff();
         if (!again) break;
         ++outcome.restarts;
         if (settings.restarting)
             if (auto changed = settings.restarting(); !changed) return Fail(changed.error());
         say(Text::Get(IDS_LOG_RESTARTED));
+    }
+
+    // Nobody waits for the event of a lost card any more, so a fault while a good card is given back ends the process, as any other.
+    // One that came since the last look counts as a loss: its thread stands still, and nothing may wait for it.
+    if (!leaves()) {
+        Journal::Survive(nullptr);
+        if (WaitForSingleObject(news.lost.get(), 0) == WAIT_OBJECT_0) blind = true;
     }
 
     outcome.raised = graphics.raised();
@@ -609,8 +661,24 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     outcome.keysTaken = input.taken();
     outcome.framesPlayed = sound.moved();
     outcome.framesRecorded = microphone.moved();
-    if (desk) desk->Close();
-    outcome.clean = graphics.Release();
+    outcome.again = outcome.again && (outcome.end == Outcome::End::Guest || outcome.end == Outcome::End::Window);
+    if (desk && !leaves()) {
+        desk->Close();
+    } else if (desk) {  // one of its threads may wait for the card as well
+        const auto closed_down = std::make_shared<KernelHandle>(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        std::thread([closed_down, going = desk.get()] {
+            going->Close();
+            SetEvent(closed_down->get());
+        }).detach();
+        if (WaitForSingleObject(closed_down->get(), kCloseMs) != WAIT_OBJECT_0) (void)desk.release();
+    }
+    outcome.lost = leaves();
+    if (outcome.lost) {
+        HidePicture(GetCurrentProcessId());
+        heldGraphics.release()->Abandon();
+        (void)heldMemory.release();
+    }
+    outcome.clean = !outcome.lost && graphics.Release();
     return outcome;
 }
 

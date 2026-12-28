@@ -209,6 +209,7 @@ private:
     std::vector<std::wstring> m_openFirst;  // apps of macOS, once this computer has been examined
     bool m_leaving = false;    // the program ends with macOS
     std::wstring m_stays;      // the program in macOS that did not end, as last told
+    bool m_asksStop = false;   // whether to turn macOS off: the question is open
     std::optional<Settings::Watch> m_watch;
     std::optional<Setup::Update::Checks> m_checks;
     int m_appsWidth = 0;                // as laid out, 0 while the panel is closed

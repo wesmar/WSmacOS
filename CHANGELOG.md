@@ -2,6 +2,28 @@
 
 When reporting a problem, **Help › Save a report for support** collects the version and everything else that helps.
 
+## 0.2.1
+
+- **Films over the whole monitor, also from the window of a single program.** The full screen of a page, as on YouTube, covers the
+  monitor, sharp and pixel for pixel, and Esc brings the window back to its place. On my Arc 140V each way takes a little more
+  than a second. The screen stays on while a film plays.
+- **macOS and the graphics card share the memory better.** A graphics card without memory of its own keeps its pictures in that of
+  Windows. A 4K film beside a macOS with 12 of 32 GB could leave too little for both, and the picture stood still. WSmacOS now
+  keeps 8 GB free for that, and Windows gives macOS its memory page by page where it has to.
+- **A lost graphics card no longer means a lost macOS.** A driver that starts anew takes the card away from every program. WSmacOS
+  says so, now also when only windows of single programs are there, and **Restart macOS** turns macOS off in order and brings it
+  back with the program that was in front. On my laptop that takes about a minute. A fault inside the driver no longer ends
+  WSmacOS either: only the thread it happened on stops.
+- **Turning off comes to an end.** A program with a question open, as Chrome after its first start, keeps macOS on, as on any Mac.
+  WSmacOS now names it after a minute and offers **Turn off anyway**.
+- **A program of macOS that does not answer can be ended.** When its window does not close, WSmacOS asks after about seven seconds,
+  as Windows does for its own programs.
+- **Smaller things about the windows.** A window that is maximised, restored and maximised again stays maximised, also when it
+  comes from Chrome, which is taller than any screen in its first moment. A new window lies on the monitor as a whole. Short
+  messages of a program, such as "Hold ⌘Q to Quit", lie over its window and not in a window of their own.
+- **Shortcuts and commands reach macOS every time.** A shortcut or `WSmacOS.exe shell` that came and went within a moment could
+  leave the door for the next ones closed until macOS was started again.
+
 ## 0.2.0
 
 - **Programs of macOS in windows of their own on the desktop of Windows.** Open Safari, Notes or Terminal from the Start menu, the

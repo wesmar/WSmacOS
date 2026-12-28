@@ -4,12 +4,15 @@
 #include "support/Config.h"
 #include "support/Handle.h"
 #include <ShlObj.h>
+#include <Shlwapi.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <format>
 #include <fstream>
 #include <functional>
+
+#pragma comment(lib, "shlwapi.lib")
 
 namespace WM::Journal {
 namespace {
@@ -24,6 +27,7 @@ constexpr int kDeepest = 48;
 FileHandle g_file;
 ULONGLONG g_begin = 0;
 LPTOP_LEVEL_EXCEPTION_FILTER g_before = nullptr;
+std::atomic<HANDLE> g_lost = nullptr;
 
 // Each call adds at the end of the file, whoever else writes, and is safe there even when the process falls over.
 void Append(std::string_view text) {
@@ -44,6 +48,39 @@ void AppendPlace(std::string_view before, DWORD64 address) {
     Append({line, std::min<std::size_t>(sizeof line, static_cast<std::size_t>(end.size))});
 }
 
+// The function that called this one.
+void Leave(CONTEXT& context) {
+    DWORD64 base = 0, frame = 0;
+    void* handler = nullptr;
+    if (const auto function = RtlLookupFunctionEntry(context.Rip, &base, nullptr)) {
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handler, &frame, nullptr);
+    } else {  // a function that calls none has only its return address on the stack
+        context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+        context.Rsp += sizeof(DWORD64);
+    }
+}
+
+// Windows keeps the drivers of graphics cards in a folder of their own.
+bool InDriver(DWORD64 address) {
+    void* module = nullptr;
+    wchar_t path[MAX_PATH]{};
+    RtlPcToFileHeader(reinterpret_cast<void*>(address), &module);
+    return module && GetModuleFileNameW(static_cast<HMODULE>(module), path, MAX_PATH) && StrStrIW(path, L"\\DriverStore\\");
+}
+
+// Not where the heap may be locked, which everything else needs: then the fault lies in ntdll.
+bool OfDriver(const EXCEPTION_POINTERS& what) {
+    const DWORD code = what.ExceptionRecord->ExceptionCode;
+    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_IN_PAGE_ERROR && code != EXCEPTION_ILLEGAL_INSTRUCTION) return false;
+    CONTEXT context = *what.ContextRecord;
+    if (InDriver(context.Rip)) return true;
+    void *here = nullptr, *ntdll = GetModuleHandleW(L"ntdll.dll");
+    RtlPcToFileHeader(reinterpret_cast<void*>(context.Rip), &here);
+    if (!here || here == ntdll) return false;
+    Leave(context);  // from copying memory, say
+    return InDriver(context.Rip);
+}
+
 LONG WINAPI OnCrash(EXCEPTION_POINTERS* what) {
     static std::atomic<bool> told = false;
     if (!told.exchange(true)) {
@@ -53,15 +90,13 @@ LONG WINAPI OnCrash(EXCEPTION_POINTERS* what) {
         CONTEXT context = *what->ContextRecord;
         for (int depth = 0; depth < kDeepest && context.Rip; ++depth) {
             AppendPlace("  ", context.Rip);
-            DWORD64 base = 0, frame = 0;
-            void* handler = nullptr;
-            if (const auto function = RtlLookupFunctionEntry(context.Rip, &base, nullptr)) {
-                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handler, &frame, nullptr);
-            } else {  // a function that calls none has only its return address on the stack
-                context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
-                context.Rsp += sizeof(DWORD64);
-            }
+            Leave(context);
         }
+    }
+    if (const HANDLE lost = g_lost; lost && OfDriver(*what)) {
+        Append("In the driver of the graphics card: this thread stops, the others go on\r\n");
+        SetEvent(lost);
+        Sleep(INFINITE);
     }
     return g_before ? g_before(what) : EXCEPTION_CONTINUE_SEARCH;
 }
@@ -140,5 +175,7 @@ void Write(std::wstring_view line) {
 }
 
 void Close() { Write(FromUtf8(kGoodEnd)); }
+
+void Survive(HANDLE lost) { g_lost = lost; }
 
 }  // namespace WM::Journal

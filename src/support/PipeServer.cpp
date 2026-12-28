@@ -34,12 +34,15 @@ bool PipeServer::Finish(BOOL started, OVERLAPPED& request, DWORD& bytes) const {
 }
 
 bool PipeServer::Accept() const {
-    if (WaitForSingleObject(m_end.get(), 0) != WAIT_TIMEOUT) return false;
-    OVERLAPPED request{};
-    request.hEvent = m_heard.get();
-    DWORD bytes = 0;
-    const BOOL connected = ConnectNamedPipe(m_pipe.get(), &request);
-    return (!connected && GetLastError() == ERROR_PIPE_CONNECTED) || Finish(connected, request, bytes);
+    while (WaitForSingleObject(m_end.get(), 0) == WAIT_TIMEOUT) {
+        OVERLAPPED request{};
+        request.hEvent = m_heard.get();
+        DWORD bytes = 0;
+        const BOOL connected = ConnectNamedPipe(m_pipe.get(), &request);
+        if (connected || GetLastError() != ERROR_NO_DATA) return (!connected && GetLastError() == ERROR_PIPE_CONNECTED) || Finish(connected, request, bytes);
+        if (!DisconnectNamedPipe(m_pipe.get())) return false;  // that client came and went before it was let in: the next one
+    }
+    return false;
 }
 
 DWORD PipeServer::Read(std::span<std::byte> data) const {

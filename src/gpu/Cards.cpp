@@ -4,6 +4,10 @@
 #include "support/Handle.h"
 #include "support/Child.h"
 #include "support/Text.h"
+#include <dxgi.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <format>
 #include <ranges>
 #include <thread>
 
@@ -59,6 +63,19 @@ Result<std::string> DescribeCards(const std::wstring& path) {
 void Choose(const std::wstring& id) {
     // The name is Mesa's, the library reads it on every system.
     if (!id.empty()) SetEnvironmentVariableW(L"MESA_VK_DEVICE_SELECT", id.c_str());
+}
+
+std::uint64_t OwnMemoryMb(const std::wstring& id) {
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return 0;
+    std::uint64_t most = 0;
+    Microsoft::WRL::ComPtr<IDXGIAdapter1> card;
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, card.ReleaseAndGetAddressOf())); ++i) {
+        DXGI_ADAPTER_DESC1 facts{};
+        if (FAILED(card->GetDesc1(&facts)) || facts.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+        if (id.empty() || id == std::format(L"{:04x}:{:04x}", facts.VendorId, facts.DeviceId)) most = std::max<std::uint64_t>(most, facts.DedicatedVideoMemory >> 20);
+    }
+    return most;
 }
 
 }  // namespace WM::Gpu

@@ -261,6 +261,7 @@ struct Pictures::Surface {
     UINT roomWidth = 0, roomHeight = 0;  // of both
     ComPtr<IDCompositionTarget> place, around;
     ComPtr<IDCompositionVisual> visual, shade;
+    D2D1_SIZE_F scale{1, 1};  // of the visual
     ComPtr<IDXGISwapChain1> chain;
     UINT width = 0, height = 0;                    // of the chain
     ComPtr<ID3D11ShaderResourceView> edge;         // `frame` as a texture
@@ -532,6 +533,14 @@ HRESULT Pictures::Draw(const Look& look, Surface& surface) const {
         hr = surface.chain->ResizeBuffers(0, look.width, look.height, DXGI_FORMAT_UNKNOWN, 0);
         if (FAILED(hr)) return hr;
         surface.width = look.width, surface.height = look.height;
+    }
+    D2D1_SIZE_F scale{1, 1};
+    if (RECT all; look.stretched && GetClientRect(look.window, &all) && all.right && all.bottom) scale = {static_cast<float>(all.right) / static_cast<float>(look.width), static_cast<float>(all.bottom) / static_cast<float>(look.height)};
+    if (scale.width != surface.scale.width || scale.height != surface.scale.height) {
+        hr = surface.visual->SetTransform(D2D1::Matrix3x2F::Scale(scale));
+        if (SUCCEEDED(hr)) hr = m_card->composition->Commit();
+        if (FAILED(hr)) return hr;
+        surface.scale = scale;
     }
     ComPtr<ID3D11Texture2D> back;
     ComPtr<ID3D11RenderTargetView> onto;

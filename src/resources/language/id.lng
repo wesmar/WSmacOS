@@ -113,6 +113,9 @@
 14000=Ubah
 14001=Matikan
 14006=Putuskan daya
+18069=Mulai ulang macOS
+18072=Akhiri
+18073=Tetap matikan
 14008=Hentikan
 14007=Donasi
 14002=Jalankan
@@ -182,8 +185,10 @@
 14090=Kata sandi harus terdiri dari minimal {} karakter.
 14091=Kedua kata sandi berbeda.
 14092=Kartu grafis berhenti bekerja
-14093=Gambar membeku, tetapi macOS masih berjalan dan tidak ada yang hilang. Matikan macOS, pekerjaannya akan disimpan, lalu jalankan lagi.
+14093=Gambar membeku, tetapi macOS masih berjalan. macOS akan dimatikan seperti biasa sehingga berkas Anda tetap aman, lalu langsung dijalankan lagi.
 14094=gambar membeku
+18070={} tidak merespons
+18071=Mungkin masih sibuk. Jika diakhiri sekarang, yang belum Anda simpan di dalamnya akan hilang.
 14095=Ctrl+Alt+Win melepaskan papan tik
 14096=Ctrl+Alt+Win melepaskan tetikus
 14097=Ctrl+Alt+Win melepaskan papan tik dan tetikus
@@ -307,7 +312,7 @@
 17004=macOS tetap berjalan. Klik kanan ikon ini untuk melihat semua yang dapat Anda lakukan; ikon hilang saat macOS mati.
 17005=macOS tetap menyala: {} belum ditutup.
 17006=macOS tetap menyala
-17007={} belum ditutup. Mungkin ada pertanyaan di jendela macOS.
+17007=Mungkin ada pertanyaan di jendelanya. Jika macOS tetap dimatikan, yang belum Anda simpan di dalamnya akan hilang.
 17008=macOS mengalami kegagalan saat dimatikan. macOS tetap mati.
 17010=Pilih folder yang boleh dilihat macOS
 17011=macOS melihat perubahan folder bersama

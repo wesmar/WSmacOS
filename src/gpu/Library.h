@@ -34,6 +34,7 @@ struct Library {
     decltype(&rvg_gpus) cards = nullptr;  // ours
     decltype(&rvg_graphics_device_scanouts_open) secondOpen = nullptr;
     decltype(&rvg_graphics_device_set_display_connected) plug = nullptr;
+    decltype(&rvg_graphics_device_set_display_sizes) sizes = nullptr;  // ours
     // Ours: parts of a display drawn into textures of Direct3D 11, and the pointer over them.
     decltype(&rvg_graphics_device_watch) watch = nullptr;
     decltype(&rvg_graphics_device_cut_target) target = nullptr;

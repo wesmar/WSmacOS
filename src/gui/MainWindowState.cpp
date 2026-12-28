@@ -510,12 +510,14 @@ void MainWindow::StopMachine(bool leave) {
     spec.message = Text::Get(installing ? IDS_BREAK_MESSAGE : IDS_STOP_MESSAGE);
     spec.ok = Text::Get(installing ? IDS_BTN_BREAK : IDS_BTN_STOP);
     if (!installing) spec.extra = Text::Get(IDS_BTN_CUT);
+    m_asksStop = true;
     const int answer = RunDialog(m_hwnd, spec).button;
-    if (!answer) return;
+    m_asksStop = false;
     if (!m_machine.running()) {  // macOS was faster than the answer
         if (leave) DestroyWindow(m_hwnd);
         return;
     }
+    if (!answer) return;
     m_leaving = leave;
     const bool cut = installing || answer == 2;
     m_machine.Stop(cut);
@@ -523,11 +525,13 @@ void MainWindow::StopMachine(bool leave) {
 }
 
 void MainWindow::OnMachineEnded() {
+    if (const HWND question = GetWindow(m_hwnd, GW_ENABLEDPOPUP); m_asksStop && question && question != m_hwnd) PostMessageW(question, WM_CLOSE, 0, 0);  // answered by itself
     if (const DWORD code = m_machine.code(); code >= 0x8000'0000u) {  // it had no chance to say anything
         std::wstring why = Text::Format(IDS_ERR_CRASHED, code);
         SetStatus(Level::Error, why);
         Log(Level::Error, std::move(why));
     }
+    const bool again = m_machine.code() == Cli::kAgain;
     const bool installing = Installing(), failed = m_statusLevel == Level::Error;  // its last line said why
     if (failed) Log(Level::Info, Text::Get(IDS_REPORT_HINT));
     m_machine.Forget();
@@ -541,6 +545,7 @@ void MainWindow::OnMachineEnded() {
     if (!failed && errand) SetStatus(Level::Success, errand == IDS_MOVE_DOING ? Text::Format(IDS_MOVE_DONE, m_store.folder().wstring()) : Text::Get(IDS_UPDATE_STARTED));
     UpdateTray();
     if (installing && m_installed && !m_leaving && Can(CmdStart)) return StartMachine();  // what the user waits for
+    if (again && !m_leaving && Can(CmdStart)) return StartMachine(false, Settings::Read(Cli::kAgainSetting));  // the same
     const bool hidden = !IsWindowVisible(m_hwnd);
     if (failed && (hidden || m_leaving)) Reveal();  // with the reason
     else if (hidden || m_leaving) DestroyWindow(m_hwnd);
@@ -555,7 +560,6 @@ void MainWindow::OnStays() {
     m_leaving = false;
     if (m_stays == Vmm::kCancelled) return StatusFromState();
     SetStatus(Level::Warning, Text::Format(IDS_STAYS, m_stays));
-    if (!IsWindowVisible(m_hwnd)) m_tray.Notify(Text::Get(IDS_STAYS_TITLE), Text::Format(IDS_STAYS_TEXT, m_stays));
 }
 
 AppsPanel::Hooks MainWindow::AppsHooks() {

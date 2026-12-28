@@ -67,6 +67,8 @@ public:
     void Expect(const std::wstring& app);
     // Opens an application, by its identifier. Its windows are shown here from now on, until macOS ends.
     void Show(std::wstring app);
+    // The application whose window was in front last; empty: there was none.
+    [[nodiscard]] std::wstring Front();
 
 private:
     struct View;
@@ -76,6 +78,7 @@ private:
     bool Person();
     Result<> Serve();
     void Say(const Json::Object& what);
+    void OfferMonitors();
 
     // The thread of the windows.
     void Run(HANDLE ready);
@@ -85,6 +88,7 @@ private:
     void Take(const Json::Value& state);
     void Make(View& view);
     [[nodiscard]] HWND OwnerOf(const View& view) const;
+    [[nodiscard]] HMONITOR MonitorOf(std::uint64_t process) const;
     void Belong(View& view);
     void Stack();
     [[nodiscard]] bool Palette(HWND window) const;
@@ -92,6 +96,7 @@ private:
     [[nodiscard]] static Place PlaceOf(HWND window);
     void Hang(View& view);         // a popup, where macOS has it
     void Fit(View& view);          // the window here gets the size of that in macOS
+    void Cover(View& view, bool covers);  // the whole monitor, for the full screen of macOS, and back to its place
     void Ask(View& view, int width, int height);
     void Picture(const View& view);
     void Surround(View& view);     // its shadow, in a window of its own that lies around it
@@ -99,6 +104,7 @@ private:
     void Menus();
     [[nodiscard]] bool Hanging() const;
     void Zoom(View& view);
+    void AskToEnd(std::uint32_t id);  // the application of this window, which does not answer
     [[nodiscard]] static std::wstring ShapeOf(const View& view);
     [[nodiscard]] std::shared_ptr<const Frame> FrameOf(const View& view) const;
     // Has macOS put sheets under the next window whose edge is not known yet, and looks at it.
@@ -119,11 +125,13 @@ private:
     const Mac m_mac;
     LogFn m_log;
     KernelHandle m_end, m_wanted;
-    std::mutex m_lock;                 // of the next four
+    std::mutex m_lock;                 // of the next seven
     std::deque<std::wstring> m_opens;  // applications that wait for the helper
+    std::wstring m_frontApp;
     std::set<std::wstring> m_apps, m_awaited;  // those with windows here, and those that have been asked for one
     std::deque<Json::Value> m_news;    // of macOS, for the thread of the windows
     Guest::Stream* m_stream = nullptr;
+    std::vector<RvgDisplayCoord> m_sizes;  // of the monitors, as macOS knows them
     HWND m_messages = nullptr;         // set before anybody else asks for it
 
     // Of the thread of the windows:
@@ -138,7 +146,9 @@ private:
     ULONGLONG m_claimedAt = 0;
     std::set<std::uint32_t> m_minimized;  // by macOS
     bool m_fitting = false;  // the size is that of macOS already
+    bool m_asks = false;     // there is a question about an application that does not answer
     SIZE m_room{};           // of the second display
+    SIZE m_fit{};            // the monitor whose size macOS was asked to give it; none: all it can have
     double m_scale = 1;      // its pixels in a point
     std::uint32_t m_front = 0;  // the front window of macOS
     HWND m_active = nullptr;    // that of Windows, when it is one of these
