@@ -65,7 +65,8 @@ Examined Examine() {
         examined.cards = std::move(*cards);
         const auto chosen = std::ranges::find_if(examined.cards, &Gpu::Card::chosen);
         if (chosen != examined.cards.end())
-            add(chosen->processor ? Level::Warning : Level::Success, IDS_CHECK_GRAPHICS, chosen->processor ? Text::Format(IDS_CHECK_NO_CARD, chosen->name) : Text::Format(IDS_CHECK_CARD, chosen->name, chosen->vulkan));
+            add(chosen->processor ? Level::Warning : Level::Success, IDS_CHECK_GRAPHICS,
+                chosen->processor ? Text::Format(IDS_CHECK_NO_CARD, chosen->name) : Text::Format(IDS_CHECK_CARD, chosen->name, chosen->vulkan));
         else if (examined.cards.empty() || examined.cards.front().lacks.empty()) add(Level::Error, IDS_CHECK_GRAPHICS, Text::Get(IDS_CHECK_NO_DRIVER));
         else add(Level::Error, IDS_CHECK_GRAPHICS, Text::Format(IDS_CHECK_OLD_DRIVER, examined.cards.front().name, examined.cards.front().lacks.front()));
     } else {
@@ -75,8 +76,10 @@ Examined Examine() {
     const bool hypervisor = (Cpuid(1)[2] & (1 << 31)) != 0;
     yes(hypervisor, IDS_CHECK_HYPERVISOR, IDS_CHECK_RUNNING, IDS_CHECK_NO_HYPERVISOR);
     // Its service creates the machine, its library lets our devices into it.
-    yes(ServiceInstalled(L"vmcompute") && Exports(L"vmdevicehost.dll", "HdvInitializeDeviceHostEx") && Exports(L"vmdevicehost.dll", "HdvCreateSectionBackedMmioRange"),
+    yes(ServiceInstalled(L"vmcompute") && Exports(L"vmdevicehost.dll", "HdvInitializeDeviceHostEx") &&
+            Exports(L"vmdevicehost.dll", "HdvCreateSectionBackedMmioRange"),
         IDS_CHECK_PLATFORM, IDS_CHECK_PRESENT, IDS_CHECK_ENABLE_PLATFORM);
+    if (const std::wstring slow = SlowAdapter(); !slow.empty()) add(Level::Warning, IDS_CHECK_NETWORK, Text::Format(IDS_CHECK_SLOW_NETWORK, slow));
     return examined;
 }
 

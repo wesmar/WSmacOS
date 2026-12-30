@@ -61,7 +61,10 @@ public:
 
     std::vector<BYTE> PowerOn() override {
         if (m_card && SCardReconnect(m_card, SCARD_SHARE_SHARED, kBothProtocols, SCARD_RESET_CARD, &m_protocol) != SCARD_S_SUCCESS) PowerOff();
-        if (!m_card && SCardConnectW(m_context.value, m_name.c_str(), SCARD_SHARE_SHARED, kBothProtocols, &m_card, &m_protocol) != SCARD_S_SUCCESS) return m_card = 0, std::vector<BYTE>{};
+        if (!m_card && SCardConnectW(m_context.value, m_name.c_str(), SCARD_SHARE_SHARED, kBothProtocols, &m_card, &m_protocol) != SCARD_S_SUCCESS) {
+            m_card = 0;
+            return std::vector<BYTE>{};
+        }
         std::vector<BYTE> hello(33);
         DWORD size = static_cast<DWORD>(hello.size());
         if (SCardGetAttrib(m_card, SCARD_ATTR_ATR_STRING, hello.data(), &size) != SCARD_S_SUCCESS) size = 0;
@@ -80,7 +83,8 @@ private:
         std::vector<BYTE> answer(kMostAnswer);
         DWORD size = static_cast<DWORD>(answer.size());
         const auto* protocol = m_protocol == SCARD_PROTOCOL_T1 ? SCARD_PCI_T1 : SCARD_PCI_T0;
-        if (!m_card || SCardTransmit(m_card, protocol, command.data(), static_cast<DWORD>(command.size()), nullptr, answer.data(), &size) != SCARD_S_SUCCESS) return std::nullopt;
+        if (!m_card || SCardTransmit(m_card, protocol, command.data(), static_cast<DWORD>(command.size()), nullptr, answer.data(), &size) != SCARD_S_SUCCESS)
+            return std::nullopt;
         answer.resize(size);
         return answer;
     }

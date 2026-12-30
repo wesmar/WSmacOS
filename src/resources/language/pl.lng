@@ -45,6 +45,8 @@
 13016={} nie ma {}: zainstaluj najnowszy sterownik ze strony producenta karty
 13017=jej sterownik zawodzi: zainstaluj najnowszy ze strony producenta karty
 13018=procesor ARM. macOS 26 dla Intela wymaga procesora Intel lub AMD, więc na tym komputerze nie zadziała
+13019=Sieć
+13020=macOS mógłby wysyłać szybciej: włącz „Large Send Offload” w ustawieniach karty „{}”
 
 # General
 10003=OK
@@ -396,3 +398,12 @@
 18066=macOS jako dysk w Windows
 18067=Pliki macOS są w Windows jako dysk {}
 18068=macOS nie stał się dyskiem w Windows: {}
+18074=Pełny ekran
+18075=Mam własnego Maca…
+18076=Numery Twojego Maca
+18077=Tylko jeśli masz własnego Maca i chcesz, żeby ten macOS miał jego numery. Pomiń to, czego nie znasz, albo wszystko: macOS dostanie wtedy numery, których nie ma żaden inny Mac. iMessage i FaceTime mogą się z nimi nie aktywować. Decyduje o tym Apple, także przy numerach Twojego Maca.
+18078=Numer seryjny
+18079=Numer seryjny płyty głównej (MLB)
+18080=UUID (system-id)
+18081=Adres karty sieciowej (en0)
+18082=Żaden Mac nie ma takiego numeru: {}

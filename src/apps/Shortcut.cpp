@@ -24,7 +24,8 @@ constexpr std::wstring_view kOpen = L"open-app --start ";
 constexpr wchar_t kInStart[] = L"AppsInStart", kIconUri[] = L"IconUri";
 constexpr std::wstring_view kIds = L"WSmacOS.App.";
 const std::wstring kIdFolder = L"Software\\Classes\\AppUserModelId\\";
-constexpr std::wstring_view kOfTheDesktop[]{L"com.apple.apps.launcher", L"com.apple.launchpad.launcher", L"com.apple.exposelauncher"};  // they have no window, only the desktop of macOS shows them
+constexpr std::wstring_view kOfTheDesktop[]{
+    L"com.apple.apps.launcher", L"com.apple.launchpad.launcher", L"com.apple.exposelauncher"};  // they have no window, only the desktop of macOS shows them
 
 // The name as a file of Windows may have it.
 std::wstring FileName(std::wstring name) {
@@ -47,11 +48,14 @@ void OnEach(const std::vector<fs::path>& files, const VisitFn& visit, bool anywh
         ComPtr<IShellLinkW> link;
         ComPtr<IPersistFile> saved;
         wchar_t program[1024]{}, arguments[INFOTIPSIZE]{};
-        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) || FAILED(link.As(&saved)) || FAILED(saved->Load(file.c_str(), STGM_READWRITE)) ||
-            link->GetPath(program, static_cast<int>(std::size(program)), nullptr, 0) != S_OK || FAILED(link->GetArguments(arguments, static_cast<int>(std::size(arguments)))))
+        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) || FAILED(link.As(&saved)) ||
+            FAILED(saved->Load(file.c_str(), STGM_READWRITE)) || link->GetPath(program, static_cast<int>(std::size(program)), nullptr, 0) != S_OK ||
+            FAILED(link->GetArguments(arguments, static_cast<int>(std::size(arguments)))))
             continue;
         const fs::path self = ModulePath();
-        if ((SamePath(program, self) || (anywhere && SamePath(fs::path(program).filename(), self.filename()))) && std::wstring_view(arguments).starts_with(kOpen)) visit(file, *link.Get(), *saved.Get());
+        if ((SamePath(program, self) || (anywhere && SamePath(fs::path(program).filename(), self.filename()))) &&
+            std::wstring_view(arguments).starts_with(kOpen))
+            visit(file, *link.Get(), *saved.Get());
     }
 }
 
@@ -87,7 +91,8 @@ void OnEachIdentity(const std::function<void(HKEY, const wchar_t*)>& visit) {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, kIdFolder.c_str(), 0, KEY_READ | KEY_WRITE | DELETE, ids.put()) != ERROR_SUCCESS) return;
     std::vector<std::wstring> names;
     wchar_t name[256];
-    for (DWORD i = 0, size = std::size(name); RegEnumKeyExW(ids.get(), i, name, &size, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS; ++i, size = std::size(name))
+    for (DWORD i = 0, size = std::size(name); RegEnumKeyExW(ids.get(), i, name, &size, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+         ++i, size = std::size(name))
         if (std::wstring_view(name).starts_with(kIds)) names.emplace_back(name);
     for (const std::wstring& one : names) visit(ids.get(), one.c_str());
 }
@@ -131,7 +136,9 @@ std::wstring TaskbarId(std::wstring_view app) { return std::wstring(kIds).append
 
 std::wstring Introduce(const App& app) {
     const std::wstring id = TaskbarId(app.id), key = kIdFolder + id, icon = app.icon.wstring();
-    const auto say = [&](const wchar_t* name, const std::wstring& value) { RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), name, REG_SZ, value.c_str(), static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))); };
+    const auto say = [&](const wchar_t* name, const std::wstring& value) {
+        RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), name, REG_SZ, value.c_str(), static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    };
     say(L"DisplayName", app.name);
     say(L"IconBackgroundColor", L"00000000");  // the icons of macOS bring their own shape
     if (!icon.empty()) say(kIconUri, icon);
@@ -149,13 +156,15 @@ void ListInStart(const std::vector<App>& apps) {
     const fs::path folder = StartFolder();
     if (folder.empty()) return;
     std::map<std::wstring, std::pair<fs::path, const App*>> wanted;  // by the name of the file in small letters, as Windows compares them
-    const auto lower = [](std::wstring name) { return CharLowerBuffW(name.data(), static_cast<DWORD>(name.size())), name; };
+    const auto lower = [](std::wstring name) { CharLowerBuffW(name.data(), static_cast<DWORD>(name.size())); return name; };
     if (InStart())
         for (const App& app : apps) {
             if (std::ranges::contains(kOfTheDesktop, std::wstring_view(app.id))) continue;
             // Windows may have a calculator, or the same browser, of its own.
             for (const std::wstring& of : {std::wstring(L"macOS"), app.id})
-                if (const std::wstring name = FileName(std::format(L"{} ({})", app.name, of)) + L".lnk"; wanted.try_emplace(lower(name), folder / name, &app).second) break;
+                if (const std::wstring name = FileName(std::format(L"{} ({})", app.name, of)) + L".lnk";
+                    wanted.try_emplace(lower(name), folder / name, &app).second)
+                    break;
         }
     std::error_code ignored;
     std::vector<fs::path> files, gone;
@@ -165,7 +174,9 @@ void ListInStart(const std::vector<App>& apps) {
         if (found == wanted.end()) return gone.push_back(file);
         wchar_t program[1024]{}, arguments[INFOTIPSIZE]{}, icon[1024]{};
         int index = 0;
-        const bool same = SUCCEEDED(link.GetPath(program, static_cast<int>(std::size(program)), nullptr, 0)) && SamePath(program, ModulePath()) && SUCCEEDED(link.GetArguments(arguments, static_cast<int>(std::size(arguments)))) && std::wstring(kOpen) + found->second.second->id == arguments &&
+        const bool same = SUCCEEDED(link.GetPath(program, static_cast<int>(std::size(program)), nullptr, 0)) && SamePath(program, ModulePath()) &&
+                          SUCCEEDED(link.GetArguments(arguments, static_cast<int>(std::size(arguments)))) &&
+                          std::wstring(kOpen) + found->second.second->id == arguments &&
                           SUCCEEDED(link.GetIconLocation(icon, static_cast<int>(std::size(icon)), &index)) && IconFile(*found->second.second) == icon;
         if (same) wanted.erase(found);
     }, true);
@@ -198,7 +209,8 @@ void RepointShortcuts(const fs::path& from, const fs::path& to) {
         wchar_t icon[1024]{};
         DWORD size = sizeof icon;
         if (RegGetValueW(ids, name, kIconUri, RRF_RT_REG_SZ, nullptr, icon, &size) != ERROR_SUCCESS) return;
-        if (const std::wstring now = moved(icon).wstring(); !now.empty()) RegSetKeyValueW(ids, name, kIconUri, REG_SZ, now.c_str(), static_cast<DWORD>((now.size() + 1) * sizeof(wchar_t)));
+        if (const std::wstring now = moved(icon).wstring(); !now.empty())
+            RegSetKeyValueW(ids, name, kIconUri, REG_SZ, now.c_str(), static_cast<DWORD>((now.size() + 1) * sizeof(wchar_t)));
     });
 }
 

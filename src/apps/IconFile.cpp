@@ -36,9 +36,10 @@ std::string Png(IWICImagingFactory& wic, const Image::Picture& picture, UINT siz
     ComPtr<IWICBitmapEncoder> encoder;
     ComPtr<IWICBitmapFrameEncode> frame;
     WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
-    if (!scaled || FAILED(Image::SourceOf(wic, *scaled, &source)) || FAILED(WICConvertBitmapSource(format, source.Get(), &plain)) || FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
-        FAILED(wic.CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) || FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
-        FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(size, size)) || FAILED(frame->SetPixelFormat(&format)) ||
+    if (!scaled || FAILED(Image::SourceOf(wic, *scaled, &source)) || FAILED(WICConvertBitmapSource(format, source.Get(), &plain)) ||
+        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) || FAILED(wic.CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
+        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) || FAILED(encoder->CreateNewFrame(&frame, nullptr)) ||
+        FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(size, size)) || FAILED(frame->SetPixelFormat(&format)) ||
         FAILED(frame->WriteSource(plain.Get(), nullptr)) || FAILED(frame->Commit()) || FAILED(encoder->Commit()))
         return {};
     STATSTG facts{};
@@ -71,17 +72,25 @@ bool WriteIcon(const std::filesystem::path& png, const std::filesystem::path& ic
         const std::string one = Png(*wic.Get(), picture, size);
         if (one.empty()) return false;
         const auto edge = static_cast<std::uint8_t>(size);  // 0 stands for 256
-        entries.push_back({.width = edge, .height = edge, .size = static_cast<std::uint32_t>(one.size()), .offset = static_cast<std::uint32_t>(6 + std::size(kSizes) * sizeof(Entry) + pictures.size())});
+        entries.push_back(
+            {.width = edge,
+             .height = edge,
+             .size = static_cast<std::uint32_t>(one.size()),
+             .offset = static_cast<std::uint32_t>(6 + std::size(kSizes) * sizeof(Entry) + pictures.size())});
         pictures += one;
     }
     const std::uint16_t head[]{0, 1, static_cast<std::uint16_t>(std::size(kSizes))};
     std::error_code ignored;
     const bool before = std::filesystem::exists(icon, ignored);
     std::ofstream out(icon, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(head), sizeof head).write(reinterpret_cast<const char*>(entries.data()), static_cast<std::streamsize>(entries.size() * sizeof(Entry)));
+    out.write(reinterpret_cast<const char*>(head), sizeof head)
+        .write(reinterpret_cast<const char*>(entries.data()), static_cast<std::streamsize>(entries.size() * sizeof(Entry)));
     out.write(pictures.data(), static_cast<std::streamsize>(pictures.size()));
     out.close();
-    if (!out) return std::filesystem::remove(icon, ignored), false;
+    if (!out) {
+        std::filesystem::remove(icon, ignored);
+        return false;
+    }
     if (before) SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, icon.c_str(), nullptr);
     return true;
 }

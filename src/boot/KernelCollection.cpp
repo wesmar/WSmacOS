@@ -30,7 +30,8 @@ std::string_view ValueOf(std::string_view list, std::string_view key) {
     return list.substr(inner + 1, to - inner - 1);
 }
 
-std::vector<const Module*> NeededBy(std::string_view information, Collection& collection, const std::map<std::string, std::unique_ptr<LinkedKext>, std::less<>>& added) {
+std::vector<const Module*> NeededBy(
+    std::string_view information, Collection& collection, const std::map<std::string, std::unique_ptr<LinkedKext>, std::less<>>& added) {
     std::vector<const Module*> needed{collection.Find(kKernel)};
     std::string_view libraries = ValueOf(information, "OSBundleLibraries_x86_64");
     if (libraries.empty()) libraries = ValueOf(information, "OSBundleLibraries");
@@ -50,8 +51,13 @@ std::string Describe(const Kext& kext, const LinkedKext& linked) {
     if (from == std::string::npos || to == std::string::npos || to < from) throw Corrupt{L"its Info.plist is damaged"};
     std::string text = kext.information.substr(from, to - from);
     std::erase(text, '\r');  // the kernel does not know the line ends of Windows
-    const auto number = [&](std::string_view key, std::uint64_t value) { std::format_to(std::back_inserter(text), "<key>{}</key><integer size=\"64\">{:#x}</integer>", key, value); };
-    std::format_to(std::back_inserter(text), "<key>_PrelinkBundlePath</key><string>/Library/Extensions/{0}.kext</string><key>_PrelinkExecutableRelativePath</key><string>Contents/MacOS/{0}</string>", kext.name);
+    const auto number = [&](std::string_view key, std::uint64_t value) {
+        std::format_to(std::back_inserter(text), "<key>{}</key><integer size=\"64\">{:#x}</integer>", key, value);
+    };
+    std::format_to(
+        std::back_inserter(text),
+        "<key>_PrelinkBundlePath</key><string>/Library/Extensions/{0}.kext</string><key>_PrelinkExecutableRelativePath</key><string>Contents/MacOS/{0}</string>",
+        kext.name);
     number("_PrelinkExecutableSourceAddr", linked.address());
     number("_PrelinkExecutableLoadAddr", linked.address());
     number("_PrelinkExecutableSize", linked.image().size());
@@ -78,8 +84,15 @@ std::size_t EndOfList(std::string_view text) {
 }
 
 // One chain for each page of the kexts, in the order of the addresses.
-void WriteLinks(const Writer& out, const std::vector<const LinkedKext*>& kexts, std::uint64_t header, std::uint64_t table, std::uint32_t firstKext, std::uint32_t pages) {
-    const FixupSegment head{.bytes = kFixupSegmentBytes + pages * 2, .pageSize = kPage, .format = kKernelCacheX64, .offset = kexts.front()->address() - header, .mostValid = 0, .pages = static_cast<std::uint16_t>(pages)};
+void WriteLinks(
+    const Writer& out, const std::vector<const LinkedKext*>& kexts, std::uint64_t header, std::uint64_t table, std::uint32_t firstKext, std::uint32_t pages) {
+    const FixupSegment head{
+        .bytes = kFixupSegmentBytes + pages * 2,
+        .pageSize = kPage,
+        .format = kKernelCacheX64,
+        .offset = kexts.front()->address() - header,
+        .mostValid = 0,
+        .pages = static_cast<std::uint16_t>(pages)};
     std::memcpy(out.Part(table, kFixupSegmentBytes).data(), &head, kFixupSegmentBytes);
     for (std::uint32_t page = 0; page < pages; ++page) out.Put(table + kFixupSegmentBytes + page * 2, kNoFixup);
     for (const LinkedKext* kext : kexts) {
@@ -106,7 +119,8 @@ Result<std::vector<std::uint8_t>> AddKexts(std::span<const std::uint8_t> origina
         const std::uint64_t linkEnd = link.segment.address + link.segment.size;
         for (const Known& one : collection.segments())
             if (one.segment.address + one.segment.size > linkEnd) throw Corrupt{L"its last segment is not __LINKEDIT"};
-        if (link.segment.offset + link.segment.fileSize != original.size() || link.segment.size != link.segment.fileSize || original.size() % kPage || info.segment.sections != 1)
+        if (link.segment.offset + link.segment.fileSize != original.size() || link.segment.size != link.segment.fileSize || original.size() % kPage ||
+            info.segment.sections != 1)
             throw Corrupt{L"its parts are not where they are expected"};
 
         // Apple's file as it is, the pages of our pointers, the kexts, the description of everything.
@@ -131,13 +145,20 @@ Result<std::vector<std::uint8_t>> AddKexts(std::span<const std::uint8_t> origina
             current = &kext;
             const std::string id{ValueOf(kext.information, "CFBundleIdentifier")};
             if (id.empty()) throw Corrupt{L"its Info.plist has no identifier"};
-            auto linked = std::make_unique<LinkedKext>(Reader{kext.program}, firstAddress + taken, static_cast<std::uint32_t>(firstKext + taken), NeededBy(kext.information, collection, added));
+            auto linked = std::make_unique<LinkedKext>(
+                Reader{kext.program}, firstAddress + taken, static_cast<std::uint32_t>(firstKext + taken), NeededBy(kext.information, collection, added));
             taken += linked->image().size();
             list += Describe(kext, *linked);
             const std::size_t bytes = (sizeof(FileSetEntry) + id.size() + 8) & ~std::size_t{7}, at = entries.size();
             entries.resize(at + bytes);
             const Writer entry{std::span{entries}.subspan(at)};
-            entry.Put(0, FileSetEntry{.type = kFileSetEntry, .bytes = static_cast<std::uint32_t>(bytes), .address = linked->address(), .offset = linked->offset(), .name = sizeof(FileSetEntry)});
+            entry.Put(
+                0, FileSetEntry{
+                       .type = kFileSetEntry,
+                       .bytes = static_cast<std::uint32_t>(bytes),
+                       .address = linked->address(),
+                       .offset = linked->offset(),
+                       .name = sizeof(FileSetEntry)});
             std::memcpy(entry.Part(sizeof(FileSetEntry), id.size()).data(), id.data(), id.size());
             order.push_back(linked.get());
             if (!added.emplace(id, std::move(linked)).second) throw Corrupt{L"it is there twice"};
@@ -176,7 +197,15 @@ Result<std::vector<std::uint8_t>> AddKexts(std::span<const std::uint8_t> origina
         };
         const auto bytesOf = []<class T>(const T& value) { return std::span{reinterpret_cast<const std::uint8_t*>(&value), sizeof(T)}; };
         append(entries, static_cast<std::uint32_t>(order.size()));
-        Segment ours{.type = kSegment, .bytes = sizeof(Segment), .address = firstAddress, .size = kextsBytes, .offset = firstKext, .fileSize = kextsBytes, .mostAccess = 7, .access = 7};
+        Segment ours{
+            .type = kSegment,
+            .bytes = sizeof(Segment),
+            .address = firstAddress,
+            .size = kextsBytes,
+            .offset = firstKext,
+            .fileSize = kextsBytes,
+            .mostAccess = 7,
+            .access = 7};
         std::ranges::copy(std::string_view{"__WSMACOS"}, ours.name);
         append(bytesOf(ours), 1);
         const auto move = [&](Segment segment, Section section) {

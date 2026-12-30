@@ -32,14 +32,17 @@ struct Real {
 };
 
 Result<Real> RealPath(const std::wstring& path) {
-    const FileHandle folder(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    const FileHandle folder(CreateFileW(
+        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
+        nullptr));
     if (!folder) return Fail(ErrorText(path, GetLastError()));
     std::wstring real(32768, L'\0');
     const DWORD length = GetFinalPathNameByHandleW(folder.get(), real.data(), static_cast<DWORD>(real.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
     if (!length || length >= real.size()) return Fail(ErrorText(path, GetLastError()));
     real.resize(length);
     FILE_BASIC_INFO info{};
-    if (!GetFileInformationByHandleEx(folder.get(), FileBasicInfo, &info, sizeof info) || !(info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return Fail(ErrorText(path, ERROR_DIRECTORY));
+    if (!GetFileInformationByHandleEx(folder.get(), FileBasicInfo, &info, sizeof info) || !(info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return Fail(ErrorText(path, ERROR_DIRECTORY));
     const auto closed = [](std::wstring text) {
         if (text.ends_with(L'\\')) text.pop_back();
         return text;
@@ -58,7 +61,9 @@ Result<Real> RealPath(const std::wstring& path) {
 
 // The same of anything: \\?\C:\folder\file.
 std::wstring RealFile(const std::wstring& path) {
-    const FileHandle file(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    const FileHandle file(CreateFileW(
+        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
+        nullptr));
     if (!file) return {};
     std::wstring real(32768, L'\0');
     const DWORD length = GetFinalPathNameByHandleW(file.get(), real.data(), static_cast<DWORD>(real.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
@@ -68,13 +73,17 @@ std::wstring RealFile(const std::wstring& path) {
 }
 
 bool Within(const std::wstring& file, const std::wstring& folder) {
-    return file.size() > folder.size() && file[folder.size()] == L'\\' && CompareStringOrdinal(file.c_str(), static_cast<int>(folder.size()), folder.c_str(), static_cast<int>(folder.size()), TRUE) == CSTR_EQUAL;
+    return file.size() > folder.size() && file[folder.size()] == L'\\' &&
+           CompareStringOrdinal(file.c_str(), static_cast<int>(folder.size()), folder.c_str(), static_cast<int>(folder.size()), TRUE) == CSTR_EQUAL;
 }
 
 // \folder\file as macOS has it: /folder/file.
 std::wstring Slashed(std::wstring_view path) {
     std::wstring inMac;
-    for (const auto part : std::views::split(path.substr(1), L'\\')) (inMac += L'/') += FromUtf8(ToGuest(std::wstring_view(part)));
+    for (const auto part : std::views::split(path.substr(1), L'\\')) {
+        inMac += L'/';
+        inMac += FromUtf8(ToGuest(std::wstring_view(part)));
+    }
     return inMac;
 }
 
@@ -136,7 +145,8 @@ std::vector<std::wstring> FolderDevice::Offer(const std::vector<std::wstring>& f
             continue;
         }
         // In a folder that is shared anyway macOS may also change it, as far as it may there.
-        if (const auto shared = std::ranges::find_if(m_folders, [&](const Folder& one) { return !one.unlisted && Within(real, one.path); }); shared != m_folders.end()) {
+        if (const auto shared = std::ranges::find_if(m_folders, [&](const Folder& one) { return !one.unlisted && Within(real, one.path); });
+            shared != m_folders.end()) {
             places.push_back(kPlace + FromUtf8(shared->name) + Slashed(real.substr(shared->path.size())));
             continue;
         }

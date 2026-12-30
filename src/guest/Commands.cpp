@@ -27,7 +27,8 @@ constexpr wchar_t kAsRoot[] = L"s=/bin/zsh; [ -x $s ] || s=/bin/bash; SHELL=$s e
 // did not end, so that macOS stays on, and "ends" when all have: the Finder is the last one. It has to end then too, because
 // macOS would wait 5 seconds for diskarbitrationd, which serves whoever uses NSWorkspace. 3: no event was taken.
 // With "firm" in front of the events it says neither "cancelled" nor "stays" and ends with 4 instead.
-constexpr wchar_t kAskLogin[] = LR"js(function run(events) {
+constexpr wchar_t kAskLogin[] =
+    LR"js(function run(events) {
     ObjC.import("AppKit"); ObjC.import("stdlib");
     const code = text => [...text].reduce((sum, c) => sum * 256 + c.charCodeAt(0), 0);
     const say = text => $.NSFileHandle.fileHandleWithStandardOutput.writeData($(text + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
@@ -86,16 +87,20 @@ bool IsAddress(std::wstring_view what) { return what.starts_with(L"http://") || 
 }  // namespace
 
 bool IsIdentifier(std::wstring_view what) {
-    return what.contains(L'.') && what.front() != L'.' && what.front() != L'-' &&
-           std::ranges::all_of(what, [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || c == L'.' || c == L'-' || c == L'_'; });
+    return what.contains(L'.') && what.front() != L'.' && what.front() != L'-' && std::ranges::all_of(what, [](wchar_t c) {
+               return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || c == L'.' || c == L'-' || c == L'_';
+           });
 }
 
 bool CanOpen(std::wstring_view what) {
-    return !what.empty() && what.size() < 4096 && what.find_first_of(std::wstring_view(L"\0\r\n", 3)) == what.npos && (IsAddress(what) || IsIdentifier(what) || (what.front() == L'/' && what.ends_with(L".app")));
+    return !what.empty() && what.size() < 4096 && what.find_first_of(std::wstring_view(L"\0\r\n", 3)) == what.npos &&
+           (IsAddress(what) || IsIdentifier(what) || (what.front() == L'/' && what.ends_with(L".app")));
 }
 
 std::wstring OpenLine(std::wstring_view what) {
-    return kUntilDesktop + std::format(L"u=$(stat -f %u /dev/console); exec launchctl asuser \"$u\" sudo -Hu \"#$u\" /usr/bin/open {}{}", IsIdentifier(what) ? L"-b " : L"", Quote(what));
+    return kUntilDesktop + std::format(
+                               L"u=$(stat -f %u /dev/console); exec launchctl asuser \"$u\" sudo -Hu \"#$u\" /usr/bin/open {}{}",
+                               IsIdentifier(what) ? L"-b " : L"", Quote(what));
 }
 
 std::string WriteSize(Size size) { return Json::WriteLine(Json::Object{{L"columns", std::uint64_t{size.columns}}, {L"rows", std::uint64_t{size.rows}}}); }
@@ -111,23 +116,28 @@ std::string StartRequest::Write() const {
     if (!open.empty()) request[L"open"] = open;
     if (patient) request[L"patient"] = true;
     if (apart) request[L"apart"] = true;
-    if (terminal) request[L"columns"] = std::uint64_t{terminal->columns}, request[L"rows"] = std::uint64_t{terminal->rows};
+    if (terminal) {
+        request[L"columns"] = std::uint64_t{terminal->columns};
+        request[L"rows"] = std::uint64_t{terminal->rows};
+    }
     return Json::WriteLine(request);
 }
 
 std::optional<StartRequest> StartRequest::Read(std::string_view text) {
     const auto request = Json::Parse(text);
     if (!request || !request->IsObject()) return std::nullopt;
-    return StartRequest{request->StringOr(L"line"), (*request)[L"root"].Bool().value_or(false), ReadSize(*request), request->StringOr(L"open"), (*request)[L"patient"].Bool().value_or(false),
-                        (*request)[L"apart"].Bool().value_or(false)};
+    return StartRequest{request->StringOr(L"line"), (*request)[L"root"].Bool().value_or(false),    ReadSize(*request),
+                        request->StringOr(L"open"), (*request)[L"patient"].Bool().value_or(false), (*request)[L"apart"].Bool().value_or(false)};
 }
 
 Command StartRequest::ForMac() const {
     Command command;
     command.terminal = terminal;
     command.environment = {L"TERM=xterm-256color", L"LANG=en_US.UTF-8"};
-    if (!open.empty()) command.words = {L"/bin/sh", L"-c", OpenLine(open)}, command.terminal.reset();
-    else if (root) {
+    if (!open.empty()) {
+        command.words = {L"/bin/sh", L"-c", OpenLine(open)};
+        command.terminal.reset();
+    } else if (root) {
         command.words = {L"/bin/sh", L"-c", kAsRoot, L"sh"};
         command.environment.insert(command.environment.end(), {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin", L"HOME=/var/root", L"USER=root", L"LOGNAME=root"});
         if (!line.empty()) command.words.insert(command.words.end(), {L"-c", line});
@@ -208,7 +218,9 @@ private:
             const auto at = streams.begin() + (event - WAIT_OBJECT_0 - 1);
             const auto bytes = at->second->Read();
             if (!bytes) streams.erase(at);
-            else for (std::string_view rest = *bytes; !rest.empty(); rest.remove_prefix(std::min(rest.size(), kLongestPart))) Say(at->first, rest.substr(0, kLongestPart));
+            else
+                for (std::string_view rest = *bytes; !rest.empty(); rest.remove_prefix(std::min(rest.size(), kLongestPart)))
+                    Say(at->first, rest.substr(0, kLongestPart));
         }
         const auto code = process.ExitCode();
         SetEvent(m_over.get());
@@ -235,7 +247,8 @@ private:
     std::jthread m_thread;
 };
 
-Commands::Commands(AgentDevice& agent, SocketDevice& sockets, LogFn log, FarewellFn told) : m_agent(agent), m_sockets(sockets), m_log(std::move(log)), m_told(std::move(told)) {}
+Commands::Commands(AgentDevice& agent, SocketDevice& sockets, LogFn log, FarewellFn told)
+    : m_agent(agent), m_sockets(sockets), m_log(std::move(log)), m_told(std::move(told)) {}
 
 Commands::~Commands() {
     if (m_end) SetEvent(m_end.get());  // the destructors of the threads join
@@ -294,8 +307,10 @@ bool Commands::TurnOff(bool question, bool firm) {
         m_ends = false;
         m_told(Farewell::Begins, {});
         Command command{.words = {L"/bin/sh", L"-c", kTurnOff, L"sh", kAskLogin}, .environment = {L"LANG=en_US.UTF-8"}, .terminal = Size{200, 50}};
-        if (firm) command.environment.push_back(std::format(L"FIRM={}", kFirmSeconds)), command.words.push_back(L"firm");
-        else if (question) command.words.push_back(L"rsdn");
+        if (firm) {
+            command.environment.push_back(std::format(L"FIRM={}", kFirmSeconds));
+            command.words.push_back(L"firm");
+        } else if (question) command.words.push_back(L"rsdn");
         command.words.push_back(L"shut");
         auto process = Process::Start(m_agent, m_sockets, command);
         if (!process) return;
@@ -364,12 +379,16 @@ void Commands::SetClock() {
         SYSTEMTIME t{};
         FileTimeToSystemTime(&file, &t);
         const auto set = RunLine(std::format(L"date -u {:02}{:02}{:02}{:02}{:04}.{:02} >/dev/null", t.wMonth, t.wDay, t.wHour, t.wMinute, t.wYear, t.wSecond));
-        if (m_log) m_log(set ? std::format(L"sleep: the clock of macOS is set to {:02}:{:02}:{:02} UTC", t.wHour, t.wMinute, t.wSecond) : L"sleep: the clock of macOS: " + set.error());
+        if (m_log)
+            m_log(
+                set ? std::format(L"sleep: the clock of macOS is set to {:02}:{:02}:{:02} UTC", t.wHour, t.wMinute, t.wSecond)
+                    : L"sleep: the clock of macOS: " + set.error());
     });
 }
 
 Result<std::string> Commands::RunLine(std::wstring line) {
-    auto process = Process::Start(m_agent, m_sockets, {.words = {L"/bin/sh", L"-c", std::move(line)}, .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, .terminal = {}});
+    auto process = Process::Start(
+        m_agent, m_sockets, {.words = {L"/bin/sh", L"-c", std::move(line)}, .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, .terminal = {}});
     if (!process) return Fail(process.error());
     process->in().Finish();
     std::string said;

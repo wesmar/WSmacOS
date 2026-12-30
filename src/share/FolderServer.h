@@ -26,7 +26,8 @@ struct Folder {
     std::string name;   // as macOS sees it, UTF-8
     bool readOnly = false;
     bool unlisted = false;           // found by its name, and in no list of what is shared
-    std::vector<std::wstring> only;  // all that macOS learns of in it, when there is anything; then it only looks as if it could be written, for copies take that over
+    std::vector<std::wstring>
+        only;            // all that macOS learns of in it, when there is anything; then it only looks as if it could be written, for copies take that over
     bool ended = false;  // no longer shared; numbers of files still name its place in the list
 };
 

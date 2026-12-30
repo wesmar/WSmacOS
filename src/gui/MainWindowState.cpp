@@ -89,11 +89,13 @@ void MainWindow::OnLine(Vmm::MachineProcess::Line line) {
         SetStatus(Level::Info, std::move(line.text), false);
         return;
     }
-    const bool blocked = line.text == Text::Get(IDS_LOG_MICROPHONE_BLOCKED) || line.text == Text::Get(IDS_LOG_CAMERA_BLOCKED) || line.text == Text::Get(IDS_LOG_LOCATION_BLOCKED);
+    const bool blocked = line.text == Text::Get(IDS_LOG_MICROPHONE_BLOCKED) || line.text == Text::Get(IDS_LOG_CAMERA_BLOCKED) ||
+                         line.text == Text::Get(IDS_LOG_LOCATION_BLOCKED);
     if (line.level == Level::Error) SetStatus(line.level, line.text);
     else if (blocked) SetStatus(Level::Warning, line.text);
     // Each of these once as long as nobody opens the window: a program of macOS may try the microphone every second.
-    if ((line.level == Level::Error || blocked) && !IsWindowVisible(m_hwnd) && std::exchange(m_notified, line.text) != line.text) m_tray.Notify(Config::kAppTitle, line.text);
+    if ((line.level == Level::Error || blocked) && !IsWindowVisible(m_hwnd) && std::exchange(m_notified, line.text) != line.text)
+        m_tray.Notify(Config::kAppTitle, line.text);
     if (m_installed && line.text == Text::Get(IDS_LOG_ANSWERS)) m_apps.OnAnswers();
     Log(line.level, std::move(line.text));
 }
@@ -113,7 +115,8 @@ bool MainWindow::Can(UINT command) const {
     if (command >= CmdProcessorsFirst && command <= CmdProcessorsLast)
         return !running && kProcessorCounts[command - CmdProcessorsFirst] <= GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     if (command == CmdMemoryAuto || command == CmdProcessorsAuto) return !running;
-    if (command >= CmdDiskFirst && command <= CmdDiskLast) return !running && m_installed && m_most && m_most <= static_cast<std::uint64_t>(kDiskSizesGb[command - CmdDiskFirst]) << 30;
+    if (command >= CmdDiskFirst && command <= CmdDiskLast)
+        return !running && m_installed && m_most && m_most <= static_cast<std::uint64_t>(kDiskSizesGb[command - CmdDiskFirst]) << 30;
     if (command >= CmdCardAuto && command <= CmdCardLast) return !running && !m_refreshing;
     for (const auto& [id, action] : kAppActions)
         if (id == command) return m_apps.Can(action);
@@ -125,7 +128,8 @@ bool MainWindow::Can(UINT command) const {
                std::ranges::all_of(m_parts, [](const Vmm::Part& part) { return part.present() || part.id == Vmm::Part::Id::SystemDisk; });
     case CmdStop: return running;
     case CmdMove: return !running && m_installed;
-    case CmdShowPicture: return Running();
+    case CmdShowPicture:
+    case CmdFullScreen: return Running();
     case CmdFolderAdd: return m_store.folders().size() < kMostFolders;
     case CmdNoUsb: return false;
     case CmdPreview: return !Installing();
@@ -210,7 +214,8 @@ void MainWindow::StatusFromState() {
     m_memoryNow = MemoryNow();
     if (m_errand) SetStatus(Level::Info, Text::Get(m_errand));
     else if (Installing()) SetStatus(Level::Info, Text::Get(IDS_STATUS_INSTALLING));
-    else if (m_machine.running() && m_memoryNow < m_store.memoryMb()) SetStatus(Level::Warning, Text::Format(IDS_LOG_LESS_MEMORY, m_memoryNow / 1024, m_store.memoryMb() / 1024));
+    else if (m_machine.running() && m_memoryNow < m_store.memoryMb())
+        SetStatus(Level::Warning, Text::Format(IDS_LOG_LESS_MEMORY, m_memoryNow / 1024, m_store.memoryMb() / 1024));
     else if (m_machine.running()) SetStatus(Level::Success, Text::Get(IDS_STATUS_RUNNING));
     else if (!Able()) SetStatus(Level::Error, Text::Get(IDS_STATUS_UNABLE));
     else if (!Can(CmdStart) && !Can(CmdInstall)) SetStatus(Level::Warning, Text::Get(IDS_STATUS_PARTS));
@@ -240,7 +245,14 @@ void MainWindow::Log(Level level, std::wstring text) {
 }
 
 std::wstring MainWindow::MetaText() const { return m_version.empty() ? Text::Get(IDS_MACHINE_META) : Text::Format(IDS_MACHINE_VERSION, m_version); }
-std::wstring MainWindow::InstalledText() const { return Text::Get(m_errand ? m_errand : Installing() ? IDS_MACHINE_INSTALLING : m_machine.running() ? IDS_MACHINE_RUNNING : m_installed ? IDS_MACHINE_OFF : IDS_MACHINE_ABSENT); }
+std::wstring MainWindow::InstalledText() const {
+    return Text::Get(
+        m_errand              ? m_errand
+        : Installing()        ? IDS_MACHINE_INSTALLING
+        : m_machine.running() ? IDS_MACHINE_RUNNING
+        : m_installed         ? IDS_MACHINE_OFF
+                              : IDS_MACHINE_ABSENT);
+}
 
 UINT MainWindow::StateOf(const Vmm::Part& part) const {
     if (!part.present()) return IDS_PART_MISSING;
@@ -276,7 +288,8 @@ void MainWindow::Close() {
 
 void MainWindow::UpdateTray() {
     std::wstring tip = std::wstring(Config::kAppTitle) + L"\n";
-    if (Installing() || m_errand) tip += Text::Get(m_errand ? m_errand : IDS_TRAY_INSTALLING) + (m_percent ? std::format(L": {}%", *m_percent) : std::wstring());
+    if (Installing() || m_errand)
+        tip += Text::Get(m_errand ? m_errand : IDS_TRAY_INSTALLING) + (m_percent ? std::format(L": {}%", *m_percent) : std::wstring());
     else tip += Text::Get(m_machine.running() ? IDS_TRAY_RUNNING : m_installed ? IDS_TRAY_OFF : IDS_STATUS_ABSENT);
     if (m_machine.running() && !m_errand) tip += L"\n" + Text::Format(IDS_MACHINE_SIZE, MemoryNow() / 1024, m_store.processors());
     if (!m_newer.empty()) tip += L"\n" + Text::Format(IDS_UPDATE_FOUND, m_newer);
@@ -317,6 +330,9 @@ void MainWindow::OnCommand(UINT id) {
     case CmdShowPicture:  // what its text says
         if (m_pictureSeen && Vmm::HidePicture(m_machine.id())) Log(Level::Info, Text::Get(IDS_LOG_KEEPS));
         else if (!Vmm::ShowPicture(m_machine.id())) SetStatus(Level::Info, Text::Get(IDS_STATUS_BLIND));
+        break;
+    case CmdFullScreen:
+        if (!Vmm::FillScreen(m_machine.id())) SetStatus(Level::Info, Text::Get(IDS_STATUS_BLIND));
         break;
     case CmdTray:
         m_tray.Show(!m_tray.shown());
@@ -402,7 +418,8 @@ bool MainWindow::Launch(std::vector<std::wstring> arguments, const std::string& 
     arguments.insert(arguments.begin(), Cli::kForWindow);
     m_percent.reset();
     const auto started = m_machine.Start(
-        arguments, input, [hwnd = m_hwnd](Vmm::MachineProcess::Line line) { PostOwned(hwnd, WM_APP_LINE, std::make_unique<Vmm::MachineProcess::Line>(std::move(line))); },
+        arguments, input,
+        [hwnd = m_hwnd](Vmm::MachineProcess::Line line) { PostOwned(hwnd, WM_APP_LINE, std::make_unique<Vmm::MachineProcess::Line>(std::move(line))); },
         [hwnd = m_hwnd] { PostMessageW(hwnd, WM_APP_MACHINE_ENDED, 0, 0); });
     if (!started) {
         Log(Level::Error, started.error());
@@ -423,6 +440,30 @@ void MainWindow::StartMachine(bool recovery, const std::wstring& open, bool hidd
     if (Launch(std::move(arguments), {})) Log(Level::Info, Text::Format(IDS_LOG_STARTING, m_store.memoryMb() / 1024, m_store.processors()));
 }
 
+// Of a Mac that the person has. Nobody needs to give any.
+void MainWindow::AskForNumbers(Setup::Numbers& numbers) {
+    static constexpr std::pair<const wchar_t*, UINT> kNumbers[]{
+        {L"serial", IDS_NUMBERS_SERIAL}, {L"board", IDS_NUMBERS_BOARD}, {L"uuid", IDS_NUMBERS_UUID}, {L"mac", IDS_NUMBERS_MAC}};
+    DialogSpec spec;
+    spec.heading = Text::Get(IDS_NUMBERS_HEADING);
+    spec.message = Text::Get(IDS_NUMBERS_MESSAGE);
+    spec.width = 520;
+    for (const auto& [name, label] : kNumbers) {
+        const auto known = std::ranges::find(numbers, name, &Setup::Numbers::value_type::first);
+        spec.fields.push_back({.label = Text::Get(label), .value = known == numbers.end() ? std::wstring() : known->second, .cue = {}});
+    }
+    spec.validate = [](const std::vector<std::wstring>& values) -> std::optional<std::wstring> {
+        for (std::size_t i = 0; i < std::size(kNumbers); ++i)
+            if (!values[i].empty() && !Setup::Identity().Put(kNumbers[i].first, values[i])) return Text::Format(IDS_NUMBERS_BAD, values[i]);
+        return std::nullopt;
+    };
+    const DialogResult answer = RunDialog(m_hwnd, spec);
+    if (answer.button != 1) return;
+    numbers.clear();
+    for (std::size_t i = 0; i < std::size(kNumbers); ++i)
+        if (!answer.values[i].empty()) numbers.emplace_back(kNumbers[i].first, answer.values[i]);
+}
+
 void MainWindow::InstallSystem() {
     const std::wstring person = PersonName();
     DialogSpec spec;
@@ -436,6 +477,7 @@ void MainWindow::InstallSystem() {
     spec.optionNote = Text::Get(IDS_INSTALL_LOGIN_NOTE);
     spec.optionOn = true;
     spec.ok = Text::Get(IDS_INSTALL_AGREE);
+    spec.extra = Text::Get(IDS_NUMBERS_BUTTON);
     spec.width = 520;
     spec.validate = [](const std::vector<std::wstring>& values) -> std::optional<std::wstring> {
         if (values[1].empty() || values[1] != Setup::UserName(values[1])) return Text::Get(IDS_INSTALL_BAD_USER);
@@ -443,9 +485,16 @@ void MainWindow::InstallSystem() {
         if (values[2] != values[3]) return Text::Get(IDS_INSTALL_DIFFERENT);
         return std::nullopt;
     };
-    const DialogResult answer = RunDialog(m_hwnd, spec);
+    Setup::Numbers numbers;
+    DialogResult answer;
+    while ((answer = RunDialog(m_hwnd, spec)).button == 2) {
+        for (std::size_t i = 0; i < spec.fields.size(); ++i) spec.fields[i].value = answer.values[i];
+        spec.optionOn = answer.option;
+        AskForNumbers(numbers);
+    }
     if (answer.button != 1) return;
     std::vector<std::wstring> arguments{L"install", L"--user", answer.values[1], L"--full-name", answer.values[0], L"--password", L"-"};
+    for (const auto& [name, value] : numbers) arguments.insert(arguments.end(), {L"--" + name, value});
     if (!answer.option) arguments.push_back(L"--no-auto-login");
     if (Launch(std::move(arguments), ToUtf8(answer.values[2]) + "\n"))
         Log(Level::Info, Text::Get(IDS_STATUS_INSTALLING));
@@ -470,7 +519,10 @@ void MainWindow::MoveSystem() {
     if (!std::filesystem::is_empty(*folder, ignored)) *folder /= Config::kAppTitle;  // not between the files of somebody else
     const std::filesystem::path& from = m_store.folder();
     if (const auto can = Setup::CanMove(from, *folder); !can) return SetStatus(Level::Error, can.error());
-    if (!Confirm(m_hwnd, Text::Get(IDS_MOVE_HEADING), Text::Format(IDS_MOVE_MESSAGE, FormatBytes(Setup::Removable(from)), from.wstring(), folder->wstring()), Text::Get(IDS_MOVE_OK))) return;
+    if (!Confirm(
+            m_hwnd, Text::Get(IDS_MOVE_HEADING), Text::Format(IDS_MOVE_MESSAGE, FormatBytes(Setup::Removable(from)), from.wstring(), folder->wstring()),
+            Text::Get(IDS_MOVE_OK)))
+        return;
     Launch({L"move", folder->wstring()}, {});
 }
 
@@ -533,7 +585,8 @@ void MainWindow::StopMachine(bool leave) {
 }
 
 void MainWindow::OnMachineEnded() {
-    if (const HWND question = GetWindow(m_hwnd, GW_ENABLEDPOPUP); m_asksStop && question && question != m_hwnd) PostMessageW(question, WM_CLOSE, 0, 0);  // answered by itself
+    if (const HWND question = GetWindow(m_hwnd, GW_ENABLEDPOPUP); m_asksStop && question && question != m_hwnd)
+        PostMessageW(question, WM_CLOSE, 0, 0);                       // answered by itself
     if (const DWORD code = m_machine.code(); code >= 0x8000'0000u) {  // it had no chance to say anything
         std::wstring why = Text::Format(IDS_ERR_CRASHED, code);
         SetStatus(Level::Error, why);
@@ -550,7 +603,8 @@ void MainWindow::OnMachineEnded() {
     if (!installing && !errand) Log(Level::Info, Text::Get(IDS_LOG_ENDED));
     if (!errand) m_apps.OnEnded();
     if (!failed) StatusFromState();
-    if (!failed && errand) SetStatus(Level::Success, errand == IDS_MOVE_DOING ? Text::Format(IDS_MOVE_DONE, m_store.folder().wstring()) : Text::Get(IDS_UPDATE_STARTED));
+    if (!failed && errand)
+        SetStatus(Level::Success, errand == IDS_MOVE_DOING ? Text::Format(IDS_MOVE_DONE, m_store.folder().wstring()) : Text::Get(IDS_UPDATE_STARTED));
     UpdateTray();
     if (installing && m_installed && !m_leaving && Can(CmdStart)) return StartMachine();  // what the user waits for
     if (again && !m_leaving && Can(CmdStart)) return StartMachine(false, Settings::Read(Cli::kAgainSetting));  // the same

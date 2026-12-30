@@ -12,7 +12,8 @@ namespace WM::Bridges {
 
 class Location {
 public:
-    Location(Guest::AgentDevice& agent, Guest::SocketDevice& sockets, bool wanted, LogFn log) : m_agent(agent), m_sockets(sockets), m_wanted(wanted), m_log(std::move(log)) {}
+    Location(Guest::AgentDevice& agent, Guest::SocketDevice& sockets, bool wanted, LogFn log)
+        : m_agent(agent), m_sockets(sockets), m_wanted(wanted), m_log(std::move(log)) {}
     ~Location();
     Location(const Location&) = delete;
     Location& operator=(const Location&) = delete;

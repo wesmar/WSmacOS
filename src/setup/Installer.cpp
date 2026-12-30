@@ -39,7 +39,9 @@ public:
     explicit Ending(const Vmm::Requests& requests) : m_event(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {
         const HANDLE asked[]{requests.turnOff, requests.cut};
         for (std::size_t i = 0; i < std::size(asked); ++i)
-            if (asked[i]) RegisterWaitForSingleObject(&m_waits[i], asked[i], [](void* context, BOOLEAN) { static_cast<Ending*>(context)->End(); }, this, INFINITE, WT_EXECUTEONLYONCE);
+            if (asked[i])
+                RegisterWaitForSingleObject(
+                    &m_waits[i], asked[i], [](void* context, BOOLEAN) { static_cast<Ending*>(context)->End(); }, this, INFINITE, WT_EXECUTEONLYONCE);
     }
     ~Ending() {
         for (const HANDLE wait : m_waits)
@@ -82,7 +84,8 @@ std::wstring WindowsLanguage() {
 // picked one, else that of Windows, with the region of Windows.
 std::pair<std::wstring, std::wstring> Language() {
     wchar_t name[LOCALE_NAME_MAX_LENGTH]{}, region[8]{};
-    if (const LANGID picked = Text::Automatic() ? LANGID{0} : Text::SystemLanguage()) LCIDToLocaleName(MAKELCID(picked, SORT_DEFAULT), name, static_cast<int>(std::size(name)), 0);
+    if (const LANGID picked = Text::Automatic() ? LANGID{0} : Text::SystemLanguage())
+        LCIDToLocaleName(MAKELCID(picked, SORT_DEFAULT), name, static_cast<int>(std::size(name)), 0);
     std::wstring language = *name ? name : WindowsLanguage();
     if (language.empty()) language = L"en-US";
     std::wstring locale = language;
@@ -90,7 +93,8 @@ std::pair<std::wstring, std::wstring> Language() {
     // Region: "en_US@rg=plzzzz" is American English with the units, the calendar and the money of Poland.
     if (GetUserDefaultGeoName(region, static_cast<int>(std::size(region))) == 3 && !locale.ends_with(region))
         locale += std::format(L"@rg={}{}zzzz", static_cast<wchar_t>(std::towlower(region[0])), static_cast<wchar_t>(std::towlower(region[1])));
-    if (language.starts_with(L"zh-") && !language.starts_with(L"zh-Han")) language.insert(2, language == L"zh-TW" || language == L"zh-HK" || language == L"zh-MO" ? L"-Hant" : L"-Hans");
+    if (language.starts_with(L"zh-") && !language.starts_with(L"zh-Han"))
+        language.insert(2, language == L"zh-TW" || language == L"zh-HK" || language == L"zh-MO" ? L"-Hant" : L"-Hans");
     return {std::move(language), std::move(locale)};
 }
 
@@ -117,8 +121,9 @@ std::string Script(const Wanted& wanted, const Files& files) {
     const InputSources keyboard = KeyboardLayouts();
     return "FILES=" + Quoted(kShared + files.setup.filename().wstring()) + "DISK=" + Quoted(std::to_wstring(wanted.diskBytes)) + "NAME=" + Quoted(wanted.user) +
            "FULLNAME=" + Quoted(wanted.fullName.empty() ? wanted.user : wanted.fullName) + "PASSWORD=" + Quoted(wanted.password) +
-           "LOGIN=" + (wanted.autoLogin ? Base64(LoginPassword(wanted.password)) : std::string()) + "\nKEYBOARD=" + std::to_string(KeyboardShape()) + "\nLANGUAGE=" + Quoted(language) +
-           "LOCALE=" + Quoted(locale) + "ZONE=" + Quoted(TimeZone()) + "LAYOUTS=" + Quoted(keyboard.enabled) + "LAYOUT=" + Quoted(keyboard.selected) + EmbeddedText(IDR_SETUP);
+           "LOGIN=" + (wanted.autoLogin ? Base64(LoginPassword(wanted.password)) : std::string()) + "\nKEYBOARD=" + std::to_string(KeyboardShape()) +
+           "\nLANGUAGE=" + Quoted(language) + "LOCALE=" + Quoted(locale) + "ZONE=" + Quoted(TimeZone()) + "LAYOUTS=" + Quoted(keyboard.enabled) +
+           "LAYOUT=" + Quoted(keyboard.selected) + EmbeddedText(IDR_SETUP);
 }
 
 // What the script in macOS reports, made into progress.
@@ -201,11 +206,16 @@ Result<> Load(const Files& files, const Reporter& reporter, std::stop_token stop
     std::uint64_t before = 0;
     const auto load = [&](const Image::Source& source, const wchar_t* name) {
         std::uint64_t size = 0;
-        const auto loaded = Image::Load(source, files.setup / name, [&](std::uint64_t done, std::uint64_t total) {
-            size = total;
-            const double all = static_cast<double>(before + (before ? 0 : installer->bytes) + total);
-            reporter.Tell(Stage::Download, static_cast<double>(before + done) / std::max(all, 1.0), Text::Format(IDS_SETUP_LOADED, FormatBytes(before + done), FormatBytes(static_cast<std::uint64_t>(all))));
-        }, [&](std::wstring line) { reporter.Say(std::move(line)); }, stop);
+        const auto loaded = Image::Load(
+            source, files.setup / name,
+            [&](std::uint64_t done, std::uint64_t total) {
+                size = total;
+                const double all = static_cast<double>(before + (before ? 0 : installer->bytes) + total);
+                reporter.Tell(
+                    Stage::Download, static_cast<double>(before + done) / std::max(all, 1.0),
+                    Text::Format(IDS_SETUP_LOADED, FormatBytes(before + done), FormatBytes(static_cast<std::uint64_t>(all))));
+            },
+            [&](std::wstring line) { reporter.Say(std::move(line)); }, stop);
         before += size;
         return loaded;
     };
@@ -217,7 +227,9 @@ Result<> MakeDisks(const Wanted& wanted, const Files& files, const Reporter& rep
     reporter.Tell(Stage::Disks, 0);
     const auto package = Image::InstallerPackage::Open(files.setup / Config::kInstallerPackage);
     if (!package) return Fail(package.error());
-    auto tar = package->ApplicationTar([&](std::uint64_t done, std::uint64_t total) { reporter.Tell(Stage::Disks, static_cast<double>(done) / static_cast<double>(std::max<std::uint64_t>(total, 1))); });
+    auto tar = package->ApplicationTar([&](std::uint64_t done, std::uint64_t total) {
+        reporter.Tell(Stage::Disks, static_cast<double>(done) / static_cast<double>(std::max<std::uint64_t>(total, 1)));
+    });
     if (!tar) return Fail(tar.error());
     Image::FinishTar(*tar);
     std::ofstream out(files.setup / kApplication, std::ios::binary);
@@ -239,7 +251,9 @@ std::wstring NameOf(Stage stage) { return Text::Get(IDS_SETUP_LOADING + static_c
 std::wstring UserName(std::wstring_view name) {
     // Accents go: a letter comes apart into itself and its accent.
     std::wstring apart(name.size() * 4 + 1, L'\0');
-    apart.resize(static_cast<std::size_t>(std::max(NormalizeString(NormalizationD, name.data(), static_cast<int>(name.size()), apart.data(), static_cast<int>(apart.size())), 0)));
+    apart.resize(
+        static_cast<std::size_t>(
+            std::max(NormalizeString(NormalizationD, name.data(), static_cast<int>(name.size()), apart.data(), static_cast<int>(apart.size())), 0)));
     std::wstring out;
     for (wchar_t c : apart) {
         if (c == L'ł' || c == L'Ł') c = L'l';
@@ -261,8 +275,12 @@ Result<> Install(const Wanted& wanted, const Vmm::Requests& requests, const Prog
     const ScopeExit asleep([] { SetThreadExecutionState(ES_CONTINUOUS); });
     Ending ending(requests);
     Reporter reporter(progress, log);
-    const auto identity = Identity::Of(files.identity);
+    auto identity = Identity::Of(files.identity);
     if (!identity) return Fail(identity.error());
+    for (const auto& [name, value] : wanted.numbers)
+        if (!identity->Put(name, value)) return Fail(Text::Format(IDS_NUMBERS_BAD, value));
+    if (!wanted.numbers.empty())
+        if (auto saved = identity->Save(files.identity); !saved) return saved;
     if (auto loaded = Load(files, reporter, ending.token()); !loaded) return loaded;
     reporter.SetPackage(std::filesystem::file_size(files.setup / Config::kInstallerPackage, error));
     if (auto made = MakeDisks(wanted, files, reporter); !made) return made;

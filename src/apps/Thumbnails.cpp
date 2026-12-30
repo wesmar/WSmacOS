@@ -53,7 +53,9 @@ std::vector<RM_PROCESS_INFO> Users(const std::wstring& file) {
     const wchar_t* files[]{file.c_str()};
     UINT needed = 0, count = 0;
     DWORD reasons = 0;
-    if (RmRegisterResources(session, 1, files, 0, nullptr, 0, nullptr) != ERROR_SUCCESS || RmGetList(session, &needed, &count, nullptr, &reasons) != ERROR_MORE_DATA) return {};
+    if (RmRegisterResources(session, 1, files, 0, nullptr, 0, nullptr) != ERROR_SUCCESS ||
+        RmGetList(session, &needed, &count, nullptr, &reasons) != ERROR_MORE_DATA)
+        return {};
     std::vector<RM_PROCESS_INFO> users(needed);
     count = needed;
     users.resize(RmGetList(session, &needed, &count, users.data(), &reasons) == ERROR_SUCCESS ? count : 0);

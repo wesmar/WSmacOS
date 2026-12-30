@@ -45,7 +45,9 @@ std::string Text(View bytes) {
 }
 
 std::string Number(View b) {
-    return std::format("{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+    return std::format(
+        "{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+        b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
 }
 
 // Fletcher's sum, of everything behind the sum itself.
@@ -83,7 +85,10 @@ public:
         for (std::uint32_t i = 0; i < count; ++i) {
             Bytes block(m_block);
             if (!m_disk->Read(m_begin + (ring + i) * m_block, block) || At<std::uint32_t>(block, 32) != 'BSXN' || !Sound(block)) continue;
-            if (const auto change = At<std::uint64_t>(block, 16); change > newest) newest = change, m_top = std::move(block);
+            if (const auto change = At<std::uint64_t>(block, 16); change > newest) {
+                newest = change;
+                m_top = std::move(block);
+            }
         }
         if (m_top.empty()) throw Strange{};
     }
@@ -97,9 +102,15 @@ public:
             const Bytes& block = Block(Resolve(map, id));
             if (At<std::uint32_t>(block, 32) != 'BSPA') throw Strange{};
             constexpr std::uint64_t kNamesHashed = 1 | 8, kOpen = 1;  // capital letters or accents make no difference there; not encrypted
-            all.push_back({.name = Text(Part(block, 704, 256)), .id = Number(Part(block, 240, 16)), .group = Number(Part(block, 1008, 16)), .role = static_cast<Role>(At<std::uint16_t>(block, 964)),
-                           .tree = At<std::uint64_t>(block, 136), .map = At<std::uint64_t>(block, 128), .hashed = (At<std::uint64_t>(block, 56) & kNamesHashed) != 0,
-                           .encrypted = !(At<std::uint64_t>(block, 264) & kOpen)});
+            all.push_back(
+                {.name = Text(Part(block, 704, 256)),
+                 .id = Number(Part(block, 240, 16)),
+                 .group = Number(Part(block, 1008, 16)),
+                 .role = static_cast<Role>(At<std::uint16_t>(block, 964)),
+                 .tree = At<std::uint64_t>(block, 136),
+                 .map = At<std::uint64_t>(block, 128),
+                 .hashed = (At<std::uint64_t>(block, 56) & kNamesHashed) != 0,
+                 .encrypted = !(At<std::uint64_t>(block, 264) & kOpen)});
         }
         return all;
     }
@@ -169,7 +180,8 @@ public:
 private:
     void FindPartition() {
         Bytes head(512);
-        const auto found = std::ranges::find_if(kSectors, [&](std::uint32_t size) { return m_disk->Read(size, head) && std::memcmp(head.data(), "EFI PART", 8) == 0; });
+        const auto found = std::ranges::find_if(
+            kSectors, [&](std::uint32_t size) { return m_disk->Read(size, head) && std::memcmp(head.data(), "EFI PART", 8) == 0; });
         if (found == std::end(kSectors)) throw Strange{};
         const std::uint32_t sector = *found;
         std::ranges::copy(Part(head, 56, m_id.size()), m_id.begin());
@@ -205,7 +217,8 @@ private:
         const Bytes& node = Block(at);
         const auto flags = At<std::uint16_t>(node, 32);
         if (flags & kOther || depth > 12 || ++m_visits > kMostVisits) throw Strange{};
-        const std::uint64_t table = kNodeHead + At<std::uint16_t>(node, 40), keys = table + At<std::uint16_t>(node, 42), end = node.size() - (flags & kRoot ? kTreeEnd : 0);
+        const std::uint64_t table = kNodeHead + At<std::uint16_t>(node, 40), keys = table + At<std::uint16_t>(node, 42),
+                            end = node.size() - (flags & kRoot ? kTreeEnd : 0);
         const std::uint32_t count = At<std::uint32_t>(node, 36);
         const bool leaf = (flags & kLeaf) != 0, fixed = (flags & kFixed) != 0;
         const auto record = [&](std::uint32_t i) {
@@ -213,7 +226,10 @@ private:
             const std::uint16_t key = At<std::uint16_t>(node, entry), value = At<std::uint16_t>(node, entry + (fixed ? 2 : 4));
             if (value > end) throw Strange{};
             // All trees with records of one size here map a number and a change to a place.
-            return std::pair{Part(node, keys + key, fixed ? 16 : At<std::uint16_t>(node, entry + 2)), Part(node, end - value, !leaf ? 8 : fixed ? 16 : At<std::uint16_t>(node, entry + 6))};
+            const std::size_t keySize = fixed ? 16 : At<std::uint16_t>(node, entry + 2);
+            std::size_t valueSize = 8;  // the number of the node below
+            if (leaf) valueSize = fixed ? 16 : At<std::uint16_t>(node, entry + 6);
+            return std::pair{Part(node, keys + key, keySize), Part(node, end - value, valueSize)};
         };
         for (std::uint32_t i = 0; i < count; ++i) {
             const auto [key, value] = record(i);
@@ -231,7 +247,9 @@ private:
     std::uint64_t Resolve(std::uint64_t map, std::uint64_t id) const {
         std::uint64_t place = 0;
         const auto order = [&](View key) { const auto one = At<std::uint64_t>(key, 0); return one < id ? -1 : one > id ? 1 : 0; };
-        Search(At<std::uint64_t>(Block(map), 48), [](std::uint64_t block) { return block; }, order, [&](View, View value) { place = At<std::uint32_t>(value, 0) & 1 ? 0 : At<std::uint64_t>(value, 8); });
+        Search(
+            At<std::uint64_t>(Block(map), 48), [](std::uint64_t block) { return block; }, order,
+            [&](View, View value) { place = At<std::uint32_t>(value, 0) & 1 ? 0 : At<std::uint64_t>(value, 8); });
         if (!place) throw Strange{};
         return place;
     }

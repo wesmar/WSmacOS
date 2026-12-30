@@ -11,7 +11,9 @@ const std::wstring& Trial() {
     static const std::wstring end = [] {
         wchar_t name[33]{};  // no name, a longer one or one with other characters: the settings of the person
         const DWORD length = GetEnvironmentVariableW(L"WSMACOS_SETTINGS", name, static_cast<DWORD>(std::size(name)));
-        const bool good = length && length < std::size(name) && std::all_of(name, name + length, [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z'); });
+        const bool good = length && length < std::size(name) &&
+                          std::all_of(
+                              name, name + length, [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z'); });
         return good ? L"-" + std::wstring(name) : std::wstring();
     }();
     return end;

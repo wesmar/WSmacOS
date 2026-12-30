@@ -13,13 +13,15 @@ Result<> PipeServer::Open(const std::wstring& name, const wchar_t* access, DWORD
     m_heard.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     m_said.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!end) m_end.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-    else if (!DuplicateHandle(GetCurrentProcess(), end, GetCurrentProcess(), m_end.put(), 0, FALSE, DUPLICATE_SAME_ACCESS)) return Fail(ErrorText(name, GetLastError()));
+    else if (!DuplicateHandle(GetCurrentProcess(), end, GetCurrentProcess(), m_end.put(), 0, FALSE, DUPLICATE_SAME_ACCESS))
+        return Fail(ErrorText(name, GetLastError()));
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!m_heard || !m_said || !m_end || !ConvertStringSecurityDescriptorToSecurityDescriptorW(access, SDDL_REVISION_1, &descriptor, nullptr))
         return Fail(ErrorText(name, GetLastError()));
     SECURITY_ATTRIBUTES attributes{sizeof attributes, descriptor, FALSE};
-    m_pipe.reset(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (instance == Instance::Another ? 0 : FILE_FLAG_FIRST_PIPE_INSTANCE),
-                                  mode | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, instance == Instance::Only ? 1 : PIPE_UNLIMITED_INSTANCES, kBuffer, kBuffer, 0, &attributes));
+    m_pipe.reset(CreateNamedPipeW(
+        name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (instance == Instance::Another ? 0 : FILE_FLAG_FIRST_PIPE_INSTANCE),
+        mode | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, instance == Instance::Only ? 1 : PIPE_UNLIMITED_INSTANCES, kBuffer, kBuffer, 0, &attributes));
     const DWORD error = GetLastError();
     LocalFree(descriptor);
     if (!m_pipe) return Fail(ErrorText(name, error));

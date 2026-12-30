@@ -21,11 +21,14 @@ struct Head {
 std::optional<Place> ReadPlace(const std::wstring& app) {
     Place place;
     DWORD size = sizeof place;
-    if (RegGetValueW(HKEY_CURRENT_USER, kPlaces.c_str(), app.c_str(), RRF_RT_REG_BINARY, nullptr, &place, &size) != ERROR_SUCCESS || size != sizeof place) return std::nullopt;
+    if (RegGetValueW(HKEY_CURRENT_USER, kPlaces.c_str(), app.c_str(), RRF_RT_REG_BINARY, nullptr, &place, &size) != ERROR_SUCCESS || size != sizeof place)
+        return std::nullopt;
     return place;
 }
 
-void WritePlace(const std::wstring& app, const Place& place) { RegSetKeyValueW(HKEY_CURRENT_USER, kPlaces.c_str(), app.c_str(), REG_BINARY, &place, sizeof place); }
+void WritePlace(const std::wstring& app, const Place& place) {
+    RegSetKeyValueW(HKEY_CURRENT_USER, kPlaces.c_str(), app.c_str(), REG_BINARY, &place, sizeof place);
+}
 
 Frames ReadFrames(const std::filesystem::path& file) {
     const std::string bytes = FileBytes(file);
@@ -39,10 +42,13 @@ Frames ReadFrames(const std::filesystem::path& file) {
     Frames frames;
     if (char mark[sizeof kMark]; !take(mark, sizeof mark) || std::memcmp(mark, kMark, sizeof mark) != 0) return frames;
     for (Head head; take(&head, sizeof head);) {
-        if (!head.name || head.name > kMostName || head.margin > kMostSide || !head.across || head.across > kMostSide || !head.down || head.down > kMostSide) return {};
+        if (!head.name || head.name > kMostName || head.margin > kMostSide || !head.across || head.across > kMostSide || !head.down || head.down > kMostSide)
+            return {};
         std::wstring name(head.name, L'\0');
         auto frame = std::make_shared<Frame>();
-        frame->margin = head.margin, frame->across = head.across, frame->down = head.down;
+        frame->margin = head.margin;
+        frame->across = head.across;
+        frame->down = head.down;
         frame->pixels.resize(std::size_t{4} * (head.margin + head.across) * (head.margin + head.down));
         if (!take(name.data(), name.size() * sizeof(wchar_t)) || !take(frame->pixels.data(), frame->pixels.size() * sizeof(std::uint32_t))) return {};
         frames[{std::move(name), head.front != 0}] = std::move(frame);

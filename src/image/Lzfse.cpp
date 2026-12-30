@@ -15,7 +15,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 struct Corrupt {};  // thrown inside this file only
 
-constexpr std::uint32_t kStop = 0x24787662, kPlain = 0x2D787662, kTables = 0x31787662, kPacked = 0x32787662, kSmall = 0x6E787662;  // "bvx$", "bvx-", "bvx1", "bvx2", "bvxn"
+constexpr std::uint32_t kStop = 0x24787662, kPlain = 0x2D787662, kTables = 0x31787662, kPacked = 0x32787662,
+                        kSmall = 0x6E787662;  // "bvx$", "bvx-", "bvx1", "bvx2", "bvxn"
 constexpr std::size_t kLengths = 20, kDistances = 64, kLetters = 256, kAll = 2 * kLengths + kDistances + kLetters;
 constexpr std::uint32_t kLengthStates = 64, kDistanceStates = 256, kLetterStates = 1024;
 constexpr std::size_t kMostLiterals = 40000;  // of a block
@@ -69,7 +70,10 @@ public:
         m_count -= static_cast<unsigned>(-spare);
     }
     void Fill() {
-        while (m_count <= 56 && m_at) m_bits = m_bits << 8 | m_data[--m_at], m_count += 8;
+        while (m_count <= 56 && m_at) {
+            m_bits = m_bits << 8 | m_data[--m_at];
+            m_count += 8;
+        }
     }
     std::uint32_t Take(unsigned count) {
         if (!count) return 0;
@@ -92,7 +96,8 @@ struct State {
 };
 
 // `extra` and `base`: of a symbol; without them it is its own value.
-std::vector<State> MakeStates(std::span<const std::uint16_t> frequencies, std::uint32_t count, std::span<const std::uint8_t> extra = {}, std::span<const std::uint32_t> base = {}) {
+std::vector<State> MakeStates(
+    std::span<const std::uint16_t> frequencies, std::uint32_t count, std::span<const std::uint8_t> extra = {}, std::span<const std::uint32_t> base = {}) {
     std::vector<State> states;
     states.reserve(count);
     for (std::size_t symbol = 0; symbol < frequencies.size(); ++symbol) {
@@ -126,7 +131,8 @@ constexpr std::array<std::uint32_t, N> Bases(const std::array<std::uint8_t, N>& 
     for (std::size_t i = 1; i < N; ++i) bases[i] = bases[i - 1] + (1u << extra[i - 1]);
     return bases;
 }
-constexpr std::array<std::uint8_t, kLengths> kLiteralExtra{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 5, 8}, kMatchExtra{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 5, 8, 11};
+constexpr std::array<std::uint8_t, kLengths> kLiteralExtra{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 5, 8},
+    kMatchExtra{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 5, 8, 11};
 constexpr auto kDistanceExtra = [] {
     std::array<std::uint8_t, kDistances> extra{};
     for (std::size_t i = 0; i < kDistances; ++i) extra[i] = static_cast<std::uint8_t>(i / 4);
@@ -147,20 +153,33 @@ struct Head {
 Head ReadHead(View block, bool packed) {
     Head head;
     if (!packed) {
-        head.literals = At<std::uint32_t>(block, 12), head.matches = At<std::uint32_t>(block, 16), head.literalBytes = At<std::uint32_t>(block, 20), head.matchBytes = At<std::uint32_t>(block, 24);
-        head.literalSpare = At<std::int32_t>(block, 28), head.matchSpare = At<std::int32_t>(block, 40);
+        head.literals = At<std::uint32_t>(block, 12);
+        head.matches = At<std::uint32_t>(block, 16);
+        head.literalBytes = At<std::uint32_t>(block, 20);
+        head.matchBytes = At<std::uint32_t>(block, 24);
+        head.literalSpare = At<std::int32_t>(block, 28);
+        head.matchSpare = At<std::int32_t>(block, 40);
         for (std::size_t i = 0; i < 4; ++i) head.literalStates[i] = At<std::uint16_t>(block, 32 + 2 * i);
-        head.lengthState = At<std::uint16_t>(block, 44), head.matchState = At<std::uint16_t>(block, 46), head.distanceState = At<std::uint16_t>(block, 48);
+        head.lengthState = At<std::uint16_t>(block, 44);
+        head.matchState = At<std::uint16_t>(block, 46);
+        head.distanceState = At<std::uint16_t>(block, 48);
         for (std::size_t i = 0; i < kAll; ++i) head.frequencies[i] = At<std::uint16_t>(block, 50 + 2 * i);
         head.size = 772;  // with two bytes that fill it up
         return head;
     }
     const std::array fields{At<std::uint64_t>(block, 8), At<std::uint64_t>(block, 16), At<std::uint64_t>(block, 24)};
     const auto field = [&](std::size_t which, unsigned at, unsigned bits) { return static_cast<std::uint32_t>(fields[which] >> at & ((1ull << bits) - 1)); };
-    head.literals = field(0, 0, 20), head.literalBytes = field(0, 20, 20), head.matches = field(0, 40, 20), head.literalSpare = static_cast<std::int32_t>(field(0, 60, 3)) - 7;
+    head.literals = field(0, 0, 20);
+    head.literalBytes = field(0, 20, 20);
+    head.matches = field(0, 40, 20);
+    head.literalSpare = static_cast<std::int32_t>(field(0, 60, 3)) - 7;
     for (unsigned i = 0; i < 4; ++i) head.literalStates[i] = field(1, 10 * i, 10);
-    head.matchBytes = field(1, 40, 20), head.matchSpare = static_cast<std::int32_t>(field(1, 60, 3)) - 7;
-    head.size = field(2, 0, 32), head.lengthState = field(2, 32, 10), head.matchState = field(2, 42, 10), head.distanceState = field(2, 52, 10);
+    head.matchBytes = field(1, 40, 20);
+    head.matchSpare = static_cast<std::int32_t>(field(1, 60, 3)) - 7;
+    head.size = field(2, 0, 32);
+    head.lengthState = field(2, 32, 10);
+    head.matchState = field(2, 42, 10);
+    head.distanceState = field(2, 52, 10);
     // The frequencies: the small ones, which are many, in two to eight bits, the others in fourteen.
     constexpr std::uint8_t kBits[]{2, 3, 2, 5, 2, 3, 2, 8, 2, 3, 2, 5, 2, 3, 2, 14, 2, 3, 2, 5, 2, 3, 2, 8, 2, 3, 2, 5, 2, 3, 2, 14};
     constexpr std::uint8_t kValues[]{0, 2, 1, 4, 0, 3, 1, 0, 0, 2, 1, 5, 0, 3, 1, 0, 0, 2, 1, 6, 0, 3, 1, 0, 0, 2, 1, 7, 0, 3, 1, 0};
@@ -172,12 +191,16 @@ Head ReadHead(View block, bool packed) {
     unsigned count = 0;
     std::size_t at = 0;
     for (std::uint16_t& frequency : head.frequencies) {
-        while (count < 32 && at < rest.size()) bits |= static_cast<std::uint64_t>(rest[at++]) << count, count += 8;
+        while (count < 32 && at < rest.size()) {
+            bits |= static_cast<std::uint64_t>(rest[at++]) << count;
+            count += 8;
+        }
         const auto low = static_cast<std::size_t>(bits & 31);
         const unsigned size = kBits[low];
         if (size > count) throw Corrupt{};
         frequency = static_cast<std::uint16_t>(size == 8 ? 8 + (bits >> 4 & 0xF) : size == 14 ? 24 + (bits >> 4 & 0x3FF) : kValues[low]);
-        bits >>= size, count -= size;
+        bits >>= size;
+        count -= size;
     }
     return head;
 }
@@ -189,12 +212,16 @@ std::size_t Block(View block, bool packed, Output& out) {
     if (head.literals > kMostLiterals || head.literals % 4) throw Corrupt{};
     const View literalBytes = Part(block, head.size, head.literalBytes), matchBytes = Part(block, head.size + head.literalBytes, head.matchBytes);
     const std::span all(head.frequencies);
-    const auto lengths = MakeStates(all.first(kLengths), kLengthStates, kLiteralExtra, kLiteralBase), matches = MakeStates(all.subspan(kLengths, kLengths), kLengthStates, kMatchExtra, kMatchBase),
-               distances = MakeStates(all.subspan(2 * kLengths, kDistances), kDistanceStates, kDistanceExtra, kDistanceBase), letters = MakeStates(all.last(kLetters), kLetterStates);
+    const auto lengths = MakeStates(all.first(kLengths), kLengthStates, kLiteralExtra, kLiteralBase),
+               matches = MakeStates(all.subspan(kLengths, kLengths), kLengthStates, kMatchExtra, kMatchBase),
+               distances = MakeStates(all.subspan(2 * kLengths, kDistances), kDistanceStates, kDistanceExtra, kDistanceBase),
+               letters = MakeStates(all.last(kLetters), kLetterStates);
 
     Bytes literals(head.literals);
     auto states = head.literalStates;
-    if (std::ranges::any_of(states, [](std::uint32_t state) { return state >= kLetterStates; }) || head.lengthState >= kLengthStates || head.matchState >= kLengthStates || head.distanceState >= kDistanceStates) throw Corrupt{};
+    if (std::ranges::any_of(states, [](std::uint32_t state) { return state >= kLetterStates; }) || head.lengthState >= kLengthStates ||
+        head.matchState >= kLengthStates || head.distanceState >= kDistanceStates)
+        throw Corrupt{};
     if (head.literals) {
         Bits bits(literalBytes, head.literalSpare);
         for (std::size_t i = 0; i < literals.size(); ++i) {
@@ -245,8 +272,10 @@ void Small(View in, Output& out) {
                 if (code != 0x0E && code != 0x16) throw Corrupt{};
                 continue;
             }
-            if (low == 7) distance = byte(), distance |= byte() << 8;
-            else if (low != 6) distance = low << 8 | byte();
+            if (low == 7) {
+                distance = byte();
+                distance |= byte() << 8;
+            } else if (low != 6) distance = low << 8 | byte();
             copy(literals, match);
         }
     }

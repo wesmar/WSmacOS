@@ -45,6 +45,8 @@
 13016={} não tem {}: instale o driver mais recente do fabricante da placa
 13017=o driver da placa falha: instale o mais recente do fabricante
 13018=um processador ARM. O macOS 26 para Intel precisa de um processador Intel ou AMD, por isso não pode ser executado neste computador
+13019=Rede
+13020=O macOS poderia enviar mais rápido: ative "Large Send Offload" nas configurações do adaptador "{}"
 
 # General
 10003=OK
@@ -396,3 +398,12 @@
 18066=macOS como unidade no Windows
 18067=Os arquivos do macOS estão no Windows na unidade {}
 18068=O macOS não se tornou uma unidade no Windows: {}
+18074=Tela cheia
+18075=Meu próprio Mac…
+18076=Os números do seu próprio Mac
+18077=Somente se você tem um Mac e quer que este macOS tenha os números dele. Omita o que não souber, ou tudo: o macOS recebe então números que não pertencem a nenhum outro Mac. Com eles, o iMessage e o FaceTime podem não ser ativados. Quem decide é a Apple, também com os números do seu Mac.
+18078=Número de série
+18079=Número de série da placa-mãe (MLB)
+18080=UUID (system-id)
+18081=Endereço do adaptador de rede (en0)
+18082=Nenhum Mac tem um número assim: {}

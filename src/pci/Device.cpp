@@ -71,13 +71,19 @@ Result<> Device::Attach(HDV_HOST host, GuestMemory& memory) {
 }
 
 bool Device::Took(HRESULT hr, std::wstring_view what) {
-    if (FAILED(hr) && !m_told.exchange(true)) Journal::Write(std::format(L"device {:04x}:{:04x}: without {}, 0x{:08X}", m_identity.ids.VendorID, m_identity.ids.DeviceID, what, static_cast<std::uint32_t>(hr)));
+    if (FAILED(hr) && !m_told.exchange(true))
+        Journal::Write(
+            std::format(L"device {:04x}:{:04x}: without {}, 0x{:08X}", m_identity.ids.VendorID, m_identity.ids.DeviceID, what, static_cast<std::uint32_t>(hr)));
     return SUCCEEDED(hr);
 }
 
 HRESULT Device::Start() {
     m_memory->Open(m_handle);
-    auto started = m_memory->open() || !m_memory->demanded() ? Started() : Fail(ErrorText(Text::Get(IDS_ERR_GUEST_MEMORY), static_cast<unsigned long>(m_memory->error())));
+    if (!m_memory->open() && m_memory->demanded()) {
+        m_refusal = ErrorText(Text::Get(IDS_ERR_GUEST_MEMORY), static_cast<unsigned long>(m_memory->error()));
+        return E_FAIL;
+    }
+    auto started = Started();
     m_refusal = started ? std::wstring() : std::move(started.error());
     return m_refusal.empty() ? S_OK : E_FAIL;
 }

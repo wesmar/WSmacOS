@@ -12100,7 +12100,7 @@ index 3c2bfcf7b..5099e7f65 100644
      #[test]
      fn the_token_never_shows_in_debug() {
 diff --git a/crates/reims-vgpu-window/src/grab.rs b/crates/reims-vgpu-window/src/grab.rs
-index 1782251d9..99d9ff3d4 100644
+index 1782251d9..a4801159d 100644
 --- a/crates/reims-vgpu-window/src/grab.rs
 +++ b/crates/reims-vgpu-window/src/grab.rs
 @@ -6,7 +6,8 @@
@@ -12113,6 +12113,59 @@ index 1782251d9..99d9ff3d4 100644
  //! grab only while the window has the keyboard, and gives it back when it loses it. On macOS
  //! AppKit hands the application every ⌘ chord the shell leaves, and the window takes each before
  //! the menu does (`native/macos/input.rs`); the system's own (⌘Tab, ⌘Space, Mission Control, the
+@@ -27,7 +28,8 @@
+ //!
+ //! The full-screen chord, Ctrl+Alt+Enter ([`full_screen_chord`]), takes the window into full
+ //! screen and out of it on Linux and Windows, where the grab hands the guest the shell's own keys
+-//! for that. macOS has the green button and ⌃⌘F.
++//! for that. macOS has the green button and ⌃⌘F. On Windows Alt+Enter does the same, as in the
++//! shell's own programs ([`alt_enter`]).
+ //!
+ //! Each SDL window logs at info each gain and loss of the keyboard, with whether SDL then holds
+ //! its keyboard grab, and each ask for the grab and each letting go, with what that left and,
+@@ -70,12 +72,22 @@ pub fn chord_name(host: HostOs) -> &'static str {
+     }
+ }
+ 
++const ENTER: u16 = 0x28;
++const KEYPAD_ENTER: u16 = 0x58;
++
++/// Whether the key `usage`, going down while the guest was told the keys `held` are down, makes
++/// Alt+Enter, Windows' own chord for full screen: Enter, the keypad's too, with the left Alt and
++/// nothing else. With the right Alt it stays the guest's ⌥↩, which breaks a line in a table's cell
++/// or a message.
++pub fn alt_enter(usage: u16, held: &[u16]) -> bool {
++    const LEFT_ALT: u16 = 0xE2;
++    matches!(usage, ENTER | KEYPAD_ENTER) && held == [LEFT_ALT]
++}
++
+ /// Whether the key `usage`, going down while the guest was told the modifiers `held` are down, is
+ /// the full-screen chord's: Enter, the keypad's too, with Ctrl and Alt of either side and neither
+ /// Shift nor Super, whose chords stay the guest's.
+ pub fn full_screen_chord(usage: u16, held: Modifiers) -> bool {
+-    const ENTER: u16 = 0x28;
+-    const KEYPAD_ENTER: u16 = 0x58;
+     let ctrl_alt = Modifiers {
+         control: true,
+         option: true,
+@@ -330,6 +342,17 @@ mod tests {
+         }
+     }
+ 
++    /// Enter, the keypad's too, with the left Alt alone is Windows' chord for full screen; with the
++    /// right one, or with anything else down, it is not
++    #[test]
++    fn enter_with_the_left_alt_alone_is_alt_enter() {
++        assert!(alt_enter(0x28, &[0xE2]) && alt_enter(0x58, &[0xE2]));
++        assert!(!alt_enter(0x29, &[0xE2]), "Escape");
++        for held in [&[][..], &[0xE6], &[0xE2, 0xE6], &[0xE2, 0xE1], &[0xE2, 0x04]] {
++            assert!(!alt_enter(0x28, held), "{held:X?}");
++        }
++    }
++
+     /// On macOS, where nothing grabs the keyboard, the chord ends a game's pointer lock alone
+     #[test]
+     fn on_macos_the_chord_ends_a_lock_alone() {
 diff --git a/crates/reims-vgpu-window/src/handle.rs b/crates/reims-vgpu-window/src/handle.rs
 index 5f189aaf2..b48e95e23 100644
 --- a/crates/reims-vgpu-window/src/handle.rs
@@ -12307,7 +12360,7 @@ index 430105baa..3eb1c1bf1 100644
      BUTTON_EXTRA, BUTTON_LEFT, BUTTON_MIDDLE, BUTTON_RIGHT, BUTTON_SIDE, CloseFn, GuestScroll,
      KeyFn, Landed, MomentumPhase, PointerBeyond, PointerFn, PointerMotion, ResumeFn, ScrollEvent,
 diff --git a/crates/reims-vgpu-window/src/native/sdl_thread/input.rs b/crates/reims-vgpu-window/src/native/sdl_thread/input.rs
-index a57e59ba9..a2007c43b 100644
+index a57e59ba9..e911322df 100644
 --- a/crates/reims-vgpu-window/src/native/sdl_thread/input.rs
 +++ b/crates/reims-vgpu-window/src/native/sdl_thread/input.rs
 @@ -97,6 +97,7 @@ use crate::config::{
@@ -12334,8 +12387,49 @@ index a57e59ba9..a2007c43b 100644
          )
      }
  
+@@ -510,7 +514,11 @@ impl Input {
+             return Reaction::default();
+         }
+         // The guest is not told this Enter is down, so its repeats and its up send nothing.
+-        if !repeat && grab::full_screen_chord(usage, self.guest.keys.held_modifiers()) {
++        let alt_enter =
++            HOST_OS == grab::HostOs::Windows && grab::alt_enter(usage, self.guest.keys.held());
++        if !repeat
++            && (alt_enter || grab::full_screen_chord(usage, self.guest.keys.held_modifiers()))
++        {
+             return Reaction {
+                 full_screen: true,
+                 ..Reaction::default()
+@@ -882,6 +890,18 @@ mod tests {
+         }
+     }
+ 
++    /// Alt+Enter with the left Alt is the window's on Windows, and the guest gets that Alt alone;
++    /// elsewhere it is the guest's
++    #[test]
++    fn alt_enter_is_the_window_s_on_windows() {
++        let mut input = focused();
++        input.key(0xE2, true, false);
++        input.take();
++        let windows = HOST_OS == grab::HostOs::Windows;
++        assert_eq!(input.key(0x28, true, false).full_screen, windows);
++        assert_eq!(input.take().is_empty(), windows);
++    }
++
+     /// Enter without Ctrl and Alt, or with Shift or Super too, is the guest's, as is one held
+     /// since before them; a window without the keyboard, or with a question open, asks for no
+     /// full screen
+@@ -891,7 +911,7 @@ mod tests {
+         for held in [
+             &[][..],
+             &[0xE0],
+-            &[0xE2],
++            &[0xE6],
+             &[0xE0, 0xE3],
+             &[0xE0, 0xE2, 0xE1],
+         ] {
 diff --git a/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs b/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs
-index 0aa02114b..01da3ac64 100644
+index 0aa02114b..c6c5508ce 100644
 --- a/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs
 +++ b/crates/reims-vgpu-window/src/native/sdl_thread/sdl.rs
 @@ -318,7 +318,11 @@ pub(super) fn open_for(
@@ -12384,7 +12478,30 @@ index 0aa02114b..01da3ac64 100644
      log::debug!(
          target: "reims_vgpu_window",
          "window {:?} on screen {}",
-@@ -1255,17 +1267,20 @@ fn close_on_alt_f4(grabbed: bool) -> &'static CStr {
+@@ -931,6 +943,22 @@ fn toggle_full_screen(shell: &Shell) {
+     }
+ }
+ 
++/// The program around the library asks the window whose handle is `hwnd` into full screen, or out
++/// of it, as the chord does (`super::super::windows`, "Full screen from a menu"): the UI thread does
++/// it as its next job, outside SDL's handling of the message.
++#[cfg(target_os = "windows")]
++pub(crate) fn full_screen_asked(hwnd: usize) {
++    super::ui::post(move || {
++        shell::try_each_open_mut(|shell| {
++            // SAFETY: SDL's window, open, on the UI thread, which made it.
++            let own = unsafe { super::super::windows::handle_of(shell.sdl) } as usize;
++            if !shell.closed && own == hwnd {
++                toggle_full_screen(shell);
++            }
++        });
++    });
++}
++
+ /// SDL said the window went full screen (`entered`) or left it, at the chord
+ /// ([`toggle_full_screen`]), at a borderless window's opening or as the window system did it on its
+ /// own: on Windows the shell's mark follows. Answers that the window fills its screen from now on
+@@ -1255,17 +1283,20 @@ fn close_on_alt_f4(grabbed: bool) -> &'static CStr {
  }
  
  /// The keys SDL acts on itself follow the keyboard's grab of the window that has the keyboard: on
@@ -12409,7 +12526,7 @@ index 0aa02114b..01da3ac64 100644
      unsafe { SDL_SetHint(c"SDL_WINDOWS_CLOSE_ON_ALT_F4".as_ptr(), close.as_ptr()) };
  }
 diff --git a/crates/reims-vgpu-window/src/native/windows.rs b/crates/reims-vgpu-window/src/native/windows.rs
-index bf4ce20a1..40caed11c 100644
+index bf4ce20a1..ef43c0bf2 100644
 --- a/crates/reims-vgpu-window/src/native/windows.rs
 +++ b/crates/reims-vgpu-window/src/native/windows.rs
 @@ -21,7 +21,9 @@
@@ -12423,7 +12540,18 @@ index bf4ce20a1..40caed11c 100644
  //!   Windows' own. Windows calls the hook on that thread, so it is answered
  //!   between the thread's events and jobs.
  //! - **The host's input method is off** in every window ([`input_method_off`]): the guest takes
-@@ -121,6 +123,7 @@ use sdl3_sys::everything::{
+@@ -44,6 +46,10 @@
+ //!   E0 5B and E0 5C otherwise) as `SDL_SCANCODE_LGUI` and `SDL_SCANCODE_RGUI`, the guest's left
+ //!   and right ⌘ (read from SDL 3.4.22's code, `WIN_KeyboardHookProc` and
+ //!   `scancodes_windows.h`).
++//! - **Full screen from a menu.** The program around the library may have a menu, in a process of
++//!   its own. It posts the registered message [`FULL_SCREEN_MESSAGE`] to the window, which then
++//!   does what the full-screen chord does, as a job of the UI thread's: the hook that sees the
++//!   message runs inside SDL's own handling of messages.
+ //! - **Full screen to the shell.** A borderless window, and one the full-screen chord took there,
+ //!   is SDL's desktop full screen: a popup window over its monitor's whole rect (read from SDL
+ //!   3.4.22's code, `WIN_SetWindowFullscreen`). SDL never tells the shell a window is full screen
+@@ -121,6 +127,7 @@ use sdl3_sys::everything::{
  use windows_sys::Win32::Foundation::{
      FALSE, HWND, LPARAM, LRESULT, RECT, RPC_E_CHANGED_MODE, S_FALSE, S_OK, TRUE, WPARAM,
  };
@@ -12431,7 +12559,7 @@ index bf4ce20a1..40caed11c 100644
  use windows_sys::Win32::Graphics::Gdi::{
      DEVMODEW, EnumDisplaySettingsW, GetMonitorInfoW, MONITORINFOEXW,
  };
-@@ -132,13 +135,18 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress
+@@ -132,13 +139,18 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress
  use windows_sys::Win32::System::Shutdown::ShutdownBlockReasonCreate;
  use windows_sys::Win32::System::Threading::GetCurrentThreadId;
  use windows_sys::Win32::UI::Input::Ime::{ImmAssociateContextEx, ImmGetContext, ImmReleaseContext};
@@ -12443,18 +12571,19 @@ index bf4ce20a1..40caed11c 100644
  use windows_sys::Win32::UI::WindowsAndMessaging::{
 -    CallNextHookEx, CallWindowProcW, GWLP_WNDPROC, GetWindowInfo, HCBT_ACTIVATE, HCBT_DESTROYWND,
 -    IDCANCEL, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND,
-+    CallNextHookEx, CallWindowProcW, GWLP_WNDPROC, GetWindowInfo, HC_ACTION, HCBT_ACTIVATE,
-+    HCBT_DESTROYWND, HHOOK, IDCANCEL, IDOK, KBDLLHOOKSTRUCT, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND,
-     MSG as WinMsg, MessageBoxW, PostMessageW, SetDlgItemTextW, SetWindowLongPtrW,
+-    MSG as WinMsg, MessageBoxW, PostMessageW, SetDlgItemTextW, SetWindowLongPtrW,
 -    SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT, WINDOWINFO, WM_COMMAND, WM_ENTERMENULOOP,
 -    WM_ENTERSIZEMOVE, WM_QUERYENDSESSION, WM_SIZING, WNDPROC,
++    CallNextHookEx, CallWindowProcW, GWLP_WNDPROC, GetWindowInfo, HC_ACTION, HCBT_ACTIVATE,
++    HCBT_DESTROYWND, HHOOK, IDCANCEL, IDOK, KBDLLHOOKSTRUCT, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND,
++    MSG as WinMsg, MessageBoxW, PostMessageW, RegisterWindowMessageW, SetDlgItemTextW, SetWindowLongPtrW,
 +    SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT, WH_KEYBOARD_LL, WINDOWINFO, WM_COMMAND,
 +    WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_KEYDOWN, WM_QUERYENDSESSION, WM_SIZING, WM_SYSKEYDOWN,
 +    WNDPROC,
  };
  use windows_sys::core::{BOOL, GUID, HRESULT};
  
-@@ -146,8 +154,10 @@ use super::sdl_thread::dialog::{self, Ender};
+@@ -146,8 +158,10 @@ use super::sdl_thread::dialog::{self, Ender};
  use crate::close::{self, Answer, Topic};
  use crate::geometry::Shape;
  use crate::grab::HostOs;
@@ -12465,7 +12594,7 @@ index bf4ce20a1..40caed11c 100644
  
  /// The OS whose names the title gives the release chord's keys: Ctrl+Alt+Win (the module doc).
  pub(super) const HOST_OS: HostOs = HostOs::Windows;
-@@ -225,6 +235,163 @@ pub(super) unsafe fn handle_of(window: *mut SDL_Window) -> *mut c_void {
+@@ -225,6 +239,163 @@ pub(super) unsafe fn handle_of(window: *mut SDL_Window) -> *mut c_void {
      }
  }
  
@@ -12629,7 +12758,7 @@ index bf4ce20a1..40caed11c 100644
  /// The refresh rates in Hz, highest first, of the modes Windows lists of SDL's display `id` at
  /// `pixels` (the module doc), whose own rate is `own_hz`, that rate among them.
  pub(super) fn listed_rates(id: SDL_DisplayID, pixels: (u32, u32), own_hz: f64) -> Vec<f64> {
-@@ -349,7 +516,7 @@ unsafe extern "system" fn session_proc(
+@@ -349,7 +520,7 @@ unsafe extern "system" fn session_proc(
      let reason = if close::topic() == Topic::Saving {
          HOLDS_SAVING
      } else {
@@ -12638,7 +12767,7 @@ index bf4ce20a1..40caed11c 100644
      };
      // SAFETY: a window of this thread's, and a NUL-terminated string, copied.
      let shown = unsafe { ShutdownBlockReasonCreate(hwnd, wide(reason).as_ptr()) } != 0;
-@@ -357,6 +524,7 @@ unsafe extern "system" fn session_proc(
+@@ -357,6 +528,7 @@ unsafe extern "system" fn session_proc(
          target: "reims_vgpu_window", shown;
          "Windows asks to end the session: the VM runs, so the window says no"
      );
@@ -12646,6 +12775,34 @@ index bf4ce20a1..40caed11c 100644
      FALSE as LRESULT
  }
  
+@@ -384,6 +556,17 @@ pub(super) fn hook_messages() {
+     unsafe { SDL_SetWindowsMessageHook(Some(message_hook), null_mut()) };
+ }
+ 
++/// The registered message that asks a window into full screen, or out of it (the module doc, "Full
++/// screen from a menu").
++const FULL_SCREEN_MESSAGE: &str = "reims-vgpu.FullScreen";
++
++/// Windows' number of [`FULL_SCREEN_MESSAGE`] in this session, 0 where it gave none.
++fn full_screen_message() -> u32 {
++    static NUMBER: OnceLock<u32> = OnceLock::new();
++    // SAFETY: a NUL-terminated string, read at once.
++    *NUMBER.get_or_init(|| unsafe { RegisterWindowMessageW(wide(FULL_SCREEN_MESSAGE).as_ptr()) })
++}
++
+ /// SDL's message hook (the module doc, "Modal loops" and "A shape kept"), on the UI thread: each
+ /// message SDL takes from the thread's queue, and each a window gets as a modal loop starts and
+ /// while it runs. A loop's start has the window's input lift what it holds, and a drag of a
+@@ -398,6 +581,9 @@ unsafe extern "C" fn message_hook(_userdata: *mut c_void, msg: *mut MSG) -> bool
+     if starts_modal_loop(msg.message) {
+         super::sdl_thread::sdl::modal_loop_started(msg.hwnd);
+     }
++    if msg.message != 0 && msg.message == full_screen_message() {
++        super::sdl_thread::sdl::full_screen_asked(msg.hwnd as usize);
++    }
+     if msg.message == WM_SIZING {
+         // SAFETY: a `WM_SIZING` of Windows' sizing loop, whose `lParam` is its rectangle.
+         unsafe { shape_drag(msg) };
 diff --git a/crates/reims-vgpu-window/src/sdl/shell.rs b/crates/reims-vgpu-window/src/sdl/shell.rs
 index 74204c6b2..ebb3af6d7 100644
 --- a/crates/reims-vgpu-window/src/sdl/shell.rs

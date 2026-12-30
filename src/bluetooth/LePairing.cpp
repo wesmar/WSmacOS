@@ -93,16 +93,16 @@ void LePairing::Begin(const std::vector<std::uint8_t>& request) {
             windows->Wake();
         });
         // Without the kinds that show a number here: macOS shows numbers of its own.
-        windows->pairing.PairAsync(DevicePairingKinds::ConfirmOnly | DevicePairingKinds::ProvidePin).Completed([windows](const IAsyncOperation<DevicePairingResult>& operation, AsyncStatus status) {
-            auto result = DevicePairingResultStatus::Failed;
-            try {
-                if (status == AsyncStatus::Completed) result = operation.GetResults().Status();
-            } catch (const winrt::hresult_error&) {
-            }
-            const std::scoped_lock guard(windows->lock);
-            windows->done = result;
-            windows->Wake();
-        });
+        windows->pairing.PairAsync(DevicePairingKinds::ConfirmOnly | DevicePairingKinds::ProvidePin)
+            .Completed([windows](const IAsyncOperation<DevicePairingResult>& operation, AsyncStatus status) {
+                auto result = DevicePairingResultStatus::Failed;
+                try {
+                    if (status == AsyncStatus::Completed) result = operation.GetResults().Status();
+                } catch (const winrt::hresult_error&) {}
+                const std::scoped_lock guard(windows->lock);
+                windows->done = result;
+                windows->Wake();
+            });
     } catch (const winrt::hresult_error& e) {
         Log("smp {:012X}: Windows cannot pair: 0x{:08X}", m_peers.peer, static_cast<unsigned>(e.code()));
         Fail(kUnspecified);
@@ -135,8 +135,14 @@ void LePairing::Respond(bool number) {
     m_number = number;
     // Bonding as requested, never Secure Connections; keys of 16 octets. This side gives its
     // encryption key, and nothing is asked of macOS.
-    m_response = {kResponse, number ? kDisplayOnly : kNoInputNoOutput, 0x00, static_cast<std::uint8_t>((m_request[3] & kBonding) | (number ? kProtected : 0)), 0x10, 0x00,
-                  static_cast<std::uint8_t>(m_request[6] & kEncryptionKey)};
+    m_response = {
+        kResponse,
+        number ? kDisplayOnly : kNoInputNoOutput,
+        0x00,
+        static_cast<std::uint8_t>((m_request[3] & kBonding) | (number ? kProtected : 0)),
+        0x10,
+        0x00,
+        static_cast<std::uint8_t>(m_request[6] & kEncryptionKey)};
     m_step = Step::Confirm;
     m_send({m_response.begin(), m_response.end()});
 }

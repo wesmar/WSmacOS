@@ -21,8 +21,13 @@ std::optional<Card> Parse(std::string_view line) {
     std::vector<std::wstring> fields;
     for (const auto field : std::views::split(line, '\t')) fields.push_back(FromUtf8(std::string_view(field)));
     if (fields.size() < 5) return std::nullopt;
-    return Card{.id = std::move(fields[1]), .name = std::move(fields[2]), .vulkan = std::move(fields[3]),
-                .lacks = {std::make_move_iterator(fields.begin() + 5), std::make_move_iterator(fields.end())}, .chosen = fields[0] == L"*", .processor = fields[4] == L"cpu"};
+    return Card{
+        .id = std::move(fields[1]),
+        .name = std::move(fields[2]),
+        .vulkan = std::move(fields[3]),
+        .lacks = {std::make_move_iterator(fields.begin() + 5), std::make_move_iterator(fields.end())},
+        .chosen = fields[0] == L"*",
+        .processor = fields[4] == L"cpu"};
 }
 
 }  // namespace
@@ -73,7 +78,8 @@ std::uint64_t OwnMemoryMb(const std::wstring& id) {
     for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, card.ReleaseAndGetAddressOf())); ++i) {
         DXGI_ADAPTER_DESC1 facts{};
         if (FAILED(card->GetDesc1(&facts)) || facts.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-        if (id.empty() || id == std::format(L"{:04x}:{:04x}", facts.VendorId, facts.DeviceId)) most = std::max<std::uint64_t>(most, facts.DedicatedVideoMemory >> 20);
+        if (id.empty() || id == std::format(L"{:04x}:{:04x}", facts.VendorId, facts.DeviceId))
+            most = std::max<std::uint64_t>(most, facts.DedicatedVideoMemory >> 20);
     }
     return most;
 }

@@ -148,7 +148,9 @@ private:
         }
     }
 
-    static void Fail(const winrt::hresult_error& error) { Journal::Write(std::format(L"notices: Windows says 0x{:08X}", static_cast<std::uint32_t>(error.code()))); }
+    static void Fail(const winrt::hresult_error& error) {
+        Journal::Write(std::format(L"notices: Windows says 0x{:08X}", static_cast<std::uint32_t>(error.code())));
+    }
 
     const Notices::Mac& m_mac;
     std::shared_ptr<Door> m_door;
@@ -187,7 +189,11 @@ void Notices::Work() {
 Result<> Notices::Serve() {
     const std::string helper = FileBytes(m_mac.helper);
     if (helper.empty()) return Fail(ErrorText(m_mac.helper.wstring(), ERROR_FILE_NOT_FOUND));
-    const auto process = Guest::Process::Start(m_mac.agent, m_mac.sockets, {.words = {L"/bin/sh", L"-c", Guest::kUntilDesktop + FromUtf8(EmbeddedText(IDR_NOTICES)), L"notices", std::to_wstring(helper.size())}, .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, .terminal = {}});
+    const auto process = Guest::Process::Start(
+        m_mac.agent, m_mac.sockets,
+        {.words = {L"/bin/sh", L"-c", Guest::kUntilDesktop + FromUtf8(EmbeddedText(IDR_NOTICES)), L"notices", std::to_wstring(helper.size())},
+         .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"},
+         .terminal = {}});
     if (!process) return Fail(process.error());
     process->in().Write(helper);
 

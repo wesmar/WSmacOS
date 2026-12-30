@@ -14,6 +14,9 @@ bool PictureSeen(DWORD process);
 bool ShowPicture(DWORD process);
 // It goes, macOS runs on.
 bool HidePicture(DWORD process);
+// It covers its monitor, or gets its place back, as with Alt+Enter; it comes to the front. False: there is none.
+bool FillScreen(DWORD process);
+bool FillsScreen(DWORD process);
 // Where it was, without taking the keyboard.
 bool ReturnPicture(DWORD process);
 

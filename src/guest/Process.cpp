@@ -98,7 +98,9 @@ Result<Process> Process::StartShort(AgentDevice& agent, SocketDevice& sockets, c
     return process;
 }
 
-void Process::Resize(Size size) const { (void)m_agent->Ask(L"apple-guest-signal-pid", {{L"pid", m_id}, {L"signal", kWindowChange}, {L"apple-window-size", Window(size)}}); }
+void Process::Resize(Size size) const {
+    (void)m_agent->Ask(L"apple-guest-signal-pid", {{L"pid", m_id}, {L"signal", kWindowChange}, {L"apple-window-size", Window(size)}});
+}
 
 void Process::HangUp() const { (void)m_agent->Ask(L"apple-guest-signal-pid", {{L"pid", m_id}, {L"signal", kHangUp}}); }
 

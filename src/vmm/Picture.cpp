@@ -86,12 +86,26 @@ bool ShowPicture(DWORD process) {
     const HWND window = FindPicture(process);
     if (!window) return false;
     ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
-    return SetForegroundWindow(window), true;
+    SetForegroundWindow(window);
+    return true;
 }
 
 bool HidePicture(DWORD process) {
     const HWND window = FindPicture(process);
     return window && (ShowWindow(window, SW_HIDE), true);
+}
+
+bool FillScreen(DWORD process) {
+    static const UINT ask = RegisterWindowMessageW(L"reims-vgpu.FullScreen");  // the library has the window, and does it
+    return ShowPicture(process) && PostMessageW(FindPicture(process), ask, 0, 0);
+}
+
+bool FillsScreen(DWORD process) {
+    const HWND window = FindPicture(process);
+    MONITORINFO monitor{.cbSize = sizeof monitor};
+    RECT at;
+    return window && !(GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION) && GetWindowRect(window, &at) &&
+           GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) && EqualRect(&at, &monitor.rcMonitor);
 }
 
 bool ReturnPicture(DWORD process) {

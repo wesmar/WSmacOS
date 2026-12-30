@@ -28,6 +28,7 @@
 //   {"deaf": id}                                      it was to close, and its application does not answer
 //   {"awake": true}                                   a film plays, and its screen is to stay on; false: no more
 //   {"locked": true}                                  the screen of macOS; false: no more
+//   {"carries": [...]}                                the person has begun to drag these files, in whatever program
 //   {"drag": "ready" | "felt" | "begun" | "taken" | "opened" | "refused"}   see "drop"
 // From Windows:
 //   {"open": id of an application}      its windows come to the second display, those it has and those it will have
@@ -37,6 +38,7 @@
 //                                       as large as the screen it is seen on; [0, 0]: all it can have
 //   {"size": [id, width, height, number]}   in pixels
 //   {"front": id}, {"close": id}, {"home": id}, {"settle": id}
+//   {"whole": id}                       into the full screen of macOS, or out of it
 //   {"end": id}                         its application ends at once
 //   {"drop": {"at": [x, y], "files": [...], "app": id}}   the person has let files of Windows go there; with "of": [width, height]
 //                                       instead of "app", on the first display, which has that size. macOS gives files to a window
@@ -79,13 +81,18 @@ static const CGSize kMenus = {1400, 1000};  // where the menus of the menu bar o
 static const CGFloat kMenuBar = 30;      // its height
 static const double kSettle = 0.5;       // seconds, until a window that has been moved belongs to the display where it is
 static const unsigned kSends = 6;        // so often at most, and each time it gets twice as long
-static const double kHold = 0.2, kElsewhere = 10, kBack = 3;  // seconds: between two looks while macOS goes from one space to another, for all of it, and until the lists are right again afterwards
+static const double
+    kHold = 0.2,
+    kElsewhere = 10,
+    kBack = 3;  // seconds: between two looks while macOS goes from one space to another, for all of it, and until the lists are right again afterwards
 static const int kLaid = 20;              // so often at most: macOS has the last word
 static const int kAwaited = 300;           // pictures of the screen that a drag waits for its sheet; right after the login macOS is that slow
 static const CGFloat kCarrier = 32;       // points, the sheet that a drag begins on
+static const int kEmpty = 10;              // steps of the mouse, until a drag without files is taken for one
 static const float kBusy = 10, kBusyNow = 3;  // seconds, for the program that is to take files: before the drag, and once it has begun
 static const CGFloat kShelf = 128 / 255.0;  // the grey under the menu bar
-static const uint32_t kEvents[] = {804, 806, 807, 808, 815, 816, 1325, 1326, 1401};  // closed, moved, resized, ordered, shown, hidden, made, destroyed, another space
+static const uint32_t kEvents[] = {804, 806,  807,  808, 815,
+                                   816, 1325, 1326, 1401};  // closed, moved, resized, ordered, shown, hidden, made, destroyed, another space
 
 @interface Window : NSObject
 @property uint32_t number;
@@ -95,7 +102,7 @@ static const uint32_t kEvents[] = {804, 806, 807, 808, 815, 816, 1325, 1326, 140
 @property CGRect frame;                  // of the last look, in points of the whole desktop
 @property CGPoint home;                  // its place on the second display
 @property BOOL placed, moving;
-@property BOOL back, returning;          // the display was as small as a monitor, and macOS may have made the window smaller: it gets its size again; and it does now
+@property BOOL back, returning;  // the display was as small as a monitor, and macOS may have made the window smaller: it gets its size again; and it does now
 @property CGSize wished;                 // zero: none
 @property CGSize good, limit;            // the last size that Windows has room for, and the one it has asked for
 @property CGRect zoom, mini;             // the green and the yellow button, from the corner of the window
@@ -163,7 +170,10 @@ static void Trace(NSString *format, ...) {
     if (!trace) trace = fopen("/tmp/WindowAgent.trace", "w");
     va_list more;
     va_start(more, format);
-    if (trace) fprintf(trace, "%.3f %s\n", CACurrentMediaTime(), [[NSString alloc] initWithFormat:format arguments:more].UTF8String), fflush(trace);
+    if (trace) {
+        fprintf(trace, "%.3f %s\n", CACurrentMediaTime(), [[NSString alloc] initWithFormat:format arguments:more].UTF8String);
+        fflush(trace);
+    }
     va_end(more);
 }
 #else
@@ -201,12 +211,15 @@ static void Press(id window, CFStringRef button) {
 }
 static BOOL Frame(id element, CGRect *frame) {
     id place = Attribute(element, kAXPositionAttribute), size = Attribute(element, kAXSizeAttribute);
-    return place && size && AXValueGetValue((__bridge AXValueRef)place, kAXValueCGPointType, &frame->origin) && AXValueGetValue((__bridge AXValueRef)size, kAXValueCGSizeType, &frame->size);
+    return place && size && AXValueGetValue((__bridge AXValueRef)place, kAXValueCGPointType, &frame->origin) &&
+           AXValueGetValue((__bridge AXValueRef)size, kAXValueCGSizeType, &frame->size);
 }
 // Where a button of the window is, from its corner; nothing for one that is not there or does not work now.
 static CGRect Button(id window, id button) {
     CGRect whole, part;
-    return button && Yes(Attribute(button, kAXEnabledAttribute)) && Frame(window, &whole) && Frame(button, &part) ? CGRectOffset(part, -whole.origin.x, -whole.origin.y) : CGRectZero;
+    return button && Yes(Attribute(button, kAXEnabledAttribute)) && Frame(window, &whole) && Frame(button, &part)
+               ? CGRectOffset(part, -whole.origin.x, -whole.origin.y)
+               : CGRectZero;
 }
 static void SetPlace(id window, CGPoint place) {
     id value = CFBridgingRelease(AXValueCreate(kAXValueCGPointType, &place));
@@ -253,7 +266,10 @@ static NSRect Flipped(CGRect frame) {
 }
 
 static NSWindow *Sheet(NSColor *color, NSWindowLevel level) {
-    NSWindow *window = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 8, 8) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+    NSWindow *window = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 8, 8)
+                                                  styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:NO];
     window.backgroundColor = color;
     window.level = level;
     window.hidesOnDeactivate = NO;
@@ -284,7 +300,8 @@ static uint64_t SpaceOf(CGDirectDisplayID display) {
 }
 
 static BOOL Close(CGRect one, CGRect other) {
-    return fabs(one.origin.x - other.origin.x) < 1 && fabs(one.origin.y - other.origin.y) < 1 && fabs(one.size.width - other.size.width) < 1 && fabs(one.size.height - other.size.height) < 1;
+    return fabs(one.origin.x - other.origin.x) < 1 && fabs(one.origin.y - other.origin.y) < 1 && fabs(one.size.width - other.size.width) < 1 &&
+           fabs(one.size.height - other.size.height) < 1;
 }
 
 // While a display comes, macOS may put them elsewhere. Then the shelf lies across the windows, and no edge of one can be weighed.
@@ -296,9 +313,12 @@ static BOOL KeepSheets(void) {
     for (NSDictionary *each in CFBridgingRelease(CGWindowListCreateDescriptionFromArray(both))) {
         const BOOL shelf = [each[(id)kCGWindowNumber] integerValue] == gShelf.windowNumber;
         CGRect frame;
-        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)each[(id)kCGWindowBounds], &frame) || Close(frame, shelf ? Shelf() : gRoom)) continue;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)each[(id)kCGWindowBounds], &frame) || Close(frame, shelf ? Shelf() : gRoom))
+            continue;
         if ((slides = Close((shelf ? gShelf : gGround).frame, Flipped(shelf ? Shelf() : gRoom)))) break;
-        Trace(@"finds %@ at %@, for AppKit at %@", shelf ? @"the shelf" : @"the ground", NSStringFromRect(frame), NSStringFromRect(shelf ? gShelf.frame : gGround.frame));
+        Trace(
+            @"finds %@ at %@, for AppKit at %@", shelf ? @"the shelf" : @"the ground", NSStringFromRect(frame),
+            NSStringFromRect(shelf ? gShelf.frame : gGround.frame));
         if (++gLaid <= kLaid) LaySheets();
         break;
     }
@@ -311,7 +331,9 @@ static void LookAtDesk(void) {
     if (desk && gWantedScale) SetMode(desk, gWantedScale, gFit);
     const CGRect room = desk ? CGDisplayBounds(desk) : CGRectZero;
     id mode = desk ? CFBridgingRelease(CGDisplayCopyDisplayMode(desk)) : nil;
-    const CGFloat scale = mode ? (CGFloat)CGDisplayModeGetPixelWidth((__bridge CGDisplayModeRef)mode) / MAX(1, CGDisplayModeGetWidth((__bridge CGDisplayModeRef)mode)) : 0;
+    const CGFloat scale = mode ? (CGFloat)CGDisplayModeGetPixelWidth((__bridge CGDisplayModeRef)mode) /
+                                     MAX(1, CGDisplayModeGetWidth((__bridge CGDisplayModeRef)mode))
+                               : 0;
     if (CGRectIsEmpty(room) || scale == 0) desk = 0;  // it is there, but has no mode: it comes or goes
     if (desk == gDesk && (!desk || (CGRectEqualToRect(room, gRoom) && scale == gScale))) return;
     gDesk = desk;
@@ -320,7 +342,10 @@ static void LookAtDesk(void) {
     const BOOL narrow = desk && room.size.width * scale < gWhole.width;
     if (desk && !narrow) gWhole = CGSizeMake(room.size.width * scale, room.size.height * scale);
     for (Application *application in gApplications.allValues)
-        for (Window *window in application.windows.allValues) window.placed = NO, window.back |= narrow;
+        for (Window *window in application.windows.allValues) {
+            window.placed = NO;
+            window.back |= narrow;
+        }
     if (!desk) {
         [gGround orderOut:nil];
         [gShelf orderOut:nil];
@@ -410,7 +435,9 @@ static BOOL ButtonHeld(void) { return CGEventSourceButtonState(kCGEventSourceSta
 // Windows of Apple's shell on every display, which belong to no application.
 static BOOL OfTheShell(NSString *owner) {
     static NSSet *shell;
-    if (!shell) shell = [NSSet setWithObjects:@"com.apple.dock", @"com.apple.controlcenter", @"com.apple.notificationcenterui", @"com.apple.systemuiserver", @"com.apple.WindowManager", @"com.apple.wallpaper.agent", nil];
+    if (!shell)
+        shell = [NSSet setWithObjects:@"com.apple.dock", @"com.apple.controlcenter", @"com.apple.notificationcenterui", @"com.apple.systemuiserver",
+                                      @"com.apple.WindowManager", @"com.apple.wallpaper.agent", nil];
     return !owner || [shell containsObject:owner];
 }
 
@@ -468,7 +495,8 @@ static void SendAway(pid_t pid, NSNumber *number, CGRect frame) {
     [gSent addObject:number];
     const CGPoint corner = {CGRectGetMaxX(gRoom) - frame.size.width, CGRectGetMaxY(gRoom) - frame.size.height};
     const CGRect room = CGDisplayBounds(CGMainDisplayID());
-    const CGPoint place = {CGRectGetMidX(room) - MIN(frame.size.width, room.size.width) / 2, CGRectGetMidY(room) - MIN(frame.size.height, room.size.height - 2 * gBar) / 2};
+    const CGPoint place = {
+        CGRectGetMidX(room) - MIN(frame.size.width, room.size.width) / 2, CGRectGetMidY(room) - MIN(frame.size.height, room.size.height - 2 * gBar) / 2};
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         id application = CFBridgingRelease(AXUIElementCreateApplication(pid));
         for (id element in Attribute(application, kAXWindowsAttribute)) {
@@ -482,7 +510,9 @@ static void SendAway(pid_t pid, NSNumber *number, CGRect frame) {
     });
 }
 
-static NSArray *Pixels(CGRect part) { return @[@(part.origin.x * gScale), @(part.origin.y * gScale), @(part.size.width * gScale), @(part.size.height * gScale)]; }
+static NSArray *Pixels(CGRect part) {
+    return @[@(part.origin.x * gScale), @(part.origin.y * gScale), @(part.size.width * gScale), @(part.size.height * gScale)];
+}
 
 // Once, until it has a size again that Windows has room for.
 static void Grow(Window *window) {
@@ -559,8 +589,10 @@ static void Wake(void) {
     WantDesk(0);
 }
 static BOOL AnyWindow(void) {
-    for (NSDictionary *each in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)))
-        if (Ordinary([each[(id)kCGWindowLayer] intValue]) && [each[(id)kCGWindowAlpha] doubleValue] > 0 && gApplications[each[(id)kCGWindowOwnerPID]]) return YES;
+    for (NSDictionary *each in CFBridgingRelease(
+             CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)))
+        if (Ordinary([each[(id)kCGWindowLayer] intValue]) && [each[(id)kCGWindowAlpha] doubleValue] > 0 && gApplications[each[(id)kCGWindowOwnerPID]])
+            return YES;
     return NO;
 }
 
@@ -570,7 +602,10 @@ static void StayAwake(BOOL wanted) {
     static IOPMAssertionID held = kIOPMNullAssertionID;
     if (wanted == (held != kIOPMNullAssertionID)) return;
     if (wanted) IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionLevelOn, CFSTR("Windows on the desktop of Windows"), &held);
-    else IOPMAssertionRelease(held), held = kIOPMNullAssertionID;
+    else {
+        IOPMAssertionRelease(held);
+        held = kIOPMNullAssertionID;
+    }
 }
 
 // What is on the screen now. Everything else follows from this look: nothing is counted along with the events.
@@ -586,15 +621,31 @@ static void Tell(NSDictionary *state) {
 // `last`: the one that did so far. On the way out, a picture of it covers the display for a moment, and that is no window.
 static NSDictionary *Covering(NSNumber *last) {
     const BOOL known = last && Find(last.unsignedIntValue, NULL).full;
-    for (NSDictionary *each in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID))) {
+    for (NSDictionary *each in CFBridgingRelease(
+             CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID))) {
         Application *application = gApplications[each[(id)kCGWindowOwnerPID]];
         CGRect frame;
-        if (!application || ![each[(id)kCGWindowLayer] isEqual:@0] || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)each[(id)kCGWindowBounds], &frame)) continue;
+        if (!application || ![each[(id)kCGWindowLayer] isEqual:@0] ||
+            !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)each[(id)kCGWindowBounds], &frame))
+            continue;
         if (!CGRectContainsRect(CGRectInset(frame, -2, -kMenuBar), gRoom)) continue;
         NSNumber *number = each[(id)kCGWindowNumber];
         if (known && ![number isEqual:last] && !application.windows[number].full) continue;
-        return @{@"id": number, @"pid": @(application.pid), @"app": application.identifier, @"name": application.name, @"title": application.windows[number].title ?: @"", @"layer": @0, @"kind": @"window", @"placed": @YES, @"full": @YES,
-                 @"x": @0, @"y": @0, @"width": @(gRoom.size.width * gScale), @"height": @(gRoom.size.height * gScale)};
+        return @{
+            @"id": number,
+            @"pid": @(application.pid),
+            @"app": application.identifier,
+            @"name": application.name,
+            @"title": application.windows[number].title ?: @"",
+            @"layer": @0,
+            @"kind": @"window",
+            @"placed": @YES,
+            @"full": @YES,
+            @"x": @0,
+            @"y": @0,
+            @"width": @(gRoom.size.width * gScale),
+            @"height": @(gRoom.size.height * gScale)
+        };
     }
     return nil;
 }
@@ -633,11 +684,17 @@ static BOOL Elsewhere(void) {
     Window *known = coverer ? Find(coverer.unsignedIntValue, NULL) : nil;
     if (!there && coverer && (now - last > kBack || (known && !known.full) || !Exists(coverer))) coverer = nil;
     const BOOL full = there || coverer, narrow = !full && gRoom.size.width * gScale < gWhole.width;
-    if (!slides && !full && !narrow) return since = 0, NO;
+    if (!slides && !full && !narrow) {
+        since = 0;
+        return NO;
+    }
     gElsewhere = now;
     if (!since) Trace(@"is elsewhere, %@", full ? @"full screen" : narrow ? @"the display is small" : @"it slides");
     if (!since || covering) since = now;
-    if (!full && now - since > kElsewhere) return gWhole = CGSizeZero, NO;  // it stays as small as it is
+    if (!full && now - since > kElsewhere) {  // it stays as small as it is
+        gWhole = CGSizeZero;
+        return NO;
+    }
     NSMutableArray *held = [NSMutableArray array];
     if (covering) [held addObject:covering];
     for (NSDictionary *each in gTold) {
@@ -662,7 +719,8 @@ static void Look(void) {
         return;
     }
     if (Elsewhere()) return;
-    NSArray<NSDictionary *> *all = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    NSArray<NSDictionary *> *all = CFBridgingRelease(
+        CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
     NSMutableArray *told = [NSMutableArray array];
     NSMutableArray<NSNumber *> *followed = [NSMutableArray arrayWithObjects:@(gGround.windowNumber), @(gShelf.windowNumber), nil];
     NSMutableDictionary<NSNumber *, NSDictionary *> *seen = [NSMutableDictionary dictionary];
@@ -697,6 +755,7 @@ static void Look(void) {
             Ask(application);
             continue;
         }
+        if (!window && frame.size.width > gRoom.size.width && frame.size.height >= gRoom.size.height) continue;  // files fly back over all displays
         if (window && here && frame.size.width >= gRoom.size.width && frame.size.height >= gRoom.size.height) {
             gElsewhere = CFAbsoluteTimeGetCurrent();  // the picture with which macOS leaves full screen; the window itself comes after it
             continue;
@@ -726,11 +785,16 @@ static void Look(void) {
                 window.home = FindHome(window, size);
                 window.placed = YES;
                 if (large) window.wished = size;
-            } else if (large && !window.moving && window.wished.width == 0 && window.left.width == 0) {  // it fills the display, as after a double click on its title: Windows has a screen for that
+            } else if (
+                large && !window.moving && window.wished.width == 0 &&
+                window.left.width == 0) {  // it fills the display, as after a double click on its title: Windows has a screen for that
                 window.wished = window.good.width > 0 ? window.good : CGSizeMake(MIN(frame.size.width, most.width), MIN(frame.size.height, most.height));
                 Grow(window);
             }
-            if (!large) window.good = frame.size, window.grown = NO;
+            if (!large) {
+                window.good = frame.size;
+                window.grown = NO;
+            }
             // The person drags it: Windows takes over and says when it is to go home.
             if (!held) Move(application, window);
         }
@@ -744,8 +808,13 @@ static void Look(void) {
         if (!application) {
             if (layer == 0) {
                 if (owner.activationPolicy != NSApplicationActivationPolicyRegular) continue;
-                if (pid != front || [gRestored containsObject:@(pid)]) covered = YES, SendAway(pid, number, frame);
-                else [gChosen addObject:owner.bundleIdentifier], Follow(owner);  // opened by one of those that Windows shows
+                if (pid != front || [gRestored containsObject:@(pid)]) {
+                    covered = YES;
+                    SendAway(pid, number, frame);
+                } else {  // opened by one of those that Windows shows
+                    [gChosen addObject:owner.bundleIdentifier];
+                    Follow(owner);
+                }
                 continue;
             }
             if (owner.activationPolicy == NSApplicationActivationPolicyRegular) continue;  // else a helper of one of them: suggestions, characters
@@ -753,9 +822,21 @@ static void Look(void) {
         const BOOL proper = window && !window.sheet && layer < CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey);
         const BOOL placed = window.placed && CGPointEqualToPoint(window.home, frame.origin);
         NSMutableDictionary *facts = [@{
-            @"id": number, @"pid": @(pid), @"app": owner.bundleIdentifier ?: @"", @"name": owner.localizedName ?: @"", @"title": window.title ?: @"", @"layer": @(layer),
-            @"kind": proper ? @"window" : @"popup", @"sizable": @(window.sizable), @"done": @(window.done), @"placed": @(placed),
-            @"x": @((frame.origin.x - gRoom.origin.x) * gScale), @"y": @((frame.origin.y - gRoom.origin.y) * gScale), @"width": @(frame.size.width * gScale), @"height": @(frame.size.height * gScale)} mutableCopy];
+            @"id": number,
+            @"pid": @(pid),
+            @"app": owner.bundleIdentifier ?: @"",
+            @"name": owner.localizedName ?: @"",
+            @"title": window.title ?: @"",
+            @"layer": @(layer),
+            @"kind": proper ? @"window" : @"popup",
+            @"sizable": @(window.sizable),
+            @"done": @(window.done),
+            @"placed": @(placed),
+            @"x": @((frame.origin.x - gRoom.origin.x) * gScale),
+            @"y": @((frame.origin.y - gRoom.origin.y) * gScale),
+            @"width": @(frame.size.width * gScale),
+            @"height": @(frame.size.height * gScale)
+        } mutableCopy];
         if (proper && corners[number]) facts[@"corner"] = @(corners[number].doubleValue * gScale);
         if (proper && window.zoom.size.width > 0) facts[@"zoom"] = Pixels(window.zoom);
         if (window.words) facts[@"middle"] = @YES;
@@ -770,7 +851,8 @@ static void Look(void) {
     NSMutableSet<NSNumber *> *stray = [NSMutableSet set];
     for (NSNumber *number in Strays(others.allKeys, NO, space, stray)) {
         CGRect frame;
-        if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)others[number][(id)kCGWindowBounds], &frame)) SendAway([others[number][(id)kCGWindowOwnerPID] intValue], number, frame);
+        if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)others[number][(id)kCGWindowBounds], &frame))
+            SendAway([others[number][(id)kCGWindowOwnerPID] intValue], number, frame);
     }
     if (stray.count) covered = YES;
     for (NSNumber *number in Strays(home, YES, space, stray)) {
@@ -780,14 +862,21 @@ static void Look(void) {
         [gSent addObject:number];
         id element = window.element;
         const CGPoint away = CGDisplayBounds(CGMainDisplayID()).origin, back = window.home;
-        dispatch_async(application.queue, ^{ SetPlace(element, away), SetPlace(element, back); });
+        dispatch_async(application.queue, ^{ SetPlace(element, away); SetPlace(element, back); });
     }
     for (NSNumber *number in gStray.allKeys)
         if (![stray containsObject:number]) [gStray removeObjectForKey:number];
     for (Application *application in gApplications.allValues)  // minimized, or hidden with their application
         for (Window *window in application.windows.allValues)
             if (window.away && !seen[@(window.number)])
-                [told addObject:@{@"id": @(window.number), @"pid": @(application.pid), @"app": application.identifier, @"name": application.name, @"title": window.title ?: @"", @"away": @YES}];
+                [told addObject:@{
+                    @"id": @(window.number),
+                    @"pid": @(application.pid),
+                    @"app": application.identifier,
+                    @"name": application.name,
+                    @"title": window.title ?: @"",
+                    @"away": @YES
+                }];
             else if (window.facts && !seen[@(window.number)]) {  // on its way: from full screen, or while the display changes
                 [told addObject:Held(window.facts, window)];
             }
@@ -796,7 +885,10 @@ static void Look(void) {
     gShown = told.count > 0;
     if (!gShown) Rest();
     for (NSNumber *number in gUnder.allKeys)
-        if (!seen[number]) [gUnder[number] orderOut:nil], [gUnder removeObjectForKey:number];
+        if (!seen[number]) {
+            [gUnder[number] orderOut:nil];
+            [gUnder removeObjectForKey:number];
+        }
     if (![followed isEqualToArray:gFollowed ?: @[]]) {
         gFollowed = followed;
         uint32_t *numbers = calloc(followed.count + 1, sizeof *numbers);
@@ -815,7 +907,10 @@ static void Look(void) {
 // everything that waits for an application: one that is busy must not keep the windows of the others waiting.
 static BOOL Listen(Application *application) {
     for (NSString *name in application.unheard.allObjects) {
-        if (AXObserverAddNotification((__bridge AXObserverRef)application.observer, (__bridge AXUIElementRef)application.element, (__bridge CFStringRef)name, (__bridge void *)application) == kAXErrorCannotComplete) return NO;
+        if (AXObserverAddNotification(
+                (__bridge AXObserverRef)application.observer, (__bridge AXUIElementRef)application.element, (__bridge CFStringRef)name,
+                (__bridge void *)application) == kAXErrorCannotComplete)
+            return NO;
         [application.unheard removeObject:name];
     }
     return YES;
@@ -831,7 +926,8 @@ static void Ask(Application *application) {
     application.asking = YES;
     application.again = NO;
     NSMutableSet<NSNumber *> *there = [NSMutableSet set];
-    for (NSDictionary *each in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)))
+    for (NSDictionary *each in CFBridgingRelease(
+             CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)))
         if ([each[(id)kCGWindowOwnerPID] intValue] == application.pid) [there addObject:each[(id)kCGWindowNumber]];
     dispatch_async(application.queue, ^{
         NSMutableArray<Window *> *found = [NSMutableArray array];
@@ -866,8 +962,13 @@ static void Ask(Application *application) {
             if ([application.heard containsObject:@(number)]) continue;
             Trace(@"new %u %@ sizable %d buttons %d", number, window.subrole, sizable, window.zoom.size.width > 0 || window.mini.size.width > 0);
             BOOL told = YES;
-            for (NSString *name in @[(__bridge id)kAXTitleChangedNotification, (__bridge id)kAXWindowMiniaturizedNotification, (__bridge id)kAXWindowDeminiaturizedNotification, (__bridge id)kAXUIElementDestroyedNotification])
-                told = told && AXObserverAddNotification((__bridge AXObserverRef)application.observer, (__bridge AXUIElementRef)element, (__bridge CFStringRef)name, (__bridge void *)application) != kAXErrorCannotComplete;
+            for (NSString *name in @[
+                     (__bridge id)kAXTitleChangedNotification, (__bridge id)kAXWindowMiniaturizedNotification, (__bridge id)kAXWindowDeminiaturizedNotification,
+                     (__bridge id)kAXUIElementDestroyedNotification
+                 ])
+                told = told && AXObserverAddNotification(
+                                   (__bridge AXObserverRef)application.observer, (__bridge AXUIElementRef)element, (__bridge CFStringRef)name,
+                                   (__bridge void *)application) != kAXErrorCannotComplete;
             if (told) [application.heard addObject:@(number)];
         }
         // From the menu with its name to the last one. The first one, Apple's, turns the whole Mac off, among other things.
@@ -875,7 +976,8 @@ static void Ask(Application *application) {
         CGRect first = CGRectZero, last = CGRectZero;
         CGDirectDisplayID display = 0;
         uint32_t displays = 0;
-        if (menus.count > 1 && Frame(menus[1], &first) && Frame(menus.lastObject, &last)) CGGetDisplaysWithPoint(CGPointMake(CGRectGetMidX(first), CGRectGetMidY(first)), 1, &display, &displays);
+        if (menus.count > 1 && Frame(menus[1], &first) && Frame(menus.lastObject, &last))
+            CGGetDisplaysWithPoint(CGPointMake(CGRectGetMidX(first), CGRectGetMidY(first)), 1, &display, &displays);
         const CGFloat edge = displays ? CGDisplayBounds(display).origin.x : 0;
         Trace(@"%@ says %lu of %lu windows, %lu are there", application.name, found.count, elements.count, there.count);
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -926,7 +1028,8 @@ static void Heard(AXObserverRef observer, AXUIElementRef element, CFStringRef na
 
 // Follows an application whose windows Windows shows.
 static void Follow(NSRunningApplication *running) {
-    if (!running.bundleIdentifier || running.terminated || ![gChosen containsObject:running.bundleIdentifier] || gApplications[@(running.processIdentifier)]) return;
+    if (!running.bundleIdentifier || running.terminated || ![gChosen containsObject:running.bundleIdentifier] || gApplications[@(running.processIdentifier)])
+        return;
     Application *application = [Application new];
     application.pid = running.processIdentifier;
     application.identifier = running.bundleIdentifier;
@@ -939,7 +1042,10 @@ static void Follow(NSRunningApplication *running) {
     AXObserverRef observer = NULL;
     if (AXObserverCreate(application.pid, Heard, &observer)) return;
     application.observer = CFBridgingRelease(observer);
-    application.unheard = [NSMutableSet setWithArray:@[(__bridge id)kAXWindowCreatedNotification, (__bridge id)kAXFocusedWindowChangedNotification, (__bridge id)kAXApplicationHiddenNotification, (__bridge id)kAXApplicationShownNotification]];
+    application.unheard = [NSMutableSet setWithArray:@[
+        (__bridge id)kAXWindowCreatedNotification, (__bridge id)kAXFocusedWindowChangedNotification, (__bridge id)kAXApplicationHiddenNotification,
+        (__bridge id)kAXApplicationShownNotification
+    ]];
     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes);
     gApplications[@(application.pid)] = application;
     Trace(@"follows %@", application.name);
@@ -952,7 +1058,8 @@ static void Open(NSString *identifier) {
     for (NSRunningApplication *running in [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier]) Follow(running);
     NSURL *place = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:identifier];
     if (!place) return Send(@{@"missing": identifier});
-    NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];  // as from the Dock: a window comes, also when the application runs without one
+    NSWorkspaceOpenConfiguration
+        *how = [NSWorkspaceOpenConfiguration configuration];  // as from the Dock: a window comes, also when the application runs without one
     [NSWorkspace.sharedWorkspace openApplicationAtURL:place configuration:how completionHandler:^(NSRunningApplication *running, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (running) Follow(running);
@@ -987,7 +1094,10 @@ static void Back(uint32_t number, id color) {
         return;
     }
     const int level = [seen[@"layer"] intValue];
-    if (!gPlate) gPlate = Sheet(NSColor.blackColor, level), gPlate.ignoresMouseEvents = YES;
+    if (!gPlate) {
+        gPlate = Sheet(NSColor.blackColor, level);
+        gPlate.ignoresMouseEvents = YES;
+    }
     gPlate.level = level;
     gPlate.backgroundColor = [color intValue] ? NSColor.whiteColor : NSColor.blackColor;
     [gPlate setFrame:Flipped(CGRectInset([seen[@"frame"] rectValue], -kGap, -kGap)) display:YES];
@@ -1006,7 +1116,7 @@ static void WhenAwake(NSString *identifier, float most, dispatch_block_t then) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
         id program = CFBridgingRelease(AXUIElementCreateApplication(process));
         AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)program, most);
-        const BOOL awake = Answers(program);
+        const BOOL awake __unused = Answers(program);  // for the trace
         Trace(@"%@ %@", identifier, awake ? @"is awake" : @"does not answer");
         dispatch_async(dispatch_get_main_queue(), then);
     });
@@ -1016,7 +1126,8 @@ static void WhenAwake(NSString *identifier, float most, dispatch_block_t then) {
 static NSString *OwnerAt(NSPoint at, NSInteger below) {
     const NSInteger number = [NSWindow windowNumberAtPoint:at belowWindowWithWindowNumber:below];
     NSArray *one = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, (CGWindowID)number));
-    NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:[[one.firstObject objectForKey:(id)kCGWindowOwnerPID] intValue]];
+    NSRunningApplication *owner = [NSRunningApplication
+        runningApplicationWithProcessIdentifier:[[one.firstObject objectForKey:(id)kCGWindowOwnerPID] intValue]];
     Trace(@"files over %@", owner);
     return owner.activationPolicy == NSApplicationActivationPolicyRegular && owner.bundleIdentifier ? owner.bundleIdentifier : kFinder;
 }
@@ -1081,9 +1192,14 @@ static NSWindow *gCarrier;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"  // what came after it does not tell the roles apart
     for (NSURL *file in self.files)
-        if (program && [CFBridgingRelease(LSCopyApplicationURLsForURL((__bridge CFURLRef)file, kLSRolesViewer | kLSRolesEditor)) containsObject:program]) [known addObject:file];
+        if (program && [CFBridgingRelease(LSCopyApplicationURLsForURL((__bridge CFURLRef)file, kLSRolesViewer | kLSRolesEditor)) containsObject:program])
+            [known addObject:file];
 #pragma clang diagnostic pop
-    if (known.count) [NSWorkspace.sharedWorkspace openURLs:known withApplicationAtURL:program configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+    if (known.count)
+        [NSWorkspace.sharedWorkspace openURLs:known
+                         withApplicationAtURL:program
+                                configuration:[NSWorkspaceOpenConfiguration configuration]
+                            completionHandler:nil];
     Send(@{@"drag": known.count ? @"opened" : @"refused"});
 }
 @end
@@ -1123,7 +1239,10 @@ static void Drop(NSDictionary *what) {
     gCarrier.opaque = NO;
     Carrier *carrier = [Carrier new];
     gCarrier.contentView = carrier;
-    [carrier addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:carrier userInfo:nil]];
+    [carrier addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                          options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                                            owner:carrier
+                                                         userInfo:nil]];
     NSMutableArray<NSURL *> *files = [NSMutableArray array];
     for (NSString *file in what[@"files"]) [files addObject:[NSURL fileURLWithPath:file]];
     carrier.files = files;
@@ -1131,7 +1250,8 @@ static void Drop(NSDictionary *what) {
     NSArray *size = what[@"of"];
     if (size) {
         const CGRect all = CGDisplayBounds(CGMainDisplayID());
-        at = CGPointMake(all.origin.x + at.x / MAX(1, [size[0] doubleValue]) * all.size.width, all.origin.y + at.y / MAX(1, [size[1] doubleValue]) * all.size.height);
+        at = CGPointMake(
+            all.origin.x + at.x / MAX(1, [size[0] doubleValue]) * all.size.width, all.origin.y + at.y / MAX(1, [size[1] doubleValue]) * all.size.height);
     } else at = CGPointMake(gRoom.origin.x + at.x / gScale, gRoom.origin.y + at.y / gScale);
     carrier.anybody = size != nil;
     carrier.application = what[@"app"] ?: OwnerAt(Flipped((CGRect){at, CGSizeZero}).origin, 0);
@@ -1146,6 +1266,27 @@ static void Drop(NSDictionary *what) {
     });
 }
 
+// Whoever leaves a window with files goes on in Windows, see DragOut.h there. A program that begins a drag puts what it drags on
+// the clipboard of all drags; nobody else is told, but the mouse is seen here too, and its next step comes after that.
+static void FollowDrags(void) {
+    static NSInteger known;
+    static int empty;
+    NSPasteboard *drag = [NSPasteboard pasteboardWithName:NSPasteboardNameDrag];
+    known = drag.changeCount;
+    [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged handler:^(NSEvent *event) {
+        const NSInteger now = drag.changeCount;
+        if (now == known) return;
+        NSMutableArray<NSString *> *files = [NSMutableArray array];
+        if (event.type == NSEventTypeLeftMouseDragged)
+            for (NSURL *file in [drag readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}])
+                if (file.filePathURL.path) [files addObject:file.filePathURL.path];
+        if (!files.count && event.type == NSEventTypeLeftMouseDragged && ++empty < kEmpty) return;  // it may still be writing
+        known = now;
+        empty = 0;
+        if (files.count) Send(@{@"carries": files});
+    }];
+}
+
 static uint32_t First(id value) { return [value isKindOfClass:NSArray.class] ? [[value firstObject] unsignedIntValue] : [value unsignedIntValue]; }
 
 static void Obey(NSDictionary *said) {
@@ -1155,8 +1296,14 @@ static void Obey(NSDictionary *said) {
     if ((value = said[@"open"])) Open(value);
     if ((value = said[@"drop"])) Drop(value);
     if ((value = said[@"most"])) gMost = CGSizeMake([value[0] doubleValue], [value[1] doubleValue]);
-    if ((value = said[@"scale"])) gWantedScale = [value intValue], LookAtDesk();
-    if ((value = said[@"fit"])) gFit = CGSizeMake([value[0] doubleValue], [value[1] doubleValue]), LookAtDesk();
+    if ((value = said[@"scale"])) {
+        gWantedScale = [value intValue];
+        LookAtDesk();
+    }
+    if ((value = said[@"fit"])) {
+        gFit = CGSizeMake([value[0] doubleValue], [value[1] doubleValue]);
+        LookAtDesk();
+    }
     if ((value = said[@"front"])) Front(First(value));
     if ((value = said[@"back"])) Back(First(value), [value count] > 1 ? value[1] : nil);
     if ((value = said[@"size"])) {
@@ -1165,7 +1312,10 @@ static void Obey(NSDictionary *said) {
         window.limit = window.wished;
         window.left = window.frame.size;  // some change it only a little after they have agreed
         window.asked = [value[3] unsignedLongValue];
-        if (window) Move(application, window), Changed();
+        if (window) {
+            Move(application, window);
+            Changed();
+        }
     }
     if ((value = said[@"home"])) {
         Window *window = Find(First(value), &application);
@@ -1173,10 +1323,20 @@ static void Obey(NSDictionary *said) {
     }
     if ((value = said[@"settle"])) {  // its size will stay: does it still have its place for itself?
         Window *window = Find(First(value), &application);
-        if (window) window.home = FindHome(window, window.frame.size), Move(application, window);
+        if (window) {
+            window.home = FindHome(window, window.frame.size);
+            Move(application, window);
+        }
     }
     if ((value = said[@"end"])) {
         if (Find(First(value), &application)) [[NSRunningApplication runningApplicationWithProcessIdentifier:application.pid] forceTerminate];
+    }
+    if ((value = said[@"whole"])) {
+        Window *window = Find(First(value), &application);
+        if (window) dispatch_async(application.queue, ^{
+            const BOOL full = Yes(Attribute(window.element, CFSTR("AXFullScreen")));
+            AXUIElementSetAttributeValue((__bridge AXUIElementRef)window.element, CFSTR("AXFullScreen"), full ? kCFBooleanFalse : kCFBooleanTrue);
+        });
     }
     if ((value = said[@"close"])) {
         Window *window = Find(First(value), &application);
@@ -1206,7 +1366,8 @@ static void TellAwake(void) {
     BOOL awake = NO;
     for (NSNumber *process in asked) {
         if (process.intValue == getpid()) continue;  // see StayAwake: that is only for macOS
-        for (NSDictionary *one in asked[process]) awake |= [display containsObject:one[(__bridge id)kIOPMAssertionTypeKey]] && [one[(__bridge id)kIOPMAssertionLevelKey] intValue];
+        for (NSDictionary *one in asked[process])
+            awake |= [display containsObject:one[(__bridge id)kIOPMAssertionTypeKey]] && [one[(__bridge id)kIOPMAssertionLevelKey] intValue];
     }
     if (awake == told) return;
     told = awake;
@@ -1241,7 +1402,8 @@ int main(int count, char **words) {
     @autoreleasepool {
         if (count == 2 && !strcmp(words[1], "notices")) return Notices();
         if (count != 2) return 64;
-        struct sockaddr_vm host = {.svm_len = sizeof host, .svm_family = AF_VSOCK, .svm_port = (uint32_t)strtoul(words[1], NULL, 10), .svm_cid = VMADDR_CID_HOST};
+        struct sockaddr_vm host = {
+            .svm_len = sizeof host, .svm_family = AF_VSOCK, .svm_port = (uint32_t)strtoul(words[1], NULL, 10), .svm_cid = VMADDR_CID_HOST};
         gHost = socket(AF_VSOCK, SOCK_STREAM, 0);
         if (gHost < 0 || connect(gHost, (struct sockaddr *)&host, sizeof host)) return 69;
         signal(SIGPIPE, SIG_IGN);
@@ -1252,7 +1414,8 @@ int main(int count, char **words) {
         gChosen = [NSMutableSet set];
         gRestored = [NSMutableSet set];
         for (NSRunningApplication *running in NSWorkspace.sharedWorkspace.runningApplications)
-            if (running.activationPolicy == NSApplicationActivationPolicyRegular && running.launchDate.timeIntervalSinceNow > -kLogin) [gRestored addObject:@(running.processIdentifier)];
+            if (running.activationPolicy == NSApplicationActivationPolicyRegular && running.launchDate.timeIntervalSinceNow > -kLogin)
+                [gRestored addObject:@(running.processIdentifier)];
         gApplications = [NSMutableDictionary dictionary];
         gUnder = [NSMutableDictionary dictionary];
         gSent = [NSCountedSet set];
@@ -1266,12 +1429,18 @@ int main(int count, char **words) {
         for (size_t i = 0; i < sizeof kEvents / sizeof *kEvents; ++i) SLSRegisterNotifyProc(Told, kEvents[i], NULL);
         CGDisplayRegisterReconfigurationCallback(Reconfigured, NULL);
         NSNotificationCenter *news = NSWorkspace.sharedWorkspace.notificationCenter;
-        [news addObserverForName:NSWorkspaceDidLaunchApplicationNotification object:nil queue:nil usingBlock:^(NSNotification *note) { Follow(note.userInfo[NSWorkspaceApplicationKey]); }];
+        [news addObserverForName:NSWorkspaceDidLaunchApplicationNotification
+                          object:nil
+                           queue:nil
+                      usingBlock:^(NSNotification *note) { Follow(note.userInfo[NSWorkspaceApplicationKey]); }];
         [news addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
             NSRunningApplication *running = note.userInfo[NSWorkspaceApplicationKey];
             Application *application = gApplications[@(running.processIdentifier)];
-            if (application) gInFront = application.pid, Ask(application);  // its menus may be others by now
-            else if ([gRestored containsObject:@(running.processIdentifier)]) [[NSRunningApplication runningApplicationWithProcessIdentifier:gInFront] activateWithOptions:0];  // nobody has asked for it
+            if (application) {  // its menus may be others by now
+                gInFront = application.pid;
+                Ask(application);
+            } else if ([gRestored containsObject:@(running.processIdentifier)])
+                [[NSRunningApplication runningApplicationWithProcessIdentifier:gInFront] activateWithOptions:0];  // nobody has asked for it
             Changed();
         }];
         [news addObserverForName:NSWorkspaceDidDeactivateApplicationNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
@@ -1283,6 +1452,7 @@ int main(int count, char **words) {
         }];
         // The end of a drag: what was moved goes home.
         [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseUp handler:^(NSEvent *event) { Changed(); }];
+        FollowDrags();
         int changes;
         // It is posted only while somebody has asked for it, which "pmset -g assertionslog" does in this way too.
         IOReturn (*ask)(const char *name, int request) = dlsym(RTLD_DEFAULT, "IOPMAssertionNotify");

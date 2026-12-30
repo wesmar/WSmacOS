@@ -22,6 +22,8 @@ public:
     void Spoil() { m_tap = false; }
     // Ctrl is held as Command, and nothing beside it.
     [[nodiscard]] bool Commands() const;
+    // The same with the left Alt key.
+    [[nodiscard]] bool Options() const;
     // The keyboard goes to somebody else.
     void Release();
 

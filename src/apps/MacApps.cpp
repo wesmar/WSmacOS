@@ -24,20 +24,33 @@ fs::path ListOf(const fs::path& machine) { return FolderOf(machine) / L"list.jso
 
 std::vector<App> Sorted(std::vector<App> apps) {
     std::ranges::sort(apps, [](const App& a, const App& b) {
-        return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS, a.name.c_str(), -1, b.name.c_str(), -1, nullptr, nullptr, 0) == CSTR_LESS_THAN;
+        return CompareStringEx(
+                   LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS, a.name.c_str(), -1, b.name.c_str(), -1, nullptr, nullptr, 0) ==
+               CSTR_LESS_THAN;
     });
     return apps;
 }
 
 // What an identifier may consist of, so that it can name a file as well.
 bool Proper(std::wstring_view id) {
-    return !id.empty() && id.size() < 200 && id.front() != L'.' && std::ranges::all_of(id, [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || c == L'.' || c == L'-' || c == L'_'; });
+    return !id.empty() && id.size() < 200 && id.front() != L'.' &&
+           std::ranges::all_of(
+               id,
+               [](wchar_t c) {
+                   return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || c == L'.' || c == L'-' || c == L'_';
+               });
 }
 
 std::vector<App> Read(const Json::Value& list, const fs::path& machine) {
     std::vector<App> apps;
     for (const Json::Value& item : list[L"apps"].Items()) {
-        App app{.id = item.StringOr(L"id"), .name = item.StringOr(L"name"), .version = item.StringOr(L"version"), .path = item.StringOr(L"path"), .icon = {}, .apple = item[L"apple"].Bool().value_or(false)};
+        App app{
+            .id = item.StringOr(L"id"),
+            .name = item.StringOr(L"name"),
+            .version = item.StringOr(L"version"),
+            .path = item.StringOr(L"path"),
+            .icon = {},
+            .apple = item[L"apple"].Bool().value_or(false)};
         if (!Proper(app.id) || app.name.empty() || !app.path.starts_with(L'/')) continue;
         app.icon = FolderOf(machine) / (app.id + L".png");
         apps.push_back(std::move(app));
@@ -56,7 +69,9 @@ std::string FromBase64(const std::wstring& text) {
     DWORD size = 0;
     if (text.empty() || !CryptStringToBinaryW(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, nullptr, &size, nullptr, nullptr)) return {};
     std::string bytes(size, '\0');
-    if (!CryptStringToBinaryW(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, reinterpret_cast<BYTE*>(bytes.data()), &size, nullptr, nullptr)) return {};
+    if (!CryptStringToBinaryW(
+            text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, reinterpret_cast<BYTE*>(bytes.data()), &size, nullptr, nullptr))
+        return {};
     return bytes;
 }
 
@@ -111,7 +126,13 @@ Result<std::vector<App>> Ask(const fs::path& machine, bool icons, std::stop_toke
     std::wstring here;  // the icons that Windows has
     for (const App& app : Known(machine))
         if (IsLarge(app.icon)) here += app.id + L" " + app.version + L"\n";
-    const auto answer = Guest::RunInMac({.line = Guest::ScriptLine(L"osascript -l JavaScript -e", EmbeddedText(IDR_APPS), {here, icons ? L"" : L"names"}), .root = false, .terminal = {}, .open = {}, .patient = true}, {}, stop);
+    const auto answer = Guest::RunInMac(
+        {.line = Guest::ScriptLine(L"osascript -l JavaScript -e", EmbeddedText(IDR_APPS), {here, icons ? L"" : L"names"}),
+         .root = false,
+         .terminal = {},
+         .open = {},
+         .patient = true},
+        {}, stop);
     if (!answer) return Fail(answer.error());
     const auto list = Json::Parse(answer->out);
     if (answer->code || !list || !(*list)[L"apps"].IsArray()) return Fail(Text::Format(IDS_ERR_APPS, Reason(*answer)));
@@ -120,7 +141,9 @@ Result<std::vector<App>> Ask(const fs::path& machine, bool icons, std::stop_toke
 }
 
 const App* Find(const std::vector<App>& apps, std::wstring_view what) {
-    const auto same = [&](const std::wstring& text) { return CompareStringOrdinal(text.data(), static_cast<int>(text.size()), what.data(), static_cast<int>(what.size()), TRUE) == CSTR_EQUAL; };
+    const auto same = [&](const std::wstring& text) {
+        return CompareStringOrdinal(text.data(), static_cast<int>(text.size()), what.data(), static_cast<int>(what.size()), TRUE) == CSTR_EQUAL;
+    };
     auto found = std::ranges::find_if(apps, [&](const App& app) { return same(app.id); });
     if (found == apps.end()) found = std::ranges::find_if(apps, [&](const App& app) { return same(app.name); });
     return found == apps.end() ? nullptr : &*found;
@@ -134,7 +157,12 @@ Result<> ShowInFinder(const App& app) { return Do({.line = L"open -R " + Guest::
 
 Result<> MoveToTrash(const App& app) {
     if (app.apple) return Fail(Text::Format(IDS_ERR_APP_STAYS, app.name));
-    return Do({.line = Guest::ScriptLine(L"osascript -l JavaScript -e", EmbeddedText(IDR_TRASH), {app.path}), .root = false, .terminal = {}, .open = {}, .patient = true});
+    return Do(
+        {.line = Guest::ScriptLine(L"osascript -l JavaScript -e", EmbeddedText(IDR_TRASH), {app.path}),
+         .root = false,
+         .terminal = {},
+         .open = {},
+         .patient = true});
 }
 
 Result<Installed> Install(const fs::path& file, const InstallHooks& hooks, std::stop_token stop) {
@@ -168,7 +196,13 @@ Result<Installed> Install(const fs::path& file, const InstallHooks& hooks, std::
         else if (word == "open") installed.opened = true;
         return {};
     };
-    const auto answer = Guest::RunInMac({.line = Guest::ScriptLine(L"/bin/bash -c", EmbeddedText(IDR_INSTALL), {L"install", file.filename().wstring(), std::to_wstring(size.QuadPart)}), .root = true, .terminal = {}, .open = {}, .patient = true}, dialogue, stop);
+    const auto answer = Guest::RunInMac(
+        {.line = Guest::ScriptLine(L"/bin/bash -c", EmbeddedText(IDR_INSTALL), {L"install", file.filename().wstring(), std::to_wstring(size.QuadPart)}),
+         .root = true,
+         .terminal = {},
+         .open = {},
+         .patient = true},
+        dialogue, stop);
     if (broken) return Fail(*broken);
     if (!answer) return Fail(answer.error());
     if (answer->code == kNotTrusted) return Fail(Text::Get(IDS_CANCELED));

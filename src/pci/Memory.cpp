@@ -35,12 +35,18 @@ bool Walk(std::span<const Piece> pieces, UINT64 offset, UINT32 size, Copy&& copy
 }  // namespace
 
 bool Memory::Read(UINT64 address, void* to, UINT32 size) const {
-    if (const BYTE* at = m_mapped.At(address, size)) return Copy(to, at, size), true;
+    if (const BYTE* at = m_mapped.At(address, size)) {
+        Copy(to, at, size);
+        return true;
+    }
     return SUCCEEDED(HdvReadGuestMemory(m_device, address, size, static_cast<BYTE*>(to)));
 }
 
 bool Memory::Write(UINT64 address, const void* from, UINT32 size) const {
-    if (BYTE* at = m_mapped.At(address, size)) return Copy(at, from, size), true;
+    if (BYTE* at = m_mapped.At(address, size)) {
+        Copy(at, from, size);
+        return true;
+    }
     return SUCCEEDED(HdvWriteGuestMemory(m_device, address, size, static_cast<const BYTE*>(from)));
 }
 
@@ -55,7 +61,8 @@ bool Read(const Memory& memory, std::span<const Piece> pieces, UINT64 offset, vo
 }
 
 bool Write(const Memory& memory, std::span<const Piece> pieces, UINT64 offset, const void* from, UINT32 size) {
-    return Walk(pieces, offset, size, [&](UINT64 address, UINT32 done, UINT32 part) { return memory.Write(address, static_cast<const BYTE*>(from) + done, part); });
+    return Walk(
+        pieces, offset, size, [&](UINT64 address, UINT32 done, UINT32 part) { return memory.Write(address, static_cast<const BYTE*>(from) + done, part); });
 }
 
 }  // namespace WM::Pci

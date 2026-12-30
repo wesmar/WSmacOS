@@ -49,7 +49,14 @@ std::wstring Compose(std::wstring_view name) {
 
 int ToGuestError(DWORD error) {
     switch (error) {
-    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_INVALID_NAME: case ERROR_BAD_PATHNAME: case ERROR_DELETE_PENDING: case ERROR_BAD_NETPATH: case ERROR_BAD_NET_NAME: case ERROR_NOT_READY: return Fuse::kNoEntry;
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_INVALID_NAME:
+    case ERROR_BAD_PATHNAME:
+    case ERROR_DELETE_PENDING:
+    case ERROR_BAD_NETPATH:
+    case ERROR_BAD_NET_NAME:
+    case ERROR_NOT_READY: return Fuse::kNoEntry;
     case ERROR_ACCESS_DENIED: case ERROR_PRIVILEGE_NOT_HELD: case ERROR_CANT_ACCESS_FILE: return Fuse::kAccess;
     case ERROR_SHARING_VIOLATION: case ERROR_LOCK_VIOLATION: case ERROR_USER_MAPPED_FILE: case ERROR_BUSY: return Fuse::kBusy;
     case ERROR_FILE_EXISTS: case ERROR_ALREADY_EXISTS: return Fuse::kExists;

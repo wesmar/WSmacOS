@@ -45,6 +45,8 @@
 13016={} mist {}: installeer het nieuwste stuurprogramma van de maker van de kaart
 13017=het stuurprogramma van de kaart werkt niet: installeer het nieuwste van de maker van de kaart
 13018=een ARM-processor. macOS 26 voor Intel heeft een processor van Intel of AMD nodig en kan dus niet op deze computer draaien
+13019=Netwerk
+13020=macOS kan sneller verzenden: zet "Large Send Offload" aan in de instellingen van de adapter "{}"
 
 # General
 10003=OK
@@ -396,3 +398,12 @@
 18066=macOS als station in Windows
 18067=De bestanden van macOS staan in Windows op station {}
 18068=macOS is geen station geworden in Windows: {}
+18074=Volledig scherm
+18075=Mijn eigen Mac…
+18076=De nummers van je eigen Mac
+18077=Alleen als je zelf een Mac hebt en wilt dat deze macOS de nummers daarvan krijgt. Laat weg wat je niet weet, of alles: macOS krijgt dan nummers die bij geen andere Mac horen. iMessage en FaceTime worden daarmee mogelijk niet geactiveerd. Apple beslist daarover, ook met de nummers van je Mac.
+18078=Serienummer
+18079=Serienummer van het moederbord (MLB)
+18080=UUID (system-id)
+18081=Adres van de netwerkadapter (en0)
+18082=Geen enkele Mac heeft zo’n nummer: {}

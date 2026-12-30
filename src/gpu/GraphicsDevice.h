@@ -57,7 +57,9 @@ public:
     bool ConnectSecond(bool connected);
     // Further sizes that macOS may give it, at most 16, best before it is connected: a change takes it from macOS for a moment.
     // Each width becomes a multiple of 16.
-    bool OfferSecond(std::span<const RvgDisplayCoord> sizes) const { return m_device && m_library.sizes(m_device, kSecondDisplay, sizes.data(), static_cast<std::uint32_t>(sizes.size())) == RVG_OK; }
+    bool OfferSecond(std::span<const RvgDisplayCoord> sizes) const {
+        return m_device && m_library.sizes(m_device, kSecondDisplay, sizes.data(), static_cast<std::uint32_t>(sizes.size())) == RVG_OK;
+    }
     // Sets this event whenever it shows something else; nullptr: none.
     void WatchSecond(HANDLE shown);
     // A texture of Direct3D 11 on the card of the library (Adapter), BGRA, shared by this handle, for CutSecond.
@@ -67,7 +69,9 @@ public:
     bool CutSecond(std::span<const RvgCut> cuts, RvgCutDoneFn done, void* context);
     [[nodiscard]] Microsoft::WRL::ComPtr<IDXGIAdapter> Adapter() const;
     // The pointer is over this pixel of it, or of the first display. True: it may go on to macOS, whose own pointer is on that display.
-    bool PointAt(bool second, std::uint32_t x, std::uint32_t y, std::uint32_t buttons) const { return m_library.pointerAt(m_device, second ? kSecondDisplay : 0, x, y, buttons); }
+    bool PointAt(bool second, std::uint32_t x, std::uint32_t y, std::uint32_t buttons) const {
+        return m_library.pointerAt(m_device, second ? kSecondDisplay : 0, x, y, buttons);
+    }
     // `up` and `right` in notches of a wheel, or with `fine` in 1/256 of a point.
     void Scroll(std::int32_t up, std::int32_t right, bool fine) const { (void)m_library.scroll(m_device, up, right, fine); }
 

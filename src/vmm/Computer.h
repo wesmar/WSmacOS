@@ -18,6 +18,10 @@ namespace WM::Vmm {
 // Network adapters that claim every address there is, "Topaz Loopback": Windows then has none left for virtual machines.
 [[nodiscard]] std::vector<std::wstring> GreedyAdapters();
 
+// The adapter that Windows has on the network of macOS, when it does not take large sends: then macOS sends to Windows several
+// times slower than it could. Empty: it takes them, or is not there yet.
+[[nodiscard]] std::wstring SlowAdapter();
+
 // How much memory Windows can still hold in place, 0 when it does not say. Every read and write of any program takes a
 // little of it for a moment, and fails with "Insufficient quota" (1453) when there is none.
 [[nodiscard]] std::uint64_t LockableMb();

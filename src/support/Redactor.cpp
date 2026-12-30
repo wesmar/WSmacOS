@@ -16,7 +16,10 @@ void Replace(std::string& text, const std::string& what, std::string_view with) 
     for (std::size_t at = 0; (at = text.find(what, at)) != std::string::npos;) {
         const std::size_t end = at + what.size();
         if ((at && Word(text[at - 1])) || (end < text.size() && Word(text[end]))) at = end;
-        else text.replace(at, what.size(), with), at += with.size();
+        else {
+            text.replace(at, what.size(), with);
+            at += with.size();
+        }
     }
 }
 
@@ -72,7 +75,9 @@ std::string Redactor::operator()(std::string_view from) const {
             const std::string_view who = from.substr(at, end - at);
             // A path that ends with the name: other words may follow, and a name may have spaces.
             const bool last = end == from.size() || (from[end] != '\\' && from[end] != '/');
-            const std::size_t length = last && (m_user.empty() || !who.starts_with(m_user)) ? std::min(who.find(' '), who.size()) : last ? m_user.size() : who.size();
+            const std::size_t length = last && (m_user.empty() || !who.starts_with(m_user)) ? std::min(who.find(' '), who.size())
+                                       : last                                               ? m_user.size()
+                                                                                            : who.size();
             if (length && who.substr(0, length) != "Shared") text += "<user>";
             else text += who.substr(0, length);
             at += length;
@@ -82,6 +87,7 @@ std::string Redactor::operator()(std::string_view from) const {
     }
     Replace(text, m_user, "<user>");
     Replace(text, m_computer, "<computer>");
+    for (const std::string& number : m_numbers) Replace(text, number, "<number>");
     return text;
 }
 

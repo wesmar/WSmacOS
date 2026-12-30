@@ -41,7 +41,9 @@ std::string NtHash(std::wstring& password) {
     std::array<BYTE, 16> hash{};
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     if (password.empty() || !BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_MD4_ALGORITHM, nullptr, 0))) return {};
-    const bool made = BCRYPT_SUCCESS(BCryptHash(algorithm, nullptr, 0, reinterpret_cast<PUCHAR>(password.data()), static_cast<ULONG>(password.size() * sizeof(wchar_t)), hash.data(), static_cast<ULONG>(hash.size())));
+    const bool made = BCRYPT_SUCCESS(BCryptHash(
+        algorithm, nullptr, 0, reinterpret_cast<PUCHAR>(password.data()), static_cast<ULONG>(password.size() * sizeof(wchar_t)), hash.data(),
+        static_cast<ULONG>(hash.size())));
     BCryptCloseAlgorithmProvider(algorithm, 0);
     return made ? Base64({reinterpret_cast<const char*>(hash.data()), hash.size()}) : std::string();
 }
@@ -102,13 +104,20 @@ void Drive::Work() {
     do {
         if (!Wait(m_agent.listening())) return;
         if (m_wanted) Serve();
-        else if (auto script = Script()) script->in().Finish(), Listen(*script);
+        else if (auto script = Script()) {
+            script->in().Finish();
+            Listen(*script);
+        }
     } while (m_wanted && Wait(m_agent.silent()));
 }
 
 Result<Guest::Process> Drive::Script() const {
     // Not as an argument: `ps` would show the whole text.
-    return Guest::Process::Start(m_agent, m_sockets, {.words = {L"/bin/bash", L"-c", L"script=$SCRIPT; unset SCRIPT; eval \"$script\"", L"drive", kShare}, .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin", L"SCRIPT=" + FromUtf8(EmbeddedText(IDR_DRIVE))}, .terminal = {}});
+    return Guest::Process::Start(
+        m_agent, m_sockets,
+        {.words = {L"/bin/bash", L"-c", L"script=$SCRIPT; unset SCRIPT; eval \"$script\"", L"drive", kShare},
+         .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin", L"SCRIPT=" + FromUtf8(EmbeddedText(IDR_DRIVE))},
+         .terminal = {}});
 }
 
 void Drive::Serve() {

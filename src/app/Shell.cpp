@@ -45,7 +45,8 @@ private:
 std::optional<Guest::Size> ConsoleSize() {
     CONSOLE_SCREEN_BUFFER_INFO info{};
     if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) return std::nullopt;
-    return Guest::Size{static_cast<std::uint16_t>(info.srWindow.Right - info.srWindow.Left + 1), static_cast<std::uint16_t>(info.srWindow.Bottom - info.srWindow.Top + 1)};
+    return Guest::Size{
+        static_cast<std::uint16_t>(info.srWindow.Right - info.srWindow.Left + 1), static_cast<std::uint16_t>(info.srWindow.Bottom - info.srWindow.Top + 1)};
 }
 
 void SendKeys(Guest::Remote& line, HANDLE end) {
@@ -62,9 +63,13 @@ void SendKeys(Guest::Remote& line, HANDLE end) {
             if (record.EventType != KEY_EVENT) continue;
             const KEY_EVENT_RECORD& key = record.Event.KeyEvent;
             // A character of an Alt code comes when Alt goes up.
-            if (key.uChar.UnicodeChar && (key.bKeyDown || key.wVirtualKeyCode == VK_MENU)) keys.append(std::max<WORD>(key.wRepeatCount, 1), key.uChar.UnicodeChar);
+            if (key.uChar.UnicodeChar && (key.bKeyDown || key.wVirtualKeyCode == VK_MENU))
+                keys.append(std::max<WORD>(key.wRepeatCount, 1), key.uChar.UnicodeChar);
         }
-        if (!keys.empty() && IS_HIGH_SURROGATE(keys.back())) half = keys.back(), keys.pop_back();
+        if (!keys.empty() && IS_HIGH_SURROGATE(keys.back())) {
+            half = keys.back();
+            keys.pop_back();
+        }
         if (resized)
             if (const auto size = ConsoleSize(); size && !line.Say(Part::Resize, Guest::WriteSize(*size))) return;
         const std::string bytes = ToUtf8(keys);
@@ -81,7 +86,8 @@ void SendFile(Guest::Remote& line) {
 }
 
 void Put(DWORD handle, std::string_view bytes) {
-    for (DWORD count = 0; !bytes.empty() && WriteFile(GetStdHandle(handle), bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) && count;) bytes.remove_prefix(count);
+    for (DWORD count = 0; !bytes.empty() && WriteFile(GetStdHandle(handle), bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) && count;)
+        bytes.remove_prefix(count);
 }
 
 }  // namespace

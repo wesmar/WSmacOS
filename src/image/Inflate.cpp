@@ -19,23 +19,32 @@ class Bits {
 public:
     explicit Bits(std::span<const std::uint8_t> data) : m_data(data) {}
     void Fill() {
-        while (m_count <= 56 && m_at < m_data.size()) m_bits |= static_cast<std::uint64_t>(m_data[m_at++]) << m_count, m_count += 8;
+        while (m_count <= 56 && m_at < m_data.size()) {
+            m_bits |= static_cast<std::uint64_t>(m_data[m_at++]) << m_count;
+            m_count += 8;
+        }
     }
     [[nodiscard]] std::uint32_t Look(unsigned count) const { return static_cast<std::uint32_t>(m_bits & ((1ull << count) - 1)); }
     void Drop(unsigned count) {
         if (count > m_count) throw Corrupt{};
-        m_bits >>= count, m_count -= count;
+        m_bits >>= count;
+        m_count -= count;
     }
     std::uint32_t Take(unsigned count) {  // at most 16, after a Fill at most 56 in all
         const std::uint32_t bits = Look(count);
-        return Drop(count), bits;
+        Drop(count);
+        return bits;
     }
     // Whole bytes from here on.
     std::span<const std::uint8_t> Bytes(std::size_t count) {
         Drop(m_count % 8);
-        m_at -= m_count / 8, m_bits = 0, m_count = 0;
+        m_at -= m_count / 8;
+        m_bits = 0;
+        m_count = 0;
         if (count > m_data.size() - m_at) throw Corrupt{};
-        return m_data.subspan((m_at += count) - count, count);
+        const auto bytes = m_data.subspan(m_at, count);
+        m_at += count;
+        return bytes;
     }
 
 private:
@@ -70,14 +79,22 @@ public:
         }
     }
     std::uint32_t Read(Bits& bits) const {
-        if (const std::uint32_t entry = m_quick[bits.Look(kQuick)]) return bits.Drop(entry & 15), entry >> 4;
+        if (const std::uint32_t entry = m_quick[bits.Look(kQuick)]) {
+            bits.Drop(entry & 15);
+            return entry >> 4;
+        }
         std::uint32_t code = 0, first = 0, index = 0;
         const std::uint32_t ahead = bits.Look(kLongest);
         for (unsigned length = 1; length <= kLongest; ++length) {
             code |= ahead >> (length - 1) & 1;
             const std::uint32_t count = m_count[length];
-            if (code < first + count) return bits.Drop(length), m_symbols[index + code - first];
-            index += count, first = (first + count) << 1, code <<= 1;
+            if (code < first + count) {
+                bits.Drop(length);
+                return m_symbols[index + code - first];
+            }
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
         }
         throw Corrupt{};
     }
@@ -97,7 +114,8 @@ public:
         const bool more = m_take({m_room.get() + m_told, m_at - m_told});
         if (m_at >= kRoom) {
             std::memmove(m_room.get(), m_room.get() + m_at - kWindow, kWindow);
-            m_at = kWindow, m_full = true;
+            m_at = kWindow;
+            m_full = true;
         }
         m_told = m_at;
         return more;
@@ -119,9 +137,11 @@ private:
     bool m_full = false;
 };
 
-constexpr std::array<std::uint16_t, 29> kLengthBase{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+constexpr std::array<std::uint16_t, 29> kLengthBase{3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                                                    31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
 constexpr std::array<std::uint8_t, 29> kLengthExtra{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-constexpr std::array<std::uint16_t, 30> kDistanceBase{1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+constexpr std::array<std::uint16_t, 30> kDistanceBase{1,   2,   3,   4,   5,   7,    9,    13,   17,   25,   33,   49,   65,    97,    129,
+                                                      193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
 
 bool Packed(Bits& bits, const Codes& letters, const Codes& distances, Output& out) {
     while (out.Flush(false)) {
@@ -157,7 +177,10 @@ std::pair<Codes, Codes> ReadCodes(Bits& bits) {
     const std::size_t letters = bits.Take(5) + 257, distances = bits.Take(5) + 1, own = bits.Take(4) + 4;
     constexpr std::uint8_t kOrder[]{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
     std::array<std::uint8_t, 19> ofLengths{};
-    for (std::size_t i = 0; i < own; ++i) bits.Fill(), ofLengths[kOrder[i]] = static_cast<std::uint8_t>(bits.Take(3));
+    for (std::size_t i = 0; i < own; ++i) {
+        bits.Fill();
+        ofLengths[kOrder[i]] = static_cast<std::uint8_t>(bits.Take(3));
+    }
     const Codes codes(ofLengths);
     if (letters > 286 || distances > 30) throw Corrupt{};
     std::array<std::uint8_t, 316> lengths{};

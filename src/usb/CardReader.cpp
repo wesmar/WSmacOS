@@ -24,7 +24,9 @@ constexpr UINT32 kFeatures = 0x0004'04BE;
 // Calls something every second, for as long as it lives.
 class Reminder {
 public:
-    explicit Reminder(std::function<void()> remind) : m_remind(std::move(remind)), m_timer(CreateThreadpoolTimer([](PTP_CALLBACK_INSTANCE, PVOID self, PTP_TIMER) { static_cast<Reminder*>(self)->m_remind(); }, this, nullptr)) {
+    explicit Reminder(std::function<void()> remind)
+        : m_remind(std::move(remind)),
+          m_timer(CreateThreadpoolTimer([](PTP_CALLBACK_INSTANCE, PVOID self, PTP_TIMER) { static_cast<Reminder*>(self)->m_remind(); }, this, nullptr)) {
         if (!m_timer) return;
         ULARGE_INTEGER due{};
         due.QuadPart = static_cast<ULONGLONG>(-10'000ll * kPatienceMs);
@@ -73,7 +75,9 @@ CardReader::~CardReader() {
 
 BYTE CardReader::state() const noexcept { return !m_slot->present() ? kAbsent : m_powered ? kActive : kInactive; }
 
-bool CardReader::Answer(const Setup& setup, std::vector<BYTE>&) { return setup.request == 1; }  // of its own requests only that to give up a command, which the message below completes
+bool CardReader::Answer(const Setup& setup, std::vector<BYTE>&) {
+    return setup.request == 1;
+}  // of its own requests only that to give up a command, which the message below completes
 
 void CardReader::Reset() {
     for (const BYTE pipe : {kCommands, kAnswers, kNews}) Abort(pipe);

@@ -92,7 +92,8 @@ private:
     std::vector<Share::Wanted> m_folders;
     std::vector<std::wstring> m_usb;
     std::wstring m_card;
-    bool m_clipboard = true, m_drive = false, m_camera = true, m_microphone = true, m_location = true, m_notices = true, m_cards = false, m_bluetooth = false, m_keeps = false;
+    bool m_clipboard = true, m_drive = false, m_camera = true, m_microphone = true, m_location = true, m_notices = true, m_cards = false, m_bluetooth = false,
+         m_keeps = false;
 };
 
 }  // namespace WM::Vmm

@@ -33,10 +33,13 @@ KernelHandle DesktopToken() {
     if (!shell || !GetWindowThreadProcessId(shell, &process_id)) return {};
     const KernelHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id));
     KernelHandle token, own, copy;
-    if (!process || !OpenProcessToken(process.get(), TOKEN_DUPLICATE | TOKEN_QUERY, token.put()) || !SameUser(token.get()) || !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, own.put())) return {};
+    if (!process || !OpenProcessToken(process.get(), TOKEN_DUPLICATE | TOKEN_QUERY, token.put()) || !SameUser(token.get()) ||
+        !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, own.put()))
+        return {};
     TOKEN_STATISTICS theirs{}, ours{};
     DWORD size = 0;
-    if (!GetTokenInformation(token.get(), TokenStatistics, &theirs, sizeof theirs, &size) || !GetTokenInformation(own.get(), TokenStatistics, &ours, sizeof ours, &size) ||
+    if (!GetTokenInformation(token.get(), TokenStatistics, &theirs, sizeof theirs, &size) ||
+        !GetTokenInformation(own.get(), TokenStatistics, &ours, sizeof ours, &size) ||
         (theirs.AuthenticationId.LowPart == ours.AuthenticationId.LowPart && theirs.AuthenticationId.HighPart == ours.AuthenticationId.HighPart) ||
         !DuplicateTokenEx(token.get(), TOKEN_IMPERSONATE | TOKEN_QUERY, nullptr, SecurityImpersonation, TokenImpersonation, copy.put()))
         return {};
@@ -106,7 +109,10 @@ std::wstring FreeLetter(DWORD taken) {
 
 DWORD Use(std::wstring letter, std::wstring remote, std::wstring user, std::wstring& password) {
     // Over TCP only: Windows tries QUIC, too, when a server does not answer, and gives each try 10 seconds.
-    struct { USE_OPTION_TRANSPORT_PARAMETERS head; TRANSPORT_INFO transport; } options{{USE_OPTION_TRANSPORT_PARAMS, sizeof options, 0}, {.Type = UseTransportType_Wsk}};
+    struct {
+        USE_OPTION_TRANSPORT_PARAMETERS head;
+        TRANSPORT_INFO transport;
+    } options{{USE_OPTION_TRANSPORT_PARAMS, sizeof options, 0}, {.Type = UseTransportType_Wsk}};
     USE_INFO_5 use{};
     use.ui5_use_options_length = sizeof options;
     use.ui5_use_options = reinterpret_cast<PBYTE>(&options);
@@ -130,7 +136,9 @@ DWORD Use(std::wstring letter, std::wstring remote, std::wstring user, std::wstr
 void Tell(bool there, const std::wstring& letter) {
     DEV_BROADCAST_VOLUME volume{sizeof volume, DBT_DEVTYP_VOLUME, 0, Bit(letter), DBTF_NET};
     DWORD to = BSM_APPLICATIONS;
-    BroadcastSystemMessageW(BSF_FORCEIFHUNG | BSF_NOHANG | BSF_NOTIMEOUTIFNOTHUNG, &to, WM_DEVICECHANGE, there ? DBT_DEVICEARRIVAL : DBT_DEVICEREMOVECOMPLETE, reinterpret_cast<LPARAM>(&volume));
+    BroadcastSystemMessageW(
+        BSF_FORCEIFHUNG | BSF_NOHANG | BSF_NOTIMEOUTIFNOTHUNG, &to, WM_DEVICECHANGE, there ? DBT_DEVICEARRIVAL : DBT_DEVICEREMOVECOMPLETE,
+        reinterpret_cast<LPARAM>(&volume));
     SHChangeNotify(there ? SHCNE_DRIVEADD : SHCNE_DRIVEREMOVED, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, (letter + L"\\").c_str(), nullptr);
 }
 
@@ -182,7 +190,8 @@ Result<DriveLetter> DriveLetter::Map(const std::wstring& remote, const std::wstr
         return Fail(ErrorText(remote, error));
     }
     Settings::Write(kLast, letter);
-    RegSetKeyValueW(HKEY_CURRENT_USER, LabelKey(remote).c_str(), L"_LabelFromReg", REG_SZ, label.c_str(), static_cast<DWORD>((label.size() + 1) * sizeof(wchar_t)));
+    RegSetKeyValueW(
+        HKEY_CURRENT_USER, LabelKey(remote).c_str(), L"_LabelFromReg", REG_SZ, label.c_str(), static_cast<DWORD>((label.size() + 1) * sizeof(wchar_t)));
     Tell(true, letter);
     return DriveLetter(letter);
 }

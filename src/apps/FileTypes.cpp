@@ -46,7 +46,9 @@ void RemoveEmpty(const std::wstring& path) {
 
 Result<> Register(bool take) {
     LSTATUS status = ERROR_SUCCESS;
-    const auto write = [&](const std::wstring& key, const wchar_t* name, const std::wstring& value) { if (status == ERROR_SUCCESS) status = Write(key, name, value); };
+    const auto write = [&](const std::wstring& key, const wchar_t* name, const std::wstring& value) {
+        if (status == ERROR_SUCCESS) status = Write(key, name, value);
+    };
     if (take) {
         write(Key(kType), nullptr, Text::Get(IDS_FILE_TYPE));
         write(Key(kType) + L"\\DefaultIcon", nullptr, L"\"" + ModulePath() + L"\",0");

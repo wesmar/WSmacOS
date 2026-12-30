@@ -56,6 +56,7 @@ public:
         Guest::SocketDevice& sockets;
         std::shared_ptr<MacPointer> pointer;
         std::shared_ptr<DesktopDrops> drops;
+        std::shared_ptr<DragOut> out;  // files of macOS
         std::filesystem::path folder;  // of the machine: the icons of its applications
         std::filesystem::path helper;  // the program for macOS
         std::function<bool()> reveal;  // macOS waits for a person: its whole picture comes; false: it was there
@@ -92,6 +93,7 @@ private:
     static LRESULT CALLBACK Heard(HWND window, UINT message, WPARAM first, LPARAM second);
     LRESULT Hear(View& view, UINT message, WPARAM first, LPARAM second);
     void TakeNews();
+    void Restore(std::wstring_view app);
     void Take(const Json::Value& state);
     void Make(View& view);
     [[nodiscard]] HWND OwnerOf(const View& view) const;
@@ -148,6 +150,10 @@ private:
     void Guide(int aside, std::uint32_t buttons);
     void EndCarrying(std::wstring_view how);
     void TakeOver(View& view);     // the drag that macOS has begun
+    // Files of macOS under the mouse. Over another window here macOS goes on with them, over anything else Windows does. false: they are where they were
+    bool Lead(const View& view);
+    void Leave();
+    [[nodiscard]] View* ViewOf(HWND window) const;
     [[nodiscard]] View* ParentOf(const View& popup);
 
     const Mac m_mac;
@@ -161,6 +167,7 @@ private:
     std::deque<Json::Value> m_news;    // of macOS, for the thread of the windows
     Guest::Stream* m_stream = nullptr;
     std::atomic<bool> m_locked = false;    // the screen of macOS
+    std::atomic<bool> m_followed = false;  // the helper has been asked for because of the whole desktop
     std::atomic<bool> m_revealed = false;  // its whole picture is here only for the password
     std::vector<RvgDisplayCoord> m_sizes;  // of the monitors, as macOS knows them
     HWND m_messages = nullptr;         // set before anybody else asks for it
@@ -172,8 +179,15 @@ private:
     std::uint32_t m_buttons = 0;
     std::deque<Spot> m_spots;  // that wait for the cursor
     std::uint64_t m_spotSince = 0;
+    Spot m_last{};              // the last one of the person
+    bool m_leaving = false;     // Windows drags files of macOS
     std::optional<Carried> m_carried;  // files that are let go now; the mouse is not the person's from the press to the release
-    enum class Stage { Waiting, Hovering, Pressed, Moving } m_stage = Stage::Waiting;  // macOS makes ready; the mouse looks for the files, has them, moves with them
+    enum class Stage {
+        Waiting,
+        Hovering,
+        Pressed,
+        Moving
+    } m_stage = Stage::Waiting;     // macOS makes ready; the mouse looks for the files, has them, moves with them
     int m_steps = 0;                // of the mouse that are left
     int m_sway = 1;                 // the pixel between two steps: to the side that is surely the same window
     std::uint32_t m_asked = 0;  // the number of the last question for a size

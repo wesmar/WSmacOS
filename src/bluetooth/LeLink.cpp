@@ -310,7 +310,10 @@ struct LeLink::Impl : std::enable_shared_from_this<LeLink::Impl> {
     std::string Describe(std::uint16_t handle) const {
         const Attribute* a = Find(handle);
         if (!a) return std::format("0x{:04x} (no such handle)", handle);
-        const char* kind = a->kind == Kind::Value ? "value" : a->kind == Kind::Descriptor ? "descriptor" : a->kind == Kind::Declaration ? "declaration" : "service";
+        const char* kind = a->kind == Kind::Value         ? "value"
+                           : a->kind == Kind::Descriptor  ? "descriptor"
+                           : a->kind == Kind::Declaration ? "declaration"
+                                                          : "service";
         const Uuid& owner = a->kind == Kind::Service ? services[a->service].uuid : services[a->service].characteristics[a->characteristic].uuid;
         return std::format("0x{:04x} {} {}{}", handle, kind, owner.Text(), a->kind == Kind::Descriptor ? " / " + a->type.Text() : std::string());
     }
@@ -616,7 +619,8 @@ struct LeLink::Impl : std::enable_shared_from_this<LeLink::Impl> {
         // The first writes of a link with their bytes: what an app asks a device decides what it expects back.
         if (writesLogged < 16) {
             ++writesLogged;
-            Log("att {:012X}: write{} {} ({} bytes) {}", address, request ? "" : " command", Describe(handle), value.size(), Hex(value.data(), value.size(), 24));
+            Log("att {:012X}: write{} {} ({} bytes) {}", address, request ? "" : " command", Describe(handle), value.size(),
+                Hex(value.data(), value.size(), 24));
         } else {
             Log("att {:012X}: write{} {} ({} bytes)", address, request ? "" : " command", Describe(handle), value.size());
         }
@@ -664,7 +668,8 @@ struct LeLink::Impl : std::enable_shared_from_this<LeLink::Impl> {
             const std::uint8_t opcode = indicate ? kIndication : kNotification;
             const std::uint16_t handle = ch.value;
             auto logged = std::make_shared<std::atomic<unsigned>>(0);  // the first values of each subscription go to the log
-            ch.changed = ch.object.ValueChanged([weak = weak_from_this(), opcode, handle, logged](const GattCharacteristic&, const GattValueChangedEventArgs& args) {
+            ch.changed = ch.object.ValueChanged([weak = weak_from_this(), opcode, handle, logged](
+                                                    const GattCharacteristic&, const GattValueChangedEventArgs& args) {
                 const auto self = weak.lock();
                 if (!self) return;
                 const std::shared_lock running(self->delivering);
@@ -760,13 +765,14 @@ std::unique_ptr<LeLink> LeLink::Connect(const LinkAddresses& addresses, SendFn s
             impl->Shutdown();
             return nullptr;
         }
-        impl->sessionChanged = impl->session.SessionStatusChanged([weak = std::weak_ptr<Impl>(impl)](const GattSession&, const GattSessionStatusChangedEventArgs& args) {
-            if (args.Status() != GattSessionStatus::Closed) return;
-            const auto self = weak.lock();
-            if (!self) return;
-            const std::shared_lock running(self->delivering);
-            if (!self->shut) self->OnSessionClosed();
-        });
+        impl->sessionChanged = impl->session.SessionStatusChanged(
+            [weak = std::weak_ptr<Impl>(impl)](const GattSession&, const GattSessionStatusChangedEventArgs& args) {
+                if (args.Status() != GattSessionStatus::Closed) return;
+                const auto self = weak.lock();
+                if (!self) return;
+                const std::shared_lock running(self->delivering);
+                if (!self->shut) self->OnSessionClosed();
+            });
         // The device may have gone during the database snapshot, before the handler existed.
         if (impl->session.SessionStatus() == GattSessionStatus::Closed && impl->device.ConnectionStatus() == BluetoothConnectionStatus::Disconnected)
             impl->OnSessionClosed();
@@ -775,9 +781,11 @@ std::unique_ptr<LeLink> LeLink::Connect(const LinkAddresses& addresses, SendFn s
         impl->Shutdown();
         return nullptr;
     }
-    impl->pairing.emplace(addresses, impl->device, [raw = impl.get()](std::vector<std::uint8_t> message) { raw->Send(kCidSmp, std::move(message)); }, [weak = std::weak_ptr<Impl>(impl)] {
-        if (const auto self = weak.lock()) self->Post(kWindows);
-    });
+    impl->pairing.emplace(
+        addresses, impl->device, [raw = impl.get()](std::vector<std::uint8_t> message) { raw->Send(kCidSmp, std::move(message)); },
+        [weak = std::weak_ptr<Impl>(impl)] {
+            if (const auto self = weak.lock()) self->Post(kWindows);
+        });
     impl->worker = std::jthread([raw = impl.get()](std::stop_token stop) { raw->Run(stop); });
     status = 0x00;
     return std::unique_ptr<LeLink>(new LeLink(std::move(impl)));

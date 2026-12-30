@@ -54,9 +54,12 @@ struct Method {
     std::string_view bundle, mode;
 };
 constexpr Method kMethods[] = {
-    {0x404, "com.apple.inputmethod.TCIM", "com.apple.inputmethod.TCIM.Zhuyin"},  {0xC04, "com.apple.inputmethod.TCIM", "com.apple.inputmethod.TCIM.Cangjie"},
-    {0x1404, "com.apple.inputmethod.TCIM", "com.apple.inputmethod.TCIM.Cangjie"}, {0x804, "com.apple.inputmethod.SCIM", "com.apple.inputmethod.SCIM.ITABC"},
-    {0x1004, "com.apple.inputmethod.SCIM", "com.apple.inputmethod.SCIM.ITABC"},  {0x411, "com.apple.inputmethod.Kotoeri.RomajiTyping", "com.apple.inputmethod.Japanese"},
+    {0x404, "com.apple.inputmethod.TCIM", "com.apple.inputmethod.TCIM.Zhuyin"},
+    {0xC04, "com.apple.inputmethod.TCIM", "com.apple.inputmethod.TCIM.Cangjie"},
+    {0x1404, "com.apple.inputmethod.TCIM", "com.apple.inputmethod.TCIM.Cangjie"},
+    {0x804, "com.apple.inputmethod.SCIM", "com.apple.inputmethod.SCIM.ITABC"},
+    {0x1004, "com.apple.inputmethod.SCIM", "com.apple.inputmethod.SCIM.ITABC"},
+    {0x411, "com.apple.inputmethod.Kotoeri.RomajiTyping", "com.apple.inputmethod.Japanese"},
     {0x412, "com.apple.inputmethod.Korean", "com.apple.inputmethod.Korean.2SetKorean"},
 };
 
@@ -73,7 +76,8 @@ std::uint32_t Number(HKL handle) {
     for (DWORD i = 0, length = 16; !found && RegEnumKeyExW(raw, i, name, &length, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS; ++i, length = 16) {
         wchar_t id[16]{};
         DWORD size = sizeof(id);
-        if (RegGetValueW(raw, name, L"Layout Id", RRF_RT_REG_SZ, nullptr, id, &size) == ERROR_SUCCESS && _wcsicmp(id, wanted.c_str()) == 0) found = std::wcstoul(name, nullptr, 16);
+        if (RegGetValueW(raw, name, L"Layout Id", RRF_RT_REG_SZ, nullptr, id, &size) == ERROR_SUCCESS && _wcsicmp(id, wanted.c_str()) == 0)
+            found = std::wcstoul(name, nullptr, 16);
     }
     RegCloseKey(raw);
     return found;
@@ -85,9 +89,10 @@ std::string Entry(const Layout& layout) {
 }
 
 std::string Entry(const Method& method) {
-    return std::format("<dict><key>Bundle ID</key><string>{0}</string><key>InputSourceKind</key><string>Keyboard Input Method</string></dict>"
-                       "<dict><key>Bundle ID</key><string>{0}</string><key>Input Mode</key><string>{1}</string><key>InputSourceKind</key><string>Input Mode</string></dict>",
-                       method.bundle, method.mode);
+    return std::format(
+        "<dict><key>Bundle ID</key><string>{0}</string><key>InputSourceKind</key><string>Keyboard Input Method</string></dict>"
+        "<dict><key>Bundle ID</key><string>{0}</string><key>Input Mode</key><string>{1}</string><key>InputSourceKind</key><string>Input Mode</string></dict>",
+        method.bundle, method.mode);
 }
 
 HKL DefaultLayout() {
@@ -108,7 +113,9 @@ int KeyboardShape() {
     const auto character = [layout](UINT key) {
         const BYTE none[256]{};
         wchar_t text[8]{};
-        return ToUnicodeEx(MapVirtualKeyExW(key, MAPVK_VSC_TO_VK_EX, layout), key, none, text, static_cast<int>(std::size(text)), kOnlyLook, layout) ? text[0] : L'\0';
+        const UINT virtualKey = MapVirtualKeyExW(key, MAPVK_VSC_TO_VK_EX, layout);
+        const int written = ToUnicodeEx(virtualKey, key, none, text, static_cast<int>(std::size(text)), kOnlyLook, layout);
+        return written ? text[0] : L'\0';
     };
     const wchar_t extra = character(kBesideShift);
     // Ukrainian has a letter there and is written on ANSI keyboards.

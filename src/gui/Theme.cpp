@@ -328,31 +328,75 @@ bool g_dark = true;  // the palette in use (Color's initial values are the dark 
 void UsePalette(bool dark) {
     using namespace Color;
     if (dark) {
-        Card = White(0.050f), CardStroke = White(0.075f);
-        Control = White(0.061f), ControlHot = White(0.090f), ControlPressed = White(0.035f), ControlDisabled = White(0.040f);
-        ControlStroke = White(0.075f), InputStroke = White(0.300f);
-        Text = White(1.000f), Text2 = White(0.786f), Text3 = White(0.545f), TextDisabled = White(0.363f);
-        Accent = Rgb(0x0A6CD6), AccentHot = Rgb(0x1A7DE8), AccentPressed = Rgb(0x0A5AB4);
-        AccentText = Rgb(0x4DA3FF), Bluetooth = Rgb(0x3BA4FF), Support = Rgb(0xDB61A2);
-        Success = Rgb(0x6CCB5F), Caution = Rgb(0xFCE100), Critical = Rgb(0xFF99A4);
-        Hover = White(0.045f), Selected = White(0.080f), Track = White(0.100f), Thumb = White(0.300f), ThumbHot = White(0.500f);
-        Footer = Black(0.180f), FooterLine = White(0.060f);
-        Flyout = Rgb(0x2C2C2C), FlyoutHot = Rgb(0x3A3A3A), FlyoutStroke = Rgb(0x454545), OpaqueBase = Rgb(0x202020);
+        Card = White(0.050f);
+        CardStroke = White(0.075f);
+        Control = White(0.061f);
+        ControlHot = White(0.090f);
+        ControlPressed = White(0.035f);
+        ControlDisabled = White(0.040f);
+        ControlStroke = White(0.075f);
+        InputStroke = White(0.300f);
+        Text = White(1.000f);
+        Text2 = White(0.786f);
+        Text3 = White(0.545f);
+        TextDisabled = White(0.363f);
+        Accent = Rgb(0x0A6CD6);
+        AccentHot = Rgb(0x1A7DE8);
+        AccentPressed = Rgb(0x0A5AB4);
+        AccentText = Rgb(0x4DA3FF);
+        Bluetooth = Rgb(0x3BA4FF);
+        Support = Rgb(0xDB61A2);
+        Success = Rgb(0x6CCB5F);
+        Caution = Rgb(0xFCE100);
+        Critical = Rgb(0xFF99A4);
+        Hover = White(0.045f);
+        Selected = White(0.080f);
+        Track = White(0.100f);
+        Thumb = White(0.300f);
+        ThumbHot = White(0.500f);
+        Footer = Black(0.180f);
+        FooterLine = White(0.060f);
+        Flyout = Rgb(0x2C2C2C);
+        FlyoutHot = Rgb(0x3A3A3A);
+        FlyoutStroke = Rgb(0x454545);
+        OpaqueBase = Rgb(0x202020);
     } else {
         // Windows 11 light: white layers over the light Mica, black text in steps; the blues
         // and pink darkened until they read on white.
         Card = White(0.700f), CardStroke = Black(0.058f);
-        Control = White(0.700f), ControlHot = White(0.500f), ControlPressed = White(0.300f), ControlDisabled = White(0.300f);
-        ControlStroke = Black(0.090f), InputStroke = Black(0.350f);
-        Text = Black(0.896f), Text2 = Black(0.606f), Text3 = Black(0.446f), TextDisabled = Black(0.361f);
-        Accent = Rgb(0x0A6CD6), AccentHot = Rgb(0x1976DB), AccentPressed = Rgb(0x0A5AB4);
-        AccentText = Rgb(0x0A5AB4), Bluetooth = Rgb(0x0067C0), Support = Rgb(0xBF3989);
-        Success = Rgb(0x0F7B0F), Caution = Rgb(0x9D5D00), Critical = Rgb(0xC42B1C);
-        Hover = Black(0.037f), Selected = Black(0.060f), Track = Black(0.120f), Thumb = Black(0.300f), ThumbHot = Black(0.450f);
-        Footer = Black(0.030f), FooterLine = Black(0.080f);
-        Flyout = Rgb(0xF9F9F9), FlyoutHot = Rgb(0xEAEAEA), FlyoutStroke = Rgb(0xD5D5D5), OpaqueBase = Rgb(0xF3F3F3);
+        Control = White(0.700f);
+        ControlHot = White(0.500f);
+        ControlPressed = White(0.300f);
+        ControlDisabled = White(0.300f);
+        ControlStroke = Black(0.090f);
+        InputStroke = Black(0.350f);
+        Text = Black(0.896f);
+        Text2 = Black(0.606f);
+        Text3 = Black(0.446f);
+        TextDisabled = Black(0.361f);
+        Accent = Rgb(0x0A6CD6);
+        AccentHot = Rgb(0x1976DB);
+        AccentPressed = Rgb(0x0A5AB4);
+        AccentText = Rgb(0x0A5AB4);
+        Bluetooth = Rgb(0x0067C0);
+        Support = Rgb(0xBF3989);
+        Success = Rgb(0x0F7B0F);
+        Caution = Rgb(0x9D5D00);
+        Critical = Rgb(0xC42B1C);
+        Hover = Black(0.037f);
+        Selected = Black(0.060f);
+        Track = Black(0.120f);
+        Thumb = Black(0.300f);
+        ThumbHot = Black(0.450f);
+        Footer = Black(0.030f);
+        FooterLine = Black(0.080f);
+        Flyout = Rgb(0xF9F9F9);
+        FlyoutHot = Rgb(0xEAEAEA);
+        FlyoutStroke = Rgb(0xD5D5D5);
+        OpaqueBase = Rgb(0xF3F3F3);
     }
-    OnAccent = White(1.000f), OnAccentPressed = White(0.800f);
+    OnAccent = White(1.000f);
+    OnAccentPressed = White(0.800f);
     g_dark = dark;
 }
 

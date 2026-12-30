@@ -301,6 +301,13 @@ with 4 refreshes a second its other work went on five times slower **[measured]*
   half a second after it went on **[measured]**. The drag then stays over the window for 0.6 to 3 seconds, by how long the
   steps before took: a browser asks its page first. What no window takes is opened by the program, if it can show it - never
   run, which is what a terminal would do.
+- **Files of macOS let go in Windows** (`windows/DragOut`, `bridges/MacFiles`). The helper watches the mouse of all programs and
+  the count of the drag pasteboard: when that changes while the button is down, it reads the paths and says `carries`. Nothing
+  happens until the mouse leaves our windows. Then Windows begins a drag of its own, copy only, while macOS still holds its one.
+  Over one of our windows the drag of Windows ends and that of macOS goes on, so both ways are one movement. Let go in Windows,
+  the files are at their place on the drive letter of macOS, or are brought into a folder of ours first, and macOS gets Escape and
+  the end of the button 80 ms later, so nothing moves there. 300 MB, a folder in a folder and Polish letters arrived with the
+  same SHA-256, with the drive letter and without it **[measured]**.
 - **Finder knows a drag by its number alone**, and each program counts its own drags. A second drag with the number of the last one
   made it copy the files of the last one again **[measured]**. The clipboard that all drags share has one count for all
   programs, so the helper raises its own number to that before each drag: no other program has got that far.
@@ -344,6 +351,11 @@ another provider. 16,000 damaged copies of real files brought none of the decode
    download goes on where it was; damaged pieces are loaded again.
 2. **Disks** (`setup/Disks`, `setup/BootDisk`). An empty VHDX for macOS in the folder `setup`, and a FAT32 disk with our
    boot loader, Apple's Recovery and an identity made on this computer.
+   The identity (`setup/Identity`, `machine.json`) is a serial number, one of the main board, a UUID and a network address. The serial
+   numbers begin with `WSM`, which no Mac of Apple does, so they cannot be those of somebody else. **[measured]** Apple's server
+   registered most services of an account with them and answered 6001 for iMessage; macOS stores that as registration error 31 and
+   turns the service off. Which property it refuses the answer does not say. Whoever has a Mac can give macOS the numbers of that
+   one, in the window of the installation or with `WSmacOS.exe identity`. WSmacOS checks only their form and makes up none.
 3. **Installing** (`setup/Installer`, `setup/setup.sh`). The package is shared with the machine as a folder. A script goes
    in through Apple's agent: it formats the disk, puts the installer on it and starts `startosinstall`. It is sent again
    at every start of the machine and looks which part of the installation is running.
@@ -727,13 +739,16 @@ locks of macOS wait for the library there, and so were shared textures.
 ### The window of macOS, keys and mouse
 
 The window belongs to the graphics library. While it is active every key is for macOS, through a keyboard hook of SDL's that swallows
-the keys of Windows' shell. Ctrl+Alt+Win gives them back until the window is active again. Three things are ours:
+the keys of Windows' shell. Ctrl+Alt+Win gives them back until the window is active again. These things are ours:
 
 - **Alt+Tab is Windows' own.** macOS switches its programs with the Windows key and Tab and has nothing on Alt+Tab, and a person who
   does not know Ctrl+Alt+Win was held in the window. Alt alone still never reaches Windows: Alt+Shift changes the keyboard language
   there, and types capital Polish letters in macOS. So a second hook, put in after SDL's and therefore asked first, waits for Tab with
   the left Alt down, sends Windows an Alt and a Tab of its own, and lets the person's Alt through as it goes up. Which key belongs to
   whom is decided in `switcher.rs`, which knows no Windows and has its own tests.
+- **Full screen is Alt+Enter**, in the library beside its own Ctrl+Alt+Enter, and only with the left Alt: with the right one it stays
+  Option+Return for macOS. The menu of the program posts the registered message `reims-vgpu.FullScreen` to the window, which does
+  the same. In the window of a single program the helper sets `AXFullScreen`.
 - **The mouse is held for games only.** A program that hides the cursor and reads the motion of the mouse gets it, and the pointer of
   Windows stands still meanwhile. macOS hides its cursor while it starts too, so the pointer was held for 18 seconds of each start
   **[measured]**. It shows the cursor for a fifth of a second in between, so having shown it once says nothing: the window now waits
@@ -941,7 +956,8 @@ This program runs on processors and graphics cards that we do not own, so what a
   last three runs that ended badly stay longer; what the library may write into one of them ends at 4 MB.
 - `app/Report` packs them into one ZIP, from the window or with `WSmacOS.exe report`, together with the state of the parts of
   Windows we need and, when macOS runs, its kernel log, panics and drivers. It is a local file; nothing is sent.
-  Serial numbers, network addresses and the names of the user and the computer are taken out first (`support/Redactor`).
+  Serial numbers, network addresses and the names of the user and the computer are taken out first (`support/Redactor`), and the
+  numbers of this Mac wherever they stand.
 - Before the logs are read, the report asks the running program twice, five seconds apart, for the counters of the graphics
   library (`Report::Pace`, two events, no window needed). The library then writes one line about that time: pictures per
   second, the time of the card for each, how busy the card was and our threads. So a report made while the picture
@@ -996,6 +1012,9 @@ signed release catalog. Copied, not linked, so both projects stay standalone.
 
 Same as WSA-Next: `/W4 /WX`, `Result<T>`, events instead of polling, every string in `en.rc` + `pl.lng`, toolchain
 found by evidence, GPU changes accepted only after both Intel and NVIDIA tests.
+
+One statement does one thing: no comma operator that hides a second one (`return Close(x), false;`), no argument that changes the
+state it is computed from. A line of code has at most 160 characters. A reader and a debugger then see one step at a time.
 
 The program is one executable for window and command line. It belongs to the console subsystem, so a shell waits for it and
 gets its output and exit code; the manifest asks for `consoleAllocationPolicy` = `detached` (Windows 11 24H2), so no console

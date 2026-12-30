@@ -45,6 +45,8 @@
 13016={} kartında {} yok: kart üreticisinin en yeni sürücüsünü yükleyin
 13017=kartın sürücüsü hata veriyor: üreticinin en yeni sürücüsünü yükleyin
 13018=ARM işlemci. Intel için macOS 26, Intel veya AMD işlemci gerektirir, bu yüzden bu bilgisayarda çalışamaz
+13019=Ağ
+13020=macOS daha hızlı gönderebilir: "{}" bağdaştırıcısının ayarlarında "Large Send Offload" seçeneğini açın
 
 # General
 10003=Tamam
@@ -396,3 +398,12 @@
 18066=Windows’ta sürücü olarak macOS
 18067=macOS dosyaları Windows’ta {} sürücüsünde
 18068=macOS Windows’ta sürücü olarak bağlanamadı: {}
+18074=Tam ekran
+18075=Kendi Mac’im…
+18076=Kendi Mac’inizin numaraları
+18077=Yalnızca kendi Mac’iniz varsa ve bu macOS’in onun numaralarını taşımasını istiyorsanız. Bilmediklerinizi ya da hepsini boş bırakın: macOS o zaman başka hiçbir Mac’e ait olmayan numaralar alır. Bunlarla iMessage ve FaceTime etkinleşmeyebilir. Buna Apple karar verir, Mac’inizin numaralarında da.
+18078=Seri numarası
+18079=Anakart seri numarası (MLB)
+18080=UUID (system-id)
+18081=Ağ bağdaştırıcısının adresi (en0)
+18082=Hiçbir Mac’te böyle bir numara yok: {}

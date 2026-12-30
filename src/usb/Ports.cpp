@@ -7,7 +7,8 @@ namespace WM::Usb {
 namespace {
 
 FileHandle OpenDevice(const std::wstring& path) {
-    return FileHandle(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
+    return FileHandle(
+        CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
 }
 
 BOOL Exchange(HANDLE file, bool in, Operations::One& one) {
@@ -123,7 +124,8 @@ void SerialPort::Move(std::shared_ptr<const Transfer> transfer) {
     if (endpoint != kFromGuest && endpoint != kToGuest) return transfer->Finish(End::Stalled, 0);
     const UINT32 length = transfer->length;
     if (length == 0) return transfer->Finish(End::Good, 0);
-    m_operations.Start(std::move(transfer), endpoint == kToGuest, length, [&](Operations::One& one) { return Exchange(m_operations.file(), endpoint == kToGuest, one); });
+    m_operations.Start(
+        std::move(transfer), endpoint == kToGuest, length, [&](Operations::One& one) { return Exchange(m_operations.file(), endpoint == kToGuest, one); });
 }
 
 std::shared_ptr<SecurityKey> SecurityKey::Open(const std::wstring& path, const Maker& maker) {

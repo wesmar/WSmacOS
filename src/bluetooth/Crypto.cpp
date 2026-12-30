@@ -46,8 +46,9 @@ Block Cipher::Decrypt(const Block& secret) const {
     return Reversed(bytes);
 }
 
-Confirmation::Confirmation(std::span<const std::uint8_t, 7> request, std::span<const std::uint8_t, 7> response, std::uint8_t initiatorType, std::uint64_t initiator,
-                           std::uint8_t responderType, std::uint64_t responder) {
+Confirmation::Confirmation(
+    std::span<const std::uint8_t, 7> request, std::span<const std::uint8_t, 7> response, std::uint8_t initiatorType, std::uint64_t initiator,
+    std::uint8_t responderType, std::uint64_t responder) {
     // p1 = response || request || responder's type || initiator's, p2 = padding || initiator || responder.
     m_first[0] = initiatorType;
     m_first[1] = responderType;

@@ -29,7 +29,8 @@ float MainWindow::ContentHeight(bool withLog) const {
 
 float MainWindow::ButtonWidth() const {
     float widest = m_fonts.F(kButtonW);
-    for (const UINT id : {CmdStop, CmdStart, CmdInstall, CmdShowPicture, CmdChangeFolder, CmdUpdate, CmdApps, CmdSupport}) {  // one width for the right-hand column
+    for (const UINT id :
+         {CmdStop, CmdStart, CmdInstall, CmdShowPicture, CmdChangeFolder, CmdUpdate, CmdApps, CmdSupport}) {  // one width for the right-hand column
         wchar_t text[128]{};
         GetWindowTextW(GetDlgItem(m_hwnd, static_cast<int>(id)), text, static_cast<int>(std::size(text)));
         widest = std::max(widest, TextWidth(m_fonts, Font::Body, text) + m_fonts.F(22 + 30));
@@ -94,7 +95,9 @@ void MainWindow::Layout() {
     const float logH = m_logVisible ? std::max(f.F(60), std::min({f.F(kLogH), H * 0.4f, spare})) : 0;
     const float expanderH = f.F(28);
     const float expanderTop = H - m - logH - expanderH - (m_logVisible ? f.F(4) : 0);
-    place(CmdExpand, {m - f.F(4), expanderTop, m + std::max(f.F(160), TextWidth(f, Font::Strong, Text::Get(IDS_BTN_LOG)) + f.F(80)), expanderTop + expanderH});  // chevron, text, badge
+    place(
+        CmdExpand, {m - f.F(4), expanderTop, m + std::max(f.F(160), TextWidth(f, Font::Strong, Text::Get(IDS_BTN_LOG)) + f.F(80)),
+                    expanderTop + expanderH});  // chevron, text, badge
     if (m_logVisible) {
         m_logCard = {m, expanderTop + expanderH + f.F(4), W - m, H - m};
         place(kIdLog, Inset(m_logCard, f.F(4), f.F(4)));
@@ -397,7 +400,8 @@ void MainWindow::PaintPreviewCard(Canvas& c) {
     const float left = m_componentsCard.left + f.F(kPad), right = m_componentsCard.right - f.F(kPad), y = m_componentsCard.top + f.F(kPad);
     c.Text(Text::Get(IDS_CARD_PREVIEW), {left, y, right, y + f.F(kHeaderH)}, Font::Strong, Color::Text);
     // The installer shows questions that WSmacOS answers.
-    if (Installing()) c.Text(Text::Get(IDS_PREVIEW_HINT), {left, m_previewBottom + f.F(kHintH - 18), right, m_previewBottom + f.F(kHintH)}, Font::Caption, Color::Text3);
+    if (Installing())
+        c.Text(Text::Get(IDS_PREVIEW_HINT), {left, m_previewBottom + f.F(kHintH - 18), right, m_previewBottom + f.F(kHintH)}, Font::Caption, Color::Text3);
 }
 
 void MainWindow::PaintComponentsCard(Canvas& c) {

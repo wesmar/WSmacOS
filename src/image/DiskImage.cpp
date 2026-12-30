@@ -18,7 +18,8 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint64_t kSector = 512, kMostText = 64u << 20, kMostChunk = 64u << 20;
-constexpr std::uint32_t kEmpty = 0, kPlain = 1, kIgnored = 2, kAdc = 0x80000004, kZlib = 0x80000005, kBzip2 = 0x80000006, kLzfse = 0x80000007, kXz = 0x80000008, kRemark = 0x7FFFFFFE, kEnd = 0xFFFFFFFF;
+constexpr std::uint32_t kEmpty = 0, kPlain = 1, kIgnored = 2, kAdc = 0x80000004, kZlib = 0x80000005, kBzip2 = 0x80000006, kLzfse = 0x80000007, kXz = 0x80000008,
+                        kRemark = 0x7FFFFFFE, kEnd = 0xFFFFFFFF;
 constexpr std::size_t kTail = 512, kTableHead = 204, kTableEntry = 40;  // the last sector of the image; a table of chunks
 
 template <class T>
@@ -58,7 +59,10 @@ bool Unpack(std::uint32_t kind, const Bytes& packed, Bytes& whole, std::size_t s
         }) && whole.size() == size;
     }
     whole.reserve(size);
-    const bool done = kind == kAdc ? DecompressAdc(packed, whole, size) : kind == kBzip2 ? DecompressBzip2(packed, whole, size) : kind == kLzfse ? DecompressLzfse(packed, whole, size) : kind == kXz && DecompressXz(packed, whole, size);
+    const bool done = kind == kAdc     ? DecompressAdc(packed, whole, size)
+                      : kind == kBzip2 ? DecompressBzip2(packed, whole, size)
+                      : kind == kLzfse ? DecompressLzfse(packed, whole, size)
+                                       : kind == kXz && DecompressXz(packed, whole, size);
     if (done && whole.size() <= size) whole.resize(size);  // an end of nothing but zeros may be left out
     return done;
 }
@@ -74,7 +78,8 @@ Result<std::shared_ptr<const DiskImage>> DiskImage::Open(Shared file, std::wstri
 
 bool DiskImage::ReadTables() {
     Bytes tail(kTail);
-    if (m_file->size() < kTail || !m_file->Read(m_file->size() - kTail, tail) || std::memcmp(tail.data(), "koly", 4) != 0 || Big<std::uint64_t>(tail, 24)) return false;
+    if (m_file->size() < kTail || !m_file->Read(m_file->size() - kTail, tail) || std::memcmp(tail.data(), "koly", 4) != 0 || Big<std::uint64_t>(tail, 24))
+        return false;
     const auto length = Big<std::uint64_t>(tail, 224);
     if (length > kMostText) return false;
     std::string text(static_cast<std::size_t>(length), '\0');  // a property list; the tables stand there in Base64
@@ -86,7 +91,9 @@ bool DiskImage::ReadTables() {
         if (end == text.npos) return false;
         at = end;
         DWORD size = 0;
-        const auto decode = [&](BYTE* to) { return CryptStringToBinaryA(text.data() + begin, static_cast<DWORD>(end - begin), CRYPT_STRING_BASE64, to, &size, nullptr, nullptr); };
+        const auto decode = [&](BYTE* to) {
+            return CryptStringToBinaryA(text.data() + begin, static_cast<DWORD>(end - begin), CRYPT_STRING_BASE64, to, &size, nullptr, nullptr);
+        };
         if (!decode(nullptr)) continue;
         Bytes table(size);
         if (!decode(table.data()) || size < kTableHead || std::memcmp(table.data(), "mish", 4) != 0) continue;
@@ -96,7 +103,9 @@ bool DiskImage::ReadTables() {
         m_partitions.push_back(first * kSector);
         for (std::size_t i = 0; i < count; ++i) {
             const std::size_t entry = kTableHead + i * kTableEntry;
-            const Chunk chunk{(first + Big<std::uint64_t>(table, entry + 8)) * kSector, Big<std::uint64_t>(table, entry + 16) * kSector, Big<std::uint64_t>(table, entry + 24), Big<std::uint64_t>(table, entry + 32), Big<std::uint32_t>(table, entry)};
+            const Chunk chunk{
+                (first + Big<std::uint64_t>(table, entry + 8)) * kSector, Big<std::uint64_t>(table, entry + 16) * kSector,
+                Big<std::uint64_t>(table, entry + 24), Big<std::uint64_t>(table, entry + 32), Big<std::uint32_t>(table, entry)};
             if (chunk.kind != kEnd && chunk.kind != kRemark && chunk.size) m_chunks.push_back(chunk);
         }
     }

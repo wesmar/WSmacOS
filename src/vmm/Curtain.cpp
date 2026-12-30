@@ -35,8 +35,9 @@ bool Paint(HWND window, std::initializer_list<Line> lines, int width, int gap) {
         int top = 0;
         for (const Line& line : lines) {
             if (line.text.empty()) continue;
-            const Unique<traits::NullIsInvalid<HFONT, traits::DeleteGdi>> font(
-                CreateFontW(-line.height, 0, 0, 0, line.weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, L"Segoe UI"));
+            const Unique<traits::NullIsInvalid<HFONT, traits::DeleteGdi>> font(CreateFontW(
+                -line.height, 0, 0, 0, line.weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0,
+                L"Segoe UI"));
             const HGDIOBJ before = SelectObject(canvas.get(), font.get());
             SetTextColor(canvas.get(), line.colour);
             RECT place{0, top, width, top};
@@ -119,8 +120,9 @@ void Curtain::Place() {
     RECT inside{};
     if (!window || !IsWindowVisible(window) || !GetClientRect(window, &inside) || !inside.right || !inside.bottom) return;
     if (!IsWindow(m_words)) {  // it went with the window it was in
-        m_words = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_NOPARENTNOTIFY, kClass, L"", WS_CHILD | WS_DISABLED, 0, 0, 0, 0, window, nullptr,
-                                  GetModuleHandleW(nullptr), nullptr);
+        m_words = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_NOPARENTNOTIFY, kClass, L"", WS_CHILD | WS_DISABLED, 0, 0, 0, 0, window, nullptr,
+            GetModuleHandleW(nullptr), nullptr);
         m_place = {};
         if (!m_words) return;
     }
@@ -128,8 +130,10 @@ void Curtain::Place() {
     m_place = inside;
     const int dpi = static_cast<int>(GetDpiForWindow(window));
     const auto scaled = [&](int size) { return MulDiv(size, dpi, USER_DEFAULT_SCREEN_DPI); };
-    if (Paint(m_words, {{m_title, scaled(kTitle), FW_SEMIBOLD, kWhite}, {m_detail, scaled(kDetail), FW_NORMAL, kGrey}, {m_hint, scaled(kDetail), FW_NORMAL, kGrey}},
-              std::min(static_cast<int>(inside.right), scaled(kWidth)), scaled(kGap)))
+    if (Paint(
+            m_words,
+            {{m_title, scaled(kTitle), FW_SEMIBOLD, kWhite}, {m_detail, scaled(kDetail), FW_NORMAL, kGrey}, {m_hint, scaled(kDetail), FW_NORMAL, kGrey}},
+            std::min(static_cast<int>(inside.right), scaled(kWidth)), scaled(kGap)))
         ShowWindow(m_words, SW_SHOWNA);
 }
 

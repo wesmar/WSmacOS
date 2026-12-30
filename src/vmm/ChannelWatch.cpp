@@ -59,7 +59,9 @@ DWORD ChannelWatch::Listen() {
         m_session = 0;
         return error;
     }
-    if (const ULONG error = EnableTraceEx2(m_session, &kDriver, EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_ERROR, 0, 0, 0, nullptr); error != ERROR_SUCCESS) return error;
+    if (const ULONG error = EnableTraceEx2(m_session, &kDriver, EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_ERROR, 0, 0, 0, nullptr);
+        error != ERROR_SUCCESS)
+        return error;
     wchar_t name[std::size(kName)]{};
     std::ranges::copy(kName, name);
     EVENT_TRACE_LOGFILEW from{};

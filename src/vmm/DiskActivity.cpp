@@ -18,7 +18,8 @@ std::optional<std::uint64_t> ReadsFrom(std::wstring disk) {
     PDH_RAW_COUNTER value{};
     if (PdhOpenQueryW(nullptr, 0, query.put()) != ERROR_SUCCESS ||
         PdhAddEnglishCounterW(query.get(), std::format(L"\\Hyper-V Virtual Storage Device({})\\Read Count", disk).c_str(), 0, &counter) != ERROR_SUCCESS ||
-        PdhCollectQueryData(query.get()) != ERROR_SUCCESS || PdhGetRawCounterValue(counter, nullptr, &value) != ERROR_SUCCESS || value.CStatus != PDH_CSTATUS_VALID_DATA)
+        PdhCollectQueryData(query.get()) != ERROR_SUCCESS || PdhGetRawCounterValue(counter, nullptr, &value) != ERROR_SUCCESS ||
+        value.CStatus != PDH_CSTATUS_VALID_DATA)
         return std::nullopt;
     return static_cast<std::uint64_t>(value.FirstValue);
 }

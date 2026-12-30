@@ -95,7 +95,8 @@ Result<> Copy(const std::vector<Item>& files, Copying& state) {
         state.before += file.bytes;
     }
     for (const Item& file : files)
-        if (!MoveFileExW((file.to.wstring() + kUnfinished).c_str(), file.to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return Failed(file.to, GetLastError());
+        if (!MoveFileExW((file.to.wstring() + kUnfinished).c_str(), file.to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return Failed(file.to, GetLastError());
     return {};
 }
 
@@ -129,13 +130,15 @@ Result<> CanMove(const fs::path& from, const fs::path& to) {
     if (Removable(to)) return Fail(Text::Format(IDS_MOVE_OCCUPIED, to.wstring()));
     const std::wstring drive = DriveOf(to);
     DWORD features = 0;
-    if (drive.empty() || GetDriveTypeW(drive.c_str()) == DRIVE_REMOTE || !GetVolumeInformationW(drive.c_str(), nullptr, 0, nullptr, nullptr, &features, nullptr, 0) ||
-        !(features & FILE_PERSISTENT_ACLS) || (features & FILE_READ_ONLY_VOLUME))
+    if (drive.empty() || GetDriveTypeW(drive.c_str()) == DRIVE_REMOTE ||
+        !GetVolumeInformationW(drive.c_str(), nullptr, 0, nullptr, nullptr, &features, nullptr, 0) || !(features & FILE_PERSISTENT_ACLS) ||
+        (features & FILE_READ_ONLY_VOLUME))
         return Fail(Text::Format(IDS_MOVE_DRIVE, drive.empty() ? to.wstring() : drive));
     if (VolumeOf(from) == VolumeOf(to)) return {};
     ULARGE_INTEGER free{};
     const std::uint64_t needed = Removable(from) + kSpared;
-    if (GetDiskFreeSpaceExW(drive.c_str(), &free, nullptr, nullptr) && free.QuadPart < needed) return Fail(Text::Format(IDS_MOVE_SPACE, FormatBytes(needed), FormatBytes(free.QuadPart)));
+    if (GetDiskFreeSpaceExW(drive.c_str(), &free, nullptr, nullptr) && free.QuadPart < needed)
+        return Fail(Text::Format(IDS_MOVE_SPACE, FormatBytes(needed), FormatBytes(free.QuadPart)));
     return {};
 }
 
@@ -155,7 +158,8 @@ Result<> Move(Vmm::Store& store, const fs::path& to, const std::function<void(do
         const auto files = Unfolded(items);
         if (!files) return Fail(files.error());
         Copying state{told, {requests.turnOff, requests.cut}};
-        state.all = std::max<std::uint64_t>(1, std::transform_reduce(files->begin(), files->end(), std::uint64_t{0}, std::plus(), [](const Item& file) { return file.bytes; }));
+        state.all = std::max<std::uint64_t>(
+            1, std::transform_reduce(files->begin(), files->end(), std::uint64_t{0}, std::plus(), [](const Item& file) { return file.bytes; }));
         if (auto copied = Copy(*files, state); !copied) {
             Discard(*files, to);
             return copied;

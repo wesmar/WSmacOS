@@ -17,42 +17,78 @@ std::vector<HelpRow> HelpRows() {
         title(std::format(L"{} {} - macOS on Hyper-V", Config::kAppTitle, Config::kAppVersion)),
         line(L"Usage: WSmacOS.exe <command> [options]   (no command: the window)"),
 
+        heading(L"Keys in the window with the desktop of macOS"),
+        command(
+            L"Alt+Enter",
+            L"full screen, and back; also in the menu View, and Ctrl+Alt+Enter. With the right Alt key it is Option+Return for macOS, a new "
+            L"line in the cell of a table"),
+        command(L"Ctrl+Alt+Win", L"gives the keyboard back to Windows until you click into macOS again"),
+        command(L"Alt+Tab", L"goes to the other windows of Windows"),
+        command(L"Win", L"is Command; Alt is Option, Ctrl is Control"),
+
+        heading(L"Keys in the window of a single program of macOS"),
+        command(L"Alt+Enter", L"full screen, and back"),
+        command(L"Ctrl", L"is Command: Ctrl+C copies, Ctrl+W closes the window, Ctrl+Q ends the program; in a terminal it stays Control"),
+        command(L"Alt", L"the left one alone goes to the menu bar of the program"),
+        command(L"Alt+F4", L"closes the window"),
+
         heading(L"Installation"),
         command(L"check", L"whether this computer can run macOS, and what is missing"),
         command(L"usb [number]", L"the USB devices that macOS can have, * marks those it gets; with a number: give it that one, or take it back"),
-        command(L"cards", L"the graphics cards, a line each: * the one macOS draws on, + one that could be used, - the others; then its number, name, "
-                          L"Vulkan version, kind, and all that it lacks"),
-        command(L"install --user <name> --password <password>",
-                L"load macOS from Apple's servers and install it; needs nobody at the keyboard. Installing macOS means that you accept Apple's licence "
-                L"agreement. The password \"-\" is read from the standard input"),
+        command(
+            L"cards",
+            L"the graphics cards, a line each: * the one macOS draws on, + one that could be used, - the others; then its number, name, "
+            L"Vulkan version, kind, and all that it lacks"),
+        command(
+            L"install --user <name> --password <password>",
+            L"load macOS from Apple's servers and install it; needs nobody at the keyboard. Installing macOS means that you accept Apple's licence "
+            L"agreement. The password \"-\" is read from the standard input"),
         command(L"--full-name <name>", L"install: the full name of the user"),
         command(L"--no-auto-login", L"install: macOS asks for the password at each start"),
         command(L"--folder <folder>", L"install: where the virtual machine is kept"),
         command(L"--disk-size <GB>", L"install: the most that macOS may use of the drive (256)"),
         command(L"--window", L"install: show the picture of the virtual machine meanwhile"),
+        command(L"--serial, --board, --uuid, --mac", L"install: the numbers of a Mac of your own, see identity"),
         command(L"--keep-files", L"install: keep what was loaded from Apple"),
 
         command(L"uninstall --yes", L"delete macOS with everything in it, and what an installation left; the program stays"),
         command(L"move <folder>", L"take macOS, while it is off, to another folder, also on another drive; the settings follow"),
         command(L"disk [GB]", L"how much of the drive macOS uses, and how much it may use at most; with a number: that much from now on"),
+        command(
+            L"identity",
+            L"the serial numbers, the UUID and the network address of this Mac. They were made by chance on this computer and belong to no other Mac"),
+        command(
+            L"identity --serial <number> --board <number> --uuid <uuid> --mac <address>",
+            L"give it, while it is off, the numbers of a Mac of your own instead, all or some of them; the ones before are shown, to go back. The uuid is the \"system-id\" of that Mac. An installed macOS "
+            L"takes a new uuid for another computer: sign out of the Apple account before, and in again afterwards"),
 
-        command(L"update [--yes]", L"whether there is a newer WSmacOS; --yes: load it and start its Setup, which replaces this program and opens it again. macOS stays as it is"),
+        command(
+            L"update [--yes]",
+            L"whether there is a newer WSmacOS; --yes: load it and start its Setup, which replaces this program and opens it again. macOS stays as it is"),
 
         heading(L"macOS"),
-        command(L"start [--no-window] [--recovery]", L"start the macOS that is installed; with its window hidden until \"Show macOS\", for work with \"shell\"; or its Recovery"),
+        command(
+            L"start [--no-window] [--recovery]",
+            L"start the macOS that is installed; with its window hidden until \"Show macOS\", for work with \"shell\"; or its Recovery"),
         command(L"start --in-background", L"start macOS with nothing but the icon in the notification area, as the menu does it when you log in to Windows"),
         command(L"stop [--now]", L"ask macOS to turn off: programs with unsaved work ask first; --now cuts the power of the machine. Returns when it is off"),
-        command(L"shell [--root] [command]", L"run a command of macOS here, or a shell to type in, as the user of macOS or as root; its exit code is that of the "
-                                             L"command"),
+        command(
+            L"shell [--root] [command]",
+            L"run a command of macOS here, or a shell to type in, as the user of macOS or as root; its exit code is that of the "
+            L"command"),
         command(L"type <script>", L"type and click in the running machine (see --type); the seconds count from now"),
         command(L"picture", L"ask the running machine to save its picture (see --frame)"),
 
         heading(L"Applications of macOS, while it runs"),
         command(L"apps", L"list them: identifier, version, name; * marks those that are not a part of macOS"),
-        command(L"open-app [--apart | --start] <application>", L"open one on the desktop of macOS, by its name or identifier; or an address of the web; --apart: its windows "
-                                                              L"become windows of Windows; --start: these too, and macOS is started for it when it is off"),
-        command(L"install-app [--trust] <file> ...", L"install from a disk image, an archive or an installer package (.dmg, .zip, .pkg ...); --trust: also "
-                                                     L"what macOS warns of"),
+        command(
+            L"open-app [--apart | --start] <application>",
+            L"open one on the desktop of macOS, by its name or identifier; or an address of the web; --apart: its windows "
+            L"become windows of Windows; --start: these too, and macOS is started for it when it is off"),
+        command(
+            L"install-app [--trust] <file> ...",
+            L"install from a disk image, an archive or an installer package (.dmg, .zip, .pkg ...); --trust: also "
+            L"what macOS warns of"),
         command(L"remove-app <application>", L"move one to the Trash of macOS"),
 
         heading(L"A machine of your own"),
@@ -79,8 +115,10 @@ std::vector<HelpRow> HelpRows() {
         command(L"--time <seconds>", L"turn the virtual machine off after this time"),
         command(L"--frame <bmp>", L"save the last picture, and the current one at each \"picture\""),
         command(L"--serial <file>", L"write what macOS sends to its serial port (boot argument serial=3)"),
-        command(L"--type <script>", L"type text: \"<second>:<text>;...\", | is Return, ^x is Command+Shift+X; \"<second>@<x>,<y>\" clicks there, in thousandths of "
-                                    L"the picture"),
+        command(
+            L"--type <script>",
+            L"type text: \"<second>:<text>;...\", | is Return, ^x is Command+Shift+X; \"<second>@<x>,<y>\" clicks there, in thousandths of "
+            L"the picture"),
         command(L"--script <file>", L"run this shell script in macOS as root, as soon as macOS answers"),
 
         heading(L"Files of Apple and boot disks"),
@@ -92,8 +130,10 @@ std::vector<HelpRow> HelpRows() {
         command(L"lng-check [file]", L"coverage and placeholder check of language files"),
 
         heading(L"This program"),
-        command(L"report [place]", L"collect what is needed to find a fault, in a ZIP file on the desktop: logs, facts about this computer, its graphics card and Windows, "
-                                    L"and what macOS says while it runs. Names and addresses are taken out; nothing is sent. The place is a folder or a .zip file"),
+        command(
+            L"report [place]",
+            L"collect what is needed to find a fault, in a ZIP file on the desktop: logs, facts about this computer, its graphics card and Windows, "
+            L"and what macOS says while it runs. Names and addresses are taken out; nothing is sent. The place is a folder or a .zip file"),
         command(L"--version", L"print the version"),
         command(L"--help", L"this list"),
 

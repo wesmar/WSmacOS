@@ -42,9 +42,11 @@ IconHandle WithDot(HICON base) {
             if (away >= ring + 0.5f) continue;
             std::uint32_t& pixel = pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)];
             const float dot = std::clamp(radius + 0.5f - away, 0.0f, 1.0f);
-            const float under = static_cast<float>(pixel >> 24) / 255.0f * (1.0f - std::clamp(ring + 0.5f - away, 0.0f, 1.0f)) * (1.0f - dot), all = dot + under;
+            const float under = static_cast<float>(pixel >> 24) / 255.0f * (1.0f - std::clamp(ring + 0.5f - away, 0.0f, 1.0f)) * (1.0f - dot),
+                        all = dot + under;
             const auto mixed = [&](float orange, int shift) {
-                return all > 0 ? static_cast<std::uint32_t>(std::lround((orange * dot + static_cast<float>(pixel >> shift & 0xFF) * under) / all)) << shift : 0u;
+                return all > 0 ? static_cast<std::uint32_t>(std::lround((orange * dot + static_cast<float>(pixel >> shift & 0xFF) * under) / all)) << shift
+                               : 0u;
             };
             pixel = static_cast<std::uint32_t>(std::lround(all * 255.0f)) << 24 | mixed(0xF7, 16) | mixed(0x63, 8) | mixed(0x0C, 0);
         }

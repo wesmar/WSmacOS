@@ -27,9 +27,19 @@ using ReservedMemory = Unique<traits::NullIsInvalid<void*, [](void* place) { Vir
 constexpr Pci::Identity kIdentity{
     .emulator = {0x7d6f3c52, 0x5247, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x01}},
     .instance = {0x7d6f3c52, 0x5247, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x02}},
-    .ids = {.VendorID = 0x1234, .DeviceID = 0x5247, .RevisionID = 1, .ProgIf = 0, .SubClass = 0x80, .BaseClass = 0x03, .SubVendorID = 0x1234, .SubSystemID = 0x5247},
+    .ids =
+        {.VendorID = 0x1234,
+         .DeviceID = 0x5247,
+         .RevisionID = 1,
+         .ProgIf = 0,
+         .SubClass = 0x80,
+         .BaseClass = 0x03,
+         .SubVendorID = 0x1234,
+         .SubSystemID = 0x5247},
     // Registers 4 KiB; doorbells 4 MiB; region 1 GiB, 64-bit, prefetchable (two BARs); second display 256 MiB, prefetchable.
-    .bars = {0xFFFFF000u, static_cast<UINT32>(~(kDoorbellsSize - 1)), static_cast<UINT32>(~(kRegion - 1)) | 0xC, 0xFFFFFFFFu, 0, static_cast<UINT32>(~(kSecond - 1)) | 0x8}};
+    .bars = {
+        0xFFFFF000u, static_cast<UINT32>(~(kDoorbellsSize - 1)), static_cast<UINT32>(~(kRegion - 1)) | 0xC, 0xFFFFFFFFu, 0,
+        static_cast<UINT32>(~(kSecond - 1)) | 0x8}};
 
 }  // namespace
 
@@ -93,10 +103,12 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     };
 
     callbacks.cursor_glyph = [](void* context, uint32_t display, const RvgCursorGlyph* glyph) {
-        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.cursor && !self.m_abandoned && display == kSecondDisplay) self.m_options.cursor(*glyph);
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.cursor && !self.m_abandoned && display == kSecondDisplay)
+            self.m_options.cursor(*glyph);
     };
     callbacks.cursor_show = [](void* context, uint32_t display, uint8_t show) {
-        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.cursorShown && !self.m_abandoned && display == kSecondDisplay) self.m_options.cursorShown(show != 0);
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.cursorShown && !self.m_abandoned && display == kSecondDisplay)
+            self.m_options.cursorShown(show != 0);
     };
 
     RvgWindowCallbacks hands{};
@@ -104,7 +116,8 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     hands.ctx = this;
     // The library itself sends only the wheel, and the motion for games that hide the pointer.
     hands.pointer = [](void* context, uint16_t x, uint16_t y, uint16_t width, uint16_t height, uint32_t buttons) {
-        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.pointer && !self.m_abandoned) self.m_options.pointer(x, y, width, height, buttons);
+        if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.pointer && !self.m_abandoned)
+            self.m_options.pointer(x, y, width, height, buttons);
     };
     hands.key = [](void* context, uint16_t usage, bool down) {
         if (const auto& self = *static_cast<GraphicsDevice*>(context); self.m_options.key && !self.m_abandoned) self.m_options.key(usage, down);
@@ -146,7 +159,8 @@ Result<> GraphicsDevice::Create(const RvgMemoryMap* memory) {
     m_region = static_cast<const std::uint8_t*>(region);
     m_reads = memory != nullptr;
     // Without the event the writes come to us as before.
-    if (KernelHandle control{CreateEventW(nullptr, TRUE, FALSE, nullptr)}; control && m_library.listen(m_device, control.get()) == RVG_OK) m_controlBell = std::move(control);
+    if (KernelHandle control{CreateEventW(nullptr, TRUE, FALSE, nullptr)}; control && m_library.listen(m_device, control.get()) == RVG_OK)
+        m_controlBell = std::move(control);
     return {};
 }
 
@@ -177,8 +191,15 @@ void GraphicsDevice::MapSecond() {
     const std::scoped_lock guard(m_seconding);
     const bool open = m_mapped && m_library.secondOpen(m_device);
     if (open == m_second) return;
-    if (open) m_second = Took(HdvCreateSectionBackedMmioRange(handle(), HDV_PCI_BAR5, 0, kSecond / kPageSize, HdvMmioMappingFlagWriteable, m_library.section(m_device), kRegion / kPageSize), L"the second display");
-    else HdvDestroySectionBackedMmioRange(handle(), HDV_PCI_BAR5, 0), m_second = false;
+    if (open)
+        m_second = Took(
+            HdvCreateSectionBackedMmioRange(
+                handle(), HDV_PCI_BAR5, 0, kSecond / kPageSize, HdvMmioMappingFlagWriteable, m_library.section(m_device), kRegion / kPageSize),
+            L"the second display");
+    else {
+        HdvDestroySectionBackedMmioRange(handle(), HDV_PCI_BAR5, 0);
+        m_second = false;
+    }
 }
 
 bool GraphicsDevice::ConnectSecond(bool connected) { return m_device && m_library.plug(m_device, kSecondDisplay, connected) == RVG_OK; }
@@ -229,7 +250,8 @@ bool GraphicsDevice::Route(std::uint64_t route, HDV_PCI_BAR_SELECTOR bar, UINT64
     if (!m_forgets) m_forgets = Forgets();
     if (!*m_forgets) return false;
     // The handles of Windows have 32 significant bits.
-    if (!Took(HdvRegisterDoorbell(handle(), bar, offset, value, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD, LongToHandle(bell)), L"the doorbell of a queue")) return false;
+    if (!Took(HdvRegisterDoorbell(handle(), bar, offset, value, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD, LongToHandle(bell)), L"the doorbell of a queue"))
+        return false;
     m_routes.emplace(doorbell, route);
     return true;
 }
@@ -237,27 +259,43 @@ bool GraphicsDevice::Route(std::uint64_t route, HDV_PCI_BAR_SELECTOR bar, UINT64
 bool GraphicsDevice::Forgets() {
     constexpr UINT64 kLastPage = kDoorbellsSize - RVG_GRAPHICS_DOORBELL_PAGE_SIZE;
     const KernelHandle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-    return event && Took(HdvRegisterDoorbell(handle(), kDoorbells, kLastPage, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD, event.get()), L"doorbells for queues") &&
-           Took(HdvUnregisterDoorbell(handle(), kDoorbells, kLastPage, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD), L"doorbells for queues, which stay");
+    return event &&
+           Took(
+               HdvRegisterDoorbell(handle(), kDoorbells, kLastPage, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD, event.get()),
+               L"doorbells for queues") &&
+           Took(
+               HdvUnregisterDoorbell(handle(), kDoorbells, kLastPage, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD),
+               L"doorbells for queues, which stay");
 }
 
 void GraphicsDevice::DropRoutes() {
     const std::scoped_lock guard(m_routing);
-    for (const auto& [doorbell, route] : m_routes) (void)HdvUnregisterDoorbell(handle(), std::get<0>(doorbell), std::get<1>(doorbell), std::get<2>(doorbell), HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD);
+    for (const auto& [doorbell, route] : m_routes)
+        (void)HdvUnregisterDoorbell(handle(), std::get<0>(doorbell), std::get<1>(doorbell), std::get<2>(doorbell), HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD);
     m_routes.clear();
 }
 
 void GraphicsDevice::ListenToControl() {
-    if (m_controlBell) (void)Took(HdvRegisterDoorbell(handle(), HDV_PCI_BAR0, RVG_GRAPHICS_REG_DOORBELL, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD, m_controlBell.get()), L"the doorbell of the control queue");
+    if (m_controlBell)
+        (void)Took(
+            HdvRegisterDoorbell(
+                handle(), HDV_PCI_BAR0, RVG_GRAPHICS_REG_DOORBELL, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD, m_controlBell.get()),
+            L"the doorbell of the control queue");
 }
 
 void GraphicsDevice::MemoryChanged(bool on) {
     if (on && !m_mapped) {
-        m_mapped = Took(HdvCreateSectionBackedMmioRange(handle(), HDV_PCI_BAR2, 0, kRegion / kPageSize, HdvMmioMappingFlagWriteable, m_library.section(m_device), 0), L"shared memory");
-        if (m_mapped) ListenToControl(), MapSecond();
+        m_mapped = Took(
+            HdvCreateSectionBackedMmioRange(handle(), HDV_PCI_BAR2, 0, kRegion / kPageSize, HdvMmioMappingFlagWriteable, m_library.section(m_device), 0),
+            L"shared memory");
+        if (m_mapped) {
+            ListenToControl();
+            MapSecond();
+        }
     } else if (!on && m_mapped.exchange(false)) {
         DropRoutes();
-        if (m_controlBell) (void)HdvUnregisterDoorbell(handle(), HDV_PCI_BAR0, RVG_GRAPHICS_REG_DOORBELL, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD);
+        if (m_controlBell)
+            (void)HdvUnregisterDoorbell(handle(), HDV_PCI_BAR0, RVG_GRAPHICS_REG_DOORBELL, RVG_GRAPHICS_DOORBELL_CONTROL, HDV_DOORBELL_FLAG_TRIGGER_SIZE_DWORD);
         // The machine's worker process dies when a mapping outlives the memory decoding.
         HdvDestroySectionBackedMmioRange(handle(), HDV_PCI_BAR2, 0);
         MapSecond();

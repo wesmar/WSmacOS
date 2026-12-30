@@ -43,7 +43,10 @@ bool EndsWith(std::string_view text, std::string_view end) {
 
 // --- Icon files -----------------------------------------------------------------------------------------------------------------
 
-constexpr std::uint32_t Kind(const char (&name)[5]) { return static_cast<std::uint32_t>(name[0]) << 24 | static_cast<std::uint32_t>(name[1]) << 16 | static_cast<std::uint32_t>(name[2]) << 8 | static_cast<std::uint32_t>(name[3]); }
+constexpr std::uint32_t Kind(const char (&name)[5]) {
+    return static_cast<std::uint32_t>(name[0]) << 24 | static_cast<std::uint32_t>(name[1]) << 16 | static_cast<std::uint32_t>(name[2]) << 8 |
+           static_cast<std::uint32_t>(name[3]);
+}
 
 // The old kinds: the colors one after the other, each packed on its own, and the share in a part for itself. A newer one has the
 // share in front of the colors.
@@ -82,9 +85,11 @@ std::optional<Picture> FromIcns(View file, std::uint32_t wanted, IWICImagingFact
     struct Size {
         std::uint32_t kind, side;
     };
-    constexpr Size kSizes[]{{Kind("ic04"), 16}, {Kind("icp4"), 16}, {Kind("is32"), 16}, {Kind("ic05"), 32}, {Kind("icp5"), 32}, {Kind("ic11"), 32}, {Kind("il32"), 32}, {Kind("ih32"), 48}, {Kind("icp6"), 64}, {Kind("ic12"), 64},
-                            {Kind("ic07"), 128}, {Kind("it32"), 128}, {Kind("ic08"), 256}, {Kind("ic13"), 256}, {Kind("ic09"), 512}, {Kind("ic14"), 512}, {Kind("ic10"), 1024}};
-    constexpr std::pair<std::uint32_t, std::uint32_t> kShares[]{{Kind("is32"), Kind("s8mk")}, {Kind("il32"), Kind("l8mk")}, {Kind("ih32"), Kind("h8mk")}, {Kind("it32"), Kind("t8mk")}};
+    constexpr Size kSizes[]{{Kind("ic04"), 16},  {Kind("icp4"), 16},  {Kind("is32"), 16},  {Kind("ic05"), 32},  {Kind("icp5"), 32},  {Kind("ic11"), 32},
+                            {Kind("il32"), 32},  {Kind("ih32"), 48},  {Kind("icp6"), 64},  {Kind("ic12"), 64},  {Kind("ic07"), 128}, {Kind("it32"), 128},
+                            {Kind("ic08"), 256}, {Kind("ic13"), 256}, {Kind("ic09"), 512}, {Kind("ic14"), 512}, {Kind("ic10"), 1024}};
+    constexpr std::pair<std::uint32_t, std::uint32_t> kShares[]{
+        {Kind("is32"), Kind("s8mk")}, {Kind("il32"), Kind("l8mk")}, {Kind("ih32"), Kind("h8mk")}, {Kind("it32"), Kind("t8mk")}};
     std::map<std::uint32_t, View> parts;
     for (std::size_t at = 8; at + 8 <= file.size();) {
         const std::size_t size = Big<std::uint32_t>(file, at + 4);
@@ -98,12 +103,17 @@ std::optional<Picture> FromIcns(View file, std::uint32_t wanted, IWICImagingFact
         const View data = part->second;
         const std::size_t pixels = std::size_t{one.side} * one.side;
         std::vector<Bytes> channels;
-        if (data.size() > 4 && std::memcmp(data.data(), "ARGB", 4) == 0) return Channels(data.subspan(4), 4, channels, pixels) ? std::optional(Weighted(one.side, channels[0], channels[1], channels[2], channels[3])) : std::nullopt;
+        if (data.size() > 4 && std::memcmp(data.data(), "ARGB", 4) == 0) {
+            if (!Channels(data.subspan(4), 4, channels, pixels)) return std::nullopt;
+            return Weighted(one.side, channels[0], channels[1], channels[2], channels[3]);
+        }
         if (const auto share = std::ranges::find(kShares, one.kind, &std::pair<std::uint32_t, std::uint32_t>::first); share != std::end(kShares)) {
             const auto shares = parts.find(share->second);
             if (shares == parts.end() || shares->second.size() < pixels) return std::nullopt;
             const std::size_t skip = one.kind == Kind("it32") ? 4 : 0;
-            return data.size() > skip && Channels(data.subspan(skip), 3, channels, pixels) ? std::optional(Weighted(one.side, shares->second, channels[0], channels[1], channels[2])) : std::nullopt;
+            return data.size() > skip && Channels(data.subspan(skip), 3, channels, pixels)
+                       ? std::optional(Weighted(one.side, shares->second, channels[0], channels[1], channels[2]))
+                       : std::nullopt;
         }
         return Decode(wic, data);  // PNG; the JPEG 2000 of icons from about 2008 is unknown to Windows, and another size takes its place
     };
@@ -122,7 +132,9 @@ std::optional<Picture> FromIcns(View file, std::uint32_t wanted, IWICImagingFact
 
 // Which of the icon files is that of the application: the one that its list names, else the likely names, else the first.
 std::string_view Choose(const std::vector<std::string>& files, std::string_view named, std::string_view app) {
-    const auto find = [&](const std::string& wanted) { return std::ranges::find_if(files, [&](const std::string& file) { return file.size() == wanted.size() && EndsWith(file, wanted); }); };
+    const auto find = [&](const std::string& wanted) {
+        return std::ranges::find_if(files, [&](const std::string& file) { return file.size() == wanted.size() && EndsWith(file, wanted); });
+    };
     for (const std::string& name : {std::string(named), std::string("AppIcon"), std::string(app), std::string("icon"), std::string("app")}) {
         if (name.empty()) continue;
         if (const auto found = find(EndsWith(name, ".icns") ? name : name + ".icns"); found != files.end()) return *found;
@@ -191,7 +203,9 @@ std::optional<Picture> OfDiskImage(const Shared& file, std::uint32_t size, IWICI
     const auto image = DiskImage::Open(file, {});
     if (!image) return std::nullopt;
     const Shared disk = *image;
-    const auto pieces = [&](std::optional<std::vector<Piece>> places) { return places ? std::make_shared<ReadablePieces>(disk, std::move(*places)) : Shared(); };
+    const auto pieces = [&](std::optional<std::vector<Piece>> places) {
+        return places ? std::make_shared<ReadablePieces>(disk, std::move(*places)) : Shared();
+    };
     for (const std::uint64_t at : (*image)->partitions())
         if (const auto volume = HfsVolume::Open(disk, at)) {
             const Tree tree{.list = [&](std::string_view folder) {
@@ -207,7 +221,8 @@ std::optional<Picture> OfDiskImage(const Shared& file, std::uint32_t size, IWICI
     for (const AppleDisk::Volume& volume : container->volumes()) {
         const Tree tree{.list = [&](std::string_view folder) {
                             std::vector<Tree::Name> names;
-                            for (auto& one : container->List(volume, folder).value_or(std::vector<AppleDisk::Entry>())) names.push_back({std::move(one.name), one.folder});
+                            for (auto& one : container->List(volume, folder).value_or(std::vector<AppleDisk::Entry>()))
+                                names.push_back({std::move(one.name), one.folder});
                             return names;
                         },
                         .open = [&](std::string_view path) { return pieces(container->Find(volume, path)); }};
@@ -228,7 +243,8 @@ public:
             if (m_skip) {
                 const std::size_t part = static_cast<std::size_t>(std::min<std::uint64_t>(m_skip, data.size()));
                 if (m_keep) m_file.insert(m_file.end(), data.begin(), data.begin() + static_cast<std::ptrdiff_t>(part));
-                m_skip -= part, data = data.subspan(part);
+                m_skip -= part;
+                data = data.subspan(part);
                 if (!m_skip && m_keep) Keep();
                 if (m_done) return false;
                 continue;
@@ -237,7 +253,10 @@ public:
             m_text.append(reinterpret_cast<const char*>(data.data()), part);
             data = data.subspan(part);
             if (m_text.size() < wanted) break;
-            if (!(m_name ? Begin() : Head())) return m_done = true, false;
+            if (!(m_name ? Begin() : Head())) {
+                m_done = true;
+                return false;
+            }
         }
         return (m_seen += whole) < kMostPayload;
     }
@@ -248,7 +267,9 @@ public:
             std::vector<std::string> names;
             for (const auto& icon : found.icons) names.push_back(icon.first);
             const std::size_t slash = app.rfind('/') + 1;
-            if (auto picture = FromIcns(found.icons.at(std::string(Choose(names, found.named, std::string_view(app).substr(slash, app.size() - slash - 4)))), size, wic)) return picture;
+            if (auto picture = FromIcns(
+                    found.icons.at(std::string(Choose(names, found.named, std::string_view(app).substr(slash, app.size() - slash - 4)))), size, wic))
+                return picture;
         }
         return std::nullopt;
     }
@@ -267,7 +288,8 @@ private:
     bool Head() {
         std::uint64_t name = 0;
         const std::string_view head(m_text);
-        if (!head.starts_with("070707") || !Octal(head.substr(59, 6), name) || !Octal(head.substr(65, 11), m_size) || !name || name > kLongestName) return false;
+        if (!head.starts_with("070707") || !Octal(head.substr(59, 6), name) || !Octal(head.substr(65, 11), m_size) || !name || name > kLongestName)
+            return false;
         m_name = static_cast<std::size_t>(name);
         m_text.clear();
         return true;
@@ -291,8 +313,10 @@ private:
         Application& app = m_apps[m_app];
         Bytes file = std::exchange(m_file, {});
         m_keep = false;
-        if (m_path.ends_with(kList)) app.listed = true, app.named = TextUnder(file, "CFBundleIconFile");
-        else app.icons[m_path.substr(m_path.rfind('/') + 1)] = std::move(file);
+        if (m_path.ends_with(kList)) {
+            app.listed = true;
+            app.named = TextUnder(file, "CFBundleIconFile");
+        } else app.icons[m_path.substr(m_path.rfind('/') + 1)] = std::move(file);
         if (app.named.empty() || Removes(m_app)) return;
         const std::string wanted = EndsWith(app.named, ".icns") ? app.named : app.named + ".icns";
         m_done = app.icons.contains(wanted);
@@ -363,19 +387,23 @@ std::optional<Picture> OfDocument(const Readable& file, IWICImagingFactory& wic)
     if (length > kMostPicture) return std::nullopt;
     Bytes table(length);
     if (!file.Read(place, table)) return std::nullopt;
-    for (const std::string_view wanted : {std::string_view("preview.jpg"), std::string_view("QuickLook/Thumbnail.jpg"), std::string_view("preview-web.jpg"), std::string_view("preview-micro.jpg")})
+    for (const std::string_view wanted :
+         {std::string_view("preview.jpg"), std::string_view("QuickLook/Thumbnail.jpg"), std::string_view("preview-web.jpg"),
+          std::string_view("preview-micro.jpg")})
         for (std::size_t at = 0; at + kEntry <= table.size() && Little<std::uint32_t>(table, at) == 0x02014B50;) {
-            const std::size_t name = Little<std::uint16_t>(table, at + 28), next = at + kEntry + name + Little<std::uint16_t>(table, at + 30) + Little<std::uint16_t>(table, at + 32);
+            const std::size_t name = Little<std::uint16_t>(table, at + 28),
+                              next = at + kEntry + name + Little<std::uint16_t>(table, at + 30) + Little<std::uint16_t>(table, at + 32);
             if (next > table.size()) break;
             const std::string_view path(reinterpret_cast<const char*>(table.data()) + at + kEntry, name);
             if (path == wanted) {
                 const std::uint16_t kind = Little<std::uint16_t>(table, at + 10);
-                const std::uint32_t packed = Little<std::uint32_t>(table, at + 20), size = Little<std::uint32_t>(table, at + 24), head = Little<std::uint32_t>(table, at + 42);
+                const std::uint32_t packed = Little<std::uint32_t>(table, at + 20), size = Little<std::uint32_t>(table, at + 24),
+                                    head = Little<std::uint32_t>(table, at + 42);
                 std::uint8_t local[kLocal];
                 if (packed > kMostPicture || size > kMostPicture || !file.Read(head, local)) return std::nullopt;
                 Bytes data(packed), plain;
                 if (!file.Read(std::uint64_t{head} + kLocal + Little<std::uint16_t>(local, 26) + Little<std::uint16_t>(local, 28), data)) return std::nullopt;
-                if (kind == 8) (void)Inflate(data, [&](View part) { return plain.insert(plain.end(), part.begin(), part.end()), plain.size() <= size; });
+                if (kind == 8) (void)Inflate(data, [&](View part) { plain.insert(plain.end(), part.begin(), part.end()); return plain.size() <= size; });
                 if (auto picture = Decode(wic, kind == 8 ? plain : data)) return picture;
             }
             at = next;

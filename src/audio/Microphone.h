@@ -23,7 +23,7 @@ public:
 private:
     HRESULT Attach(IAudioClient& client) override { return client.GetService(IID_PPV_ARGS(&m_capture)); }
     void Detach() override { m_capture.Reset(); }
-    void Empty() override { m_sound.clear(), m_silent = 0; }
+    void Empty() override { m_sound.clear(); m_silent = 0; }
     void Keep(const BYTE* sound, UINT64 frames);  // nullptr: silence
 
     Microsoft::WRL::ComPtr<IAudioCaptureClient> m_capture;

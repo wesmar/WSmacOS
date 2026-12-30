@@ -71,7 +71,9 @@ public:
     void Write(std::uint64_t at, std::string_view text) { m_changes.push_back({at, {text.begin(), text.end()}}); }
 
     // What an instruction names relative to itself: `at` is the place in the file of its last four bytes.
-    [[nodiscard]] std::uint64_t Target(std::uint64_t at) const { return AddressOf(at) + 4 + static_cast<std::uint64_t>(static_cast<std::int64_t>(m_file.Get<std::int32_t>(at))); }
+    [[nodiscard]] std::uint64_t Target(std::uint64_t at) const {
+        return AddressOf(at) + 4 + static_cast<std::uint64_t>(static_cast<std::int64_t>(m_file.Get<std::int32_t>(at)));
+    }
     [[nodiscard]] std::uint64_t AddressOf(std::uint64_t at) const {
         for (const auto& [segment, command] : m_collection.segments())
             if (at >= segment.offset && at - segment.offset < segment.fileSize) return segment.address + (at - segment.offset);
@@ -85,7 +87,8 @@ private:
         const auto part = m_file.Part(start, bytes);
         std::vector<std::uint64_t> places;
         for (std::size_t at = 0; at + code.size() <= part.size(); ++at)
-            if (std::ranges::equal(code, part.subspan(at, code.size()), [](int wanted, std::uint8_t byte) { return wanted == kAny || wanted == byte; })) places.push_back(start + at);
+            if (std::ranges::equal(code, part.subspan(at, code.size()), [](int wanted, std::uint8_t byte) { return wanted == kAny || wanted == byte; }))
+                places.push_back(start + at);
         if (count && places.size() != *count) throw Corrupt{std::format(L"its function {} is not the known one", FromUtf8(name))};
         return places;
     }
@@ -208,7 +211,8 @@ void AcceptEveryMaker(Patcher& kernel, unsigned cacheLeaf) {
     static constexpr Code kSpeedWanted{0xB9, 0x99, 0x01, 0x00, 0x00, 0x0F, 0x32}, kSpeed{0xB9, 0x98, 0x01, 0x00, 0x00, 0x0F, 0x32};
     static constexpr Code kFastStrings{0xB9, 0xA0, 0x01, 0x00, 0x00, 0x0F, 0x32, 0x83, 0xE0, 0x01};
     static constexpr Code kVersion{0x25, 0xFC, 0x00, 0x00, 0x00, 0x83, 0xF8, 0x13, 0x0F, 0x86};  // and eax, 0FCh; cmp eax, 13h; jbe panic
-    static constexpr Code kCaches{0xB8, 0x04, 0x00, 0x00, 0x00, 0x44, 0x89, 0xF1, 0x44, 0x89, 0xE2, 0x0F, 0xA2};  // mov eax, 4; mov ecx, r14d; mov edx, r12d; cpuid
+    static constexpr Code kCaches{0xB8, 0x04, 0x00, 0x00, 0x00, 0x44, 0x89,
+                                  0xF1, 0x44, 0x89, 0xE2, 0x0F, 0xA2};  // mov eax, 4; mov ecx, r14d; mov edx, r12d; cpuid
     constexpr std::size_t kRegister = 7;  // mov ecx, register; rdmsr
     kernel.Write(kernel.InFunction("_cpuid_set_info", kMaker, 1).front() + 5, {}, 8);
     kernel.Write(kernel.InFunction("_cpuid_set_info", kPlatform, 1).front(), {0x31, 0xC0, 0x31, 0xD2}, kRegister);      // xor eax, eax; xor edx, edx
@@ -217,8 +221,11 @@ void AcceptEveryMaker(Patcher& kernel, unsigned cacheLeaf) {
         for (const std::uint64_t at : kernel.InFunction("_i386_init", speed, 2)) kernel.Write(at, {0x31, 0xC0, 0x31, 0xD2}, kRegister);
     kernel.Write(kernel.InFunction("_commpage_post_ucode_update", kFastStrings, 1).front(), {0xB8, 0x01, 0x00, 0x00, 0x00}, kRegister);  // mov eax, 1
     kernel.Write(kernel.InFunction("_lapic_init", kVersion, 1).front() + 8, {}, 6);
-    kernel.Write(kernel.InFunction("_cpuid_wa_required", kCaches, 1).front() + 1,
-                 {static_cast<std::uint8_t>(cacheLeaf), static_cast<std::uint8_t>(cacheLeaf >> 8), static_cast<std::uint8_t>(cacheLeaf >> 16), static_cast<std::uint8_t>(cacheLeaf >> 24)}, 4);
+    kernel.Write(
+        kernel.InFunction("_cpuid_wa_required", kCaches, 1).front() + 1,
+        {static_cast<std::uint8_t>(cacheLeaf), static_cast<std::uint8_t>(cacheLeaf >> 8), static_cast<std::uint8_t>(cacheLeaf >> 16),
+         static_cast<std::uint8_t>(cacheLeaf >> 24)},
+        4);
 }
 
 // The kexts of Apple use such registers too. As Linux does, a register that is not there reads as zero and
@@ -249,7 +256,9 @@ void ForgiveMissingRegisters(Patcher& kernel, Room room) {
         0xE9};                                            // other: jmp kdp_i386_trap
     const auto distance = [](std::uint64_t to, std::uint64_t from) {
         const auto away = static_cast<std::uint32_t>(to - from);
-        return std::array{static_cast<std::uint8_t>(away), static_cast<std::uint8_t>(away >> 8), static_cast<std::uint8_t>(away >> 16), static_cast<std::uint8_t>(away >> 24)};
+        return std::array{
+            static_cast<std::uint8_t>(away), static_cast<std::uint8_t>(away >> 8), static_cast<std::uint8_t>(away >> 16),
+            static_cast<std::uint8_t>(away >> 24)};
     };
     const std::uint64_t here = kernel.AddressOf(room.at);
     code.append_range(distance(debugger, here + code.size() + 4));
@@ -263,8 +272,8 @@ void ForgiveMissingRegisters(Patcher& kernel, Room room) {
 // The code takes the place of a message, which nobody reads.
 void RestartAtAnyTime(Patcher& kernel, std::string& missing) {
     static constexpr Code kEnd{0x48, 0x8D, 0x05, kAny, kAny, kAny, kAny, 0x48, 0x8D, 0x3D, kAny, kAny, kAny, kAny,  // lea rax, ...; lea rdi, ...
-                               0x48, 0x0F, 0x45, 0xF8, 0x31, 0xC0, 0xE8, kAny, kAny, kAny, kAny,                    // cmovne rdi, rax; xor eax, eax; call printf
-                               0x89, 0xDF, 0x31, 0xF6, 0xE8, kAny, kAny, kAny, kAny, 0x90, 0xEB, 0xFE};             // ...; call PEHaltRestartInternal; nop; jmp $
+                               0x48, 0x0F, 0x45, 0xF8, 0x31, 0xC0, 0xE8, kAny, kAny, kAny, kAny,         // cmovne rdi, rax; xor eax, eax; call printf
+                               0x89, 0xDF, 0x31, 0xF6, 0xE8, kAny, kAny, kAny, kAny, 0x90, 0xEB, 0xFE};  // ...; call PEHaltRestartInternal; nop; jmp $
     constexpr std::uint8_t kMessage = 25, kCircle = 35, kSize = 37;
     try {
         const auto at = kernel.InFunction("_halt_all_cpus", kEnd, 1).front();

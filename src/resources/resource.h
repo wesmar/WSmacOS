@@ -57,6 +57,8 @@
 #define IDS_CHECK_OLD_DRIVER             13016
 #define IDS_CHECK_DRIVER_FAILS           13017
 #define IDS_CHECK_ARM                    13018
+#define IDS_CHECK_NETWORK                13019
+#define IDS_CHECK_SLOW_NETWORK           13020
 
 // General
 #define IDS_OK                           10003
@@ -417,5 +419,14 @@
 #define IDS_DEAF_MESSAGE                 18071
 #define IDS_BTN_END                      18072
 #define IDS_BTN_ANYWAY                   18073
+#define IDS_MI_FULL_SCREEN               18074
+#define IDS_NUMBERS_BUTTON               18075
+#define IDS_NUMBERS_HEADING              18076
+#define IDS_NUMBERS_MESSAGE              18077
+#define IDS_NUMBERS_SERIAL               18078
+#define IDS_NUMBERS_BOARD                18079
+#define IDS_NUMBERS_UUID                 18080
+#define IDS_NUMBERS_MAC                  18081
+#define IDS_NUMBERS_BAD                  18082
 
 #endif

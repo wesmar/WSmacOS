@@ -37,9 +37,15 @@ bool Gone(HRESULT hr) {
 class Media {
 public:
     Media() : m_ready(Present() && SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
-        if (m_ready && FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) CoUninitialize(), m_ready = false;
+        if (m_ready && FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
+            CoUninitialize();
+            m_ready = false;
+        }
     }
-    ~Media() { if (m_ready) MFShutdown(), CoUninitialize(); }
+    ~Media() { if (m_ready) {
+        MFShutdown();
+        CoUninitialize();
+    } }
     Media(const Media&) = delete;
     Media& operator=(const Media&) = delete;
     [[nodiscard]] explicit operator bool() const noexcept { return m_ready; }
@@ -164,7 +170,8 @@ private:
             if (SUCCEEDED(hr)) return;
             close();
             if (Gone(hr)) return;  // whoever watches the cameras sees that as well
-            if (m_log) m_log(hr == E_ACCESSDENIED ? Text::Get(IDS_LOG_CAMERA_BLOCKED) : Text::Format(IDS_LOG_CAMERA_FAILED, m_name, static_cast<unsigned long>(hr)));
+            if (m_log)
+                m_log(hr == E_ACCESSDENIED ? Text::Get(IDS_LOG_CAMERA_BLOCKED) : Text::Format(IDS_LOG_CAMERA_FAILED, m_name, static_cast<unsigned long>(hr)));
         };
         const HANDLE waits[]{m_end.get(), m_changed.get(), m_arrived.get()};
         for (;;) {
@@ -201,7 +208,10 @@ private:
             const auto offer = OfferOf(*type.Get());
             if (!offer || offer->format != order.format || offer->width != order.width || offer->height != order.height) continue;
             const UINT32 away = offer->interval > order.interval ? offer->interval - order.interval : order.interval - offer->interval;
-            if (away < distance) distance = away, best = type;
+            if (away < distance) {
+                distance = away;
+                best = type;
+            }
         }
         return best ? reader.SetCurrentMediaType(kStream, nullptr, best.Get()) : MF_E_INVALIDMEDIATYPE;
     }
@@ -239,7 +249,8 @@ std::vector<Mode> ModesOf(const std::wstring& path, HRESULT& hr) {
         for (DWORD i = 0; SUCCEEDED(camera.reader->GetNativeMediaType(kStream, i, &type)); ++i) {
             const auto offer = OfferOf(*type.Get());
             if (!offer) continue;
-            auto mode = std::ranges::find_if(modes, [&](const Mode& one) { return one.format == offer->format && one.width == offer->width && one.height == offer->height; });
+            auto mode = std::ranges::find_if(
+                modes, [&](const Mode& one) { return one.format == offer->format && one.width == offer->width && one.height == offer->height; });
             if (mode == modes.end()) {
                 if (modes.size() == kMostModes) continue;
                 mode = modes.insert(modes.end(), {offer->format, static_cast<UINT16>(offer->width), static_cast<UINT16>(offer->height), {}});
@@ -307,7 +318,8 @@ void Webcams::Look() {
         return;
     std::map<std::wstring, std::wstring> present;  // names by paths
     for (UINT32 i = 0; i < count; ++i) {
-        present.emplace(TextOf(*devices[i], MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK), TextOf(*devices[i], MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME));
+        present.emplace(
+            TextOf(*devices[i], MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK), TextOf(*devices[i], MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME));
         devices[i]->Release();
     }
     CoTaskMemFree(devices);

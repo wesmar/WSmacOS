@@ -102,6 +102,7 @@
     <ClCompile Include="src\windows\Taskbar.cpp" />
     <ClCompile Include="src\windows\Waiting.cpp" />
     <ClCompile Include="src\windows\DesktopDrops.cpp" />
+    <ClCompile Include="src\windows\DragOut.cpp" />
     <ClCompile Include="src\windows\WindowDesk.cpp" />
     <ClCompile Include="src\audio\Endpoint.cpp" />
     <ClCompile Include="src\audio\Microphone.cpp" />
@@ -206,6 +207,7 @@
     <ClCompile Include="src\gpu\Cards.cpp" />
     <ClCompile Include="src\bridges\Clipboard.cpp" />
     <ClCompile Include="src\bridges\Drive.cpp" />
+    <ClCompile Include="src\bridges\MacFiles.cpp" />
     <ClCompile Include="src\bridges\DriveLetter.cpp" />
     <ClCompile Include="src\bridges\Location.cpp" />
     <ClCompile Include="src\bridges\Notices.cpp" />
@@ -246,6 +248,7 @@
     <ClInclude Include="src\windows\Taskbar.h" />
     <ClInclude Include="src\windows\Waiting.h" />
     <ClInclude Include="src\windows\DesktopDrops.h" />
+    <ClInclude Include="src\windows\DragOut.h" />
     <ClInclude Include="src\windows\WindowDesk.h" />
     <ClInclude Include="src\gpu\GraphicsDevice.h" />
     <ClInclude Include="src\gpu\Library.h" />
@@ -353,6 +356,7 @@
     <ClInclude Include="src\gpu\Cards.h" />
     <ClInclude Include="src\bridges\Clipboard.h" />
     <ClInclude Include="src\bridges\Drive.h" />
+    <ClInclude Include="src\bridges\MacFiles.h" />
     <ClInclude Include="src\bridges\DriveLetter.h" />
     <ClInclude Include="src\bridges\Location.h" />
     <ClInclude Include="src\bridges\Notices.h" />

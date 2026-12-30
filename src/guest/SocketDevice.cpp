@@ -136,7 +136,8 @@ void SocketDevice::Dropped() {
 void SocketDevice::Work() {
     SetThreadDescription(GetCurrentThread(), L"WSmacOS sockets");
     std::string bytes;
-    for (const HANDLE events[]{m_end.get(), m_asked.get()}; WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1;) {
+    for (const HANDLE events[]{m_end.get(), m_asked.get()};
+         WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1;) {
         const auto guard = work();
         if (!running()) continue;
         bool taken = false;
@@ -156,7 +157,8 @@ void SocketDevice::Work() {
 void SocketDevice::Take(const Header& header, std::string_view bytes) {
     if (header.to != kHost || header.type != kStream) return;
     const auto found = m_streams.find(header.toPort);
-    if (found == m_streams.end() || (header.operation == kRequest ? found->second->connected : found->second->peer != header.fromPort || !found->second->connected)) {
+    if (found == m_streams.end() ||
+        (header.operation == kRequest ? found->second->connected : found->second->peer != header.fromPort || !found->second->connected)) {
         if (header.operation != kReset) Answer(header.toPort, header.fromPort, kReset, nullptr);
         return;
     }
@@ -179,7 +181,10 @@ void SocketDevice::Take(const Header& header, std::string_view bytes) {
         break;
     case kShutdown:
         if (header.flags & kNoSend) state.ended = true;
-        if (header.flags & kNoReceive) state.finish = state.finished = true, state.out.clear();
+        if (header.flags & kNoReceive) {
+            state.finish = state.finished = true;
+            state.out.clear();
+        }
         if (!state.ended || !state.finished) break;
         Answer(state.port, state.peer, kReset, &state);  // both ways are over: this ends the connection
         return Forget(found);
@@ -227,8 +232,17 @@ bool SocketDevice::Send() {
             if (!chain) return sent;
             const UINT64 space = Virtio::Length(chain->answer);
             UINT32 size = space <= sizeof(Header) ? 0 : static_cast<UINT32>(std::min<UINT64>({state->out.size(), credit, kPart, space - sizeof(Header)}));
-            const Header header{.from = kHost, .to = kMac, .fromPort = port, .toPort = state->peer, .length = size, .type = kStream, .operation = kBytes, .flags = 0,
-                                .room = kRoom, .consumed = state->taken};
+            const Header header{
+                .from = kHost,
+                .to = kMac,
+                .fromPort = port,
+                .toPort = state->peer,
+                .length = size,
+                .type = kStream,
+                .operation = kBytes,
+                .flags = 0,
+                .room = kRoom,
+                .consumed = state->taken};
             state->told = state->taken;
             const bool written = size && Virtio::Write(memory(), chain->answer, 0, &header, sizeof header) &&
                                  Virtio::Write(memory(), chain->answer, sizeof header, state->out.data(), size);

@@ -189,7 +189,8 @@ private:
             } else {
                 std::size_t which = 1;
                 if (in.Decode(m.repeat1[m_state])) which = 2 + in.Decode(m.repeat2[m_state]);
-                std::rotate(m_distance.begin(), m_distance.begin() + static_cast<std::ptrdiff_t>(which), m_distance.begin() + static_cast<std::ptrdiff_t>(which) + 1);
+                std::rotate(
+                    m_distance.begin(), m_distance.begin() + static_cast<std::ptrdiff_t>(which), m_distance.begin() + static_cast<std::ptrdiff_t>(which) + 1);
             }
             if (!length) {
                 length = m.repeatLength.Decode(in, position);

@@ -378,7 +378,8 @@ struct ClassicLink::Impl : std::enable_shared_from_this<ClassicLink::Impl> {
                 Log("sdp {:012X}: no records in Windows' cache, asking the device", address);
                 result = device.GetRfcommServicesAsync(BluetoothCacheMode::Uncached).get();
             }
-            if (result.Error() != BluetoothError::Success) Log("sdp {:012X}: Windows cannot read the services (error {})", address, static_cast<int>(result.Error()));
+            if (result.Error() != BluetoothError::Success)
+                Log("sdp {:012X}: Windows cannot read the services (error {})", address, static_cast<int>(result.Error()));
             std::uint8_t spare = 30;  // channels for records without a readable one
             for (const RfcommDeviceService& service : result.Services()) {
                 const winrt::guid id = service.ServiceId().Uuid();
@@ -408,7 +409,8 @@ struct ClassicLink::Impl : std::enable_shared_from_this<ClassicLink::Impl> {
                     record.attributes[Sdp::kProtocolDescriptorList] =
                         Seq({Seq({Sdp::UuidShort(Sdp::kUuidL2cap)}), Seq({Sdp::UuidShort(Sdp::kUuidRfcomm), Sdp::UInt8(channel)})});
                 }
-                if (!record.attributes.contains(Sdp::kBrowseGroupList)) record.attributes[Sdp::kBrowseGroupList] = Seq({Sdp::UuidShort(Sdp::kUuidPublicBrowseRoot)});
+                if (!record.attributes.contains(Sdp::kBrowseGroupList))
+                    record.attributes[Sdp::kBrowseGroupList] = Seq({Sdp::UuidShort(Sdp::kUuidPublicBrowseRoot)});
                 byChannel.emplace(channel, service);
                 Log("sdp {:012X}: service {} on channel {} ({} attributes)", address, GuidText(id), channel, record.attributes.size());
                 records.push_back(std::move(record));
@@ -482,11 +484,14 @@ struct ClassicLink::Impl : std::enable_shared_from_this<ClassicLink::Impl> {
         const int serverChannel = c.dlci >> 1;
         bool connected = false;
         try {
-            socket.ConnectAsync(service.ConnectionHostName(), service.ConnectionServiceName(), SocketProtectionLevel::BluetoothEncryptionAllowNullAuthentication).get();
+            socket
+                .ConnectAsync(service.ConnectionHostName(), service.ConnectionServiceName(), SocketProtectionLevel::BluetoothEncryptionAllowNullAuthentication)
+                .get();
             connected = true;
         } catch (const winrt::hresult_error& e) {
             if (!stop.stop_requested())
-                Log("rfcomm {:012X}: channel {} not connected: 0x{:08X} {}", address, serverChannel, static_cast<unsigned>(e.code()), winrt::to_string(e.message()));
+                Log("rfcomm {:012X}: channel {} not connected: 0x{:08X} {}", address, serverChannel, static_cast<unsigned>(e.code()),
+                    winrt::to_string(e.message()));
         }
         if (stop.stop_requested()) return;
         if (!c.session->Opened(c.dlci, connected) || !connected) {

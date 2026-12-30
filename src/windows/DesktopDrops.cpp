@@ -12,6 +12,8 @@ namespace {
 
 constexpr std::chrono::milliseconds kPatience(100);  // for the library; without a word from it the mouse was there before
 
+constexpr UINT_PTR kGiveUp = 0x57534D;  // the timer until the button comes up in macOS, see DragOut::Go
+
 std::atomic<DesktopDrops*> g_drops = nullptr;  // one window of the library in a process
 std::atomic<WNDPROC> g_before = nullptr;
 const UINT g_begin = RegisterWindowMessageW(L"WSmacOS.DesktopDrops");
@@ -30,7 +32,8 @@ std::vector<std::wstring> TakeFiles(HDROP drop) {
 
 void AcceptFiles(HWND window) {
     DragAcceptFiles(window, TRUE);
-    for (const UINT message : {static_cast<UINT>(WM_DROPFILES), static_cast<UINT>(WM_COPYDATA), 0x0049u /* WM_COPYGLOBALDATA */}) ChangeWindowMessageFilterEx(window, message, MSGFLT_ALLOW, nullptr);
+    for (const UINT message : {static_cast<UINT>(WM_DROPFILES), static_cast<UINT>(WM_COPYDATA), 0x0049u /* WM_COPYGLOBALDATA */})
+        ChangeWindowMessageFilterEx(window, message, MSGFLT_ALLOW, nullptr);
 }
 
 DesktopDrops::~DesktopDrops() { g_drops = nullptr; }  // the window keeps our procedure, which does nothing then
@@ -44,19 +47,72 @@ void DesktopDrops::Watch(HWND picture) {
     PostMessageW(picture, g_begin, 0, 0);
 }
 
-void DesktopDrops::Tell(DroppedFn dropped) {
+void DesktopDrops::Tell(DroppedFn dropped, std::function<void()> pressed) {
     const std::scoped_lock guard(m_telling);
     m_dropped = std::move(dropped);
+    m_pressed = std::move(pressed);
 }
+
+void DesktopDrops::Lead(std::shared_ptr<DragOut> out) { m_out = std::move(out); }
 
 LRESULT CALLBACK DesktopDrops::Proc(HWND window, UINT message, WPARAM first, LPARAM second) {
     DesktopDrops* const drops = g_drops;
     if (message == g_begin) {
         RevokeDragDrop(window);  // SDL takes files through OLE, which lets none through from a program with fewer rights
-        return AcceptFiles(window), 0;
+        AcceptFiles(window);
+        return 0;
     }
-    if (message == WM_DROPFILES && drops) return drops->Take(window, reinterpret_cast<HDROP>(first)), 0;
+    if (message == WM_DROPFILES && drops) {
+        drops->Take(window, reinterpret_cast<HDROP>(first));
+        return 0;
+    }
+    if (drops && drops->m_out) return drops->Press(window, message, first, second);
     return CallWindowProcW(g_before, window, message, first, second);
+}
+
+LRESULT DesktopDrops::Press(HWND window, UINT message, WPARAM first, LPARAM second) {
+    const auto usual = [&] { return CallWindowProcW(g_before, window, message, first, second); };
+    switch (message) {
+    case WM_LBUTTONDOWN: {
+        m_out->Nothing();
+        const std::scoped_lock guard(m_telling);
+        if (m_pressed) m_pressed();
+        break;
+    }
+    case WM_LBUTTONUP: m_out->Nothing(); break;
+    case WM_MOUSEMOVE:
+        if (m_leaving || (first & MK_LBUTTON && m_out->Carrying() && Leave(window))) return 0;
+        break;
+    case WM_CAPTURECHANGED:
+        if (m_leaving) return 0;  // Windows has the mouse, and macOS holds the files
+        break;
+    case WM_TIMER:
+        if (first != kGiveUp) break;
+        KillTimer(window, kGiveUp);
+        return CallWindowProcW(g_before, window, WM_LBUTTONUP, 0, m_left);
+    default: break;
+    }
+    return usual();
+}
+
+bool DesktopDrops::Leave(HWND window) {
+    const auto home = [window](HWND under) { return under == window; };
+    POINT at;
+    if (!GetCursorPos(&at) || home(WindowFromPoint(at))) return false;
+    m_leaving = true;
+    const DragOut::End end = m_out->Go(home);
+    m_leaving = false;
+    GetCursorPos(&at);
+    ScreenToClient(window, &at);
+    m_left = MAKELPARAM(at.x, at.y);
+    if (end == DragOut::End::Over) {
+        SetTimer(window, kGiveUp, DragOut::kGiveUpMs, nullptr);
+        return true;
+    }
+    CallWindowProcW(g_before, window, WM_MOUSEMOVE, MK_LBUTTON, m_left);  // macOS goes on here
+    if (end == DragOut::End::Back) SetCapture(window);
+    else CallWindowProcW(g_before, window, WM_LBUTTONUP, 0, m_left);
+    return true;
 }
 
 void DesktopDrops::Take(HWND window, HDROP drop) {

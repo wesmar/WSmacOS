@@ -24,8 +24,14 @@ struct Signer {
 
 std::optional<Signer> SignerOf(const std::filesystem::path& path, HANDLE handle) {
     WINTRUST_FILE_INFO file{.cbStruct = sizeof file, .pcwszFilePath = path.c_str(), .hFile = handle};
-    WINTRUST_DATA data{.cbStruct = sizeof data, .dwUIChoice = WTD_UI_NONE, .fdwRevocationChecks = WTD_REVOKE_NONE, .dwUnionChoice = WTD_CHOICE_FILE, .pFile = &file,
-                       .dwStateAction = WTD_STATEACTION_VERIFY, .dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL};
+    WINTRUST_DATA data{
+        .cbStruct = sizeof data,
+        .dwUIChoice = WTD_UI_NONE,
+        .fdwRevocationChecks = WTD_REVOKE_NONE,
+        .dwUnionChoice = WTD_CHOICE_FILE,
+        .pFile = &file,
+        .dwStateAction = WTD_STATEACTION_VERIFY,
+        .dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL};
     GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     const HWND nobody = static_cast<HWND>(INVALID_HANDLE_VALUE);
     const ScopeExit close([&] {

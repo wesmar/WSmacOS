@@ -79,7 +79,14 @@ public:
         try {
             const auto picture = WM::Image::PictureOf(std::make_shared<FromStream>(m_stream), std::clamp(size, kLeast, kMost), *wic.Get());
             if (!picture) return E_FAIL;  // Explorer shows the icon of the kind
-            const BITMAPINFO info{.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER), .biWidth = static_cast<LONG>(picture->width), .biHeight = -static_cast<LONG>(picture->height), .biPlanes = 1, .biBitCount = 32, .biCompression = BI_RGB}};
+            const BITMAPINFO info{
+                .bmiHeader = {
+                    .biSize = sizeof(BITMAPINFOHEADER),
+                    .biWidth = static_cast<LONG>(picture->width),
+                    .biHeight = -static_cast<LONG>(picture->height),
+                    .biPlanes = 1,
+                    .biBitCount = 32,
+                    .biCompression = BI_RGB}};
             void* pixels = nullptr;
             const HBITMAP made = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
             if (!made || !pixels) return E_OUTOFMEMORY;

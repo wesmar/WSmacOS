@@ -135,7 +135,9 @@ architectures. An ARM64 version would be a port of its own and needs people with
   The password for it is made anew at every start, and your own stays what it is
 - **One clipboard** for Windows and macOS, for text, pictures and files. Copy files in Explorer and paste them in Finder, or
   the other way round. Or drag them from Explorer into macOS: onto the desktop, the Dock, or the window of a Mac program,
-  into a letter, a page or a folder
+  into a letter, a page or a folder. It works the other way too: drag files and folders out of Finder and let them go on
+  the desktop of Windows, in Explorer or in any program that takes files
+- **Full screen** - Alt+Enter, for the desktop of macOS and for the window of a single program. The same keys lead back
 - **Apps of macOS** in a panel of the window: open them, give them a shortcut on the desktop of Windows, or drop a
   `.dmg`, `.pkg` or `.zip` there to install it. A double click on a `.dmg` or `.pkg` does the same. macOS checks who signed
   it, and you are asked when it is not trusted
@@ -186,7 +188,37 @@ architectures. An ARM64 version would be a port of its own and needs people with
 ## What does not, yet
 
 More than one display.
-FileVault cannot be turned on. iCloud, iMessage and the App Store depend on Apple and are not promised.
+FileVault cannot be turned on. iCloud, iMessage, FaceTime and the App Store depend on Apple and are not promised.
+iPhone Mirroring does not work: Apple asks for a Mac with its T2 or Apple Silicon chip, which a virtual machine does not have.
+
+**The numbers of your Mac.** Every macOS of WSmacOS gets a serial number, a number of the main board, a UUID and a network
+address of its own, made by chance on your computer. The serial numbers begin with `WSM`, so they belong to no Mac of Apple.
+iMessage and FaceTime may not be activated with them: on my laptop Apple's server took the account and refused iMessage.
+
+If you have a Mac of your own, you can give macOS its numbers instead: under **My own Mac…** in the window of the
+installation, or later, while macOS is off:
+
+```
+WSmacOS.exe identity
+WSmacOS.exe identity --serial <number> --board <number> --uuid <uuid> --mac <address>
+```
+
+The first line shows the numbers that macOS has now. A Mac with an Intel processor tells you its own in the Terminal: serial number,
+main board, UUID and network address.
+
+```
+ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformSerialNumber
+nvram 4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14:MLB
+ioreg -rd1 -p IODeviceTree -n platform | grep '"system-id" ='
+networksetup -getmacaddress en0
+```
+
+The UUID is the `system-id`, 32 digits as they stand there. The *Hardware UUID* of System Information is a different one: macOS
+computes it from the `system-id`.
+
+Please take only the numbers of a Mac that is yours. WSmacOS looks at their form and nothing else, and always presents itself as
+an iMac20,1, so it stays Apple's decision. I have not tried it with the numbers of a real Mac. Sign out of your Apple account
+before you change the UUID of an installed macOS, because macOS then takes itself for another computer.
 
 Homebrew's installer stops on every Mac without Apple Silicon, so it does here. [MacPorts](https://www.macports.org) works.
 

@@ -161,8 +161,12 @@ UINT32 SoundDevice::Obey(const Virtio::Chain& chain, UINT32& written) {
         Move();  // the buffer of Windows is full when it starts to play
         m_endpoint->Start();
         if (!m_log) break;
-        m_log(std::format(L"{}: {} Hz, {} channels, {} bits{}", records() ? L"Microphone" : L"Sound", m_format->rate, m_format->channels, m_format->bits,
-                          m_endpoint->connected() ? L"" : !m_allowed ? L"; turned off" : std::format(L"; Windows gives no device (0x{:08X})", static_cast<unsigned long>(m_endpoint->refusal()))));
+        m_log(
+            std::format(
+                L"{}: {} Hz, {} channels, {} bits{}", records() ? L"Microphone" : L"Sound", m_format->rate, m_format->channels, m_format->bits,
+                m_endpoint->connected() ? L""
+                : !m_allowed            ? L"; turned off"
+                                        : std::format(L"; Windows gives no device (0x{:08X})", static_cast<unsigned long>(m_endpoint->refusal()))));
         if (records() && m_endpoint->refusal() == E_ACCESSDENIED) m_log(Text::Get(IDS_LOG_MICROPHONE_BLOCKED));
         break;
     case kStop:
@@ -187,8 +191,11 @@ UINT32 SoundDevice::SetParameters(const Virtio::Chain& chain) {
     if (wanted.features || (wanted.format != kInt16 && wanted.format != kFloat) || (wanted.rate != k44100 && wanted.rate != k48000) || wanted.channels < 1 ||
         wanted.channels > 2)
         return kNotSupported;
-    m_format = Format{.rate = wanted.rate == k48000 ? 48000u : 44100u, .channels = wanted.channels, .bits = static_cast<UINT16>(wanted.format == kFloat ? 32 : 16),
-                      .real = wanted.format == kFloat};
+    m_format = Format{
+        .rate = wanted.rate == k48000 ? 48000u : 44100u,
+        .channels = wanted.channels,
+        .bits = static_cast<UINT16>(wanted.format == kFloat ? 32 : 16),
+        .real = wanted.format == kFloat};
     return kOk;
 }
 

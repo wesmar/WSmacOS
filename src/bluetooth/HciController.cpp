@@ -40,8 +40,8 @@ constexpr std::uint8_t kMemoryCapacityExceeded = 0x07;
 constexpr std::uint16_t kDirectConnectScanInterval = 0x0100;
 
 constexpr std::uint16_t kInquiry = 0x0401, kInquiryCancel = 0x0402, kHostCompletedPackets = 0x0C35;
-constexpr std::uint16_t kLeCreateConnection = 0x200D, kLeExtendedCreateConnection = 0x2043, kDisconnect = 0x0406, kLeReadRemoteFeatures = 0x2016, kReadRemoteVersion = 0x041D,
-                        kLeConnectionUpdate = 0x2013, kLeStartEncryption = 0x2019;
+constexpr std::uint16_t kLeCreateConnection = 0x200D, kLeExtendedCreateConnection = 0x2043, kDisconnect = 0x0406, kLeReadRemoteFeatures = 0x2016,
+                        kReadRemoteVersion = 0x041D, kLeConnectionUpdate = 0x2013, kLeStartEncryption = 0x2019;
 constexpr std::uint8_t kEvtEncryptionChange = 0x08;
 constexpr std::uint16_t kRemoteNameRequest = 0x0419, kRemoteNameRequestCancel = 0x041A;
 constexpr std::uint8_t kEvtRemoteNameRequestComplete = 0x07, kPageTimeout = 0x04;
@@ -223,15 +223,40 @@ void Controller::BuildCommandTable() {
     }
     mark(kInquiry);
     mark(kInquiryCancel);
-    for (std::uint16_t opcode : {kLeCreateConnection, kLeExtendedCreateConnection, kDisconnect, kLeReadRemoteFeatures, kReadRemoteVersion, kLeConnectionUpdate, kLeStartEncryption,
-                                 kRemoteNameRequest, kRemoteNameRequestCancel})
+    for (std::uint16_t opcode :
+         {kLeCreateConnection, kLeExtendedCreateConnection, kDisconnect, kLeReadRemoteFeatures, kReadRemoteVersion, kLeConnectionUpdate, kLeStartEncryption,
+          kRemoteNameRequest, kRemoteNameRequestCancel})
         mark(opcode);
     for (std::uint16_t opcode :
-         {kHostCompletedPackets, kCreateConnection, kCreateConnectionCancel, kLinkKeyReply, kLinkKeyNegativeReply, kPinCodeReply, kPinCodeNegativeReply, kChangePacketType,
-          kAuthenticationRequested, kSetEncryption, kReadRemoteFeatures, kReadRemoteExtendedFeatures, kReadClockOffset, kIoCapabilityReply,
-          kUserConfirmationReply, kUserConfirmationNegativeReply, kUserPasskeyReply, kUserPasskeyNegativeReply, kIoCapabilityNegativeReply,
-          kSniffMode, kExitSniffMode, kRoleDiscovery, kReadLinkPolicy, kWriteLinkPolicy, kSniffSubrating, kWriteFlushTimeout,
-          kReadSupervisionTimeout, kWriteSupervisionTimeout, kReadEncryptionKeySize})
+         {kHostCompletedPackets,
+          kCreateConnection,
+          kCreateConnectionCancel,
+          kLinkKeyReply,
+          kLinkKeyNegativeReply,
+          kPinCodeReply,
+          kPinCodeNegativeReply,
+          kChangePacketType,
+          kAuthenticationRequested,
+          kSetEncryption,
+          kReadRemoteFeatures,
+          kReadRemoteExtendedFeatures,
+          kReadClockOffset,
+          kIoCapabilityReply,
+          kUserConfirmationReply,
+          kUserConfirmationNegativeReply,
+          kUserPasskeyReply,
+          kUserPasskeyNegativeReply,
+          kIoCapabilityNegativeReply,
+          kSniffMode,
+          kExitSniffMode,
+          kRoleDiscovery,
+          kReadLinkPolicy,
+          kWriteLinkPolicy,
+          kSniffSubrating,
+          kWriteFlushTimeout,
+          kReadSupervisionTimeout,
+          kWriteSupervisionTimeout,
+          kReadEncryptionKeySize})
         mark(opcode);
 }
 
@@ -409,7 +434,8 @@ bool Controller::OnConnectionCommand(std::uint16_t opcode, std::span<const std::
     case kLeConnectionUpdate: {
         // Windows chooses the connection parameters with the device; report the request as done.
         Reader r(params);
-        const std::uint16_t handle = static_cast<std::uint16_t>(r.u16() & 0x0FFF), minInterval = r.u16(), maxInterval = r.u16(), latency = r.u16(), timeout = r.u16();
+        const std::uint16_t handle = static_cast<std::uint16_t>(r.u16() & 0x0FFF), minInterval = r.u16(), maxInterval = r.u16(), latency = r.u16(),
+                            timeout = r.u16();
         (void)minInterval;
         if (!HasLink(handle)) {
             CommandStatus(opcode, kUnknownConnection);
@@ -826,7 +852,12 @@ bool Controller::OnClassicCommand(std::uint16_t opcode, std::span<const std::uin
         answer.u16(handle);
         if (known) answer.raw(extra);
         Bytes event;
-        event.u8(Hci::kEvtCommandComplete).u8(static_cast<std::uint8_t>(4 + answer.size())).u8(1).u16(opcode).u8(known ? Hci::kSuccess : kUnknownConnection).raw(answer.data());
+        event.u8(Hci::kEvtCommandComplete)
+            .u8(static_cast<std::uint8_t>(4 + answer.size()))
+            .u8(1)
+            .u16(opcode)
+            .u8(known ? Hci::kSuccess : kUnknownConnection)
+            .raw(answer.data());
         m_send(Hci::PacketType::Event, event.take());
         return true;
     };

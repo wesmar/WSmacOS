@@ -59,9 +59,13 @@ private:
         text.reserve(raw.size());
         for (std::size_t i = 0; i < raw.size(); ++i) {
             constexpr std::pair<std::string_view, char> kEscapes[]{{"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''}};
-            const auto escape = raw[i] == '&' ? std::ranges::find_if(kEscapes, [&](const auto& e) { return raw.substr(i).starts_with(e.first); }) : std::end(kEscapes);
+            const auto escape = raw[i] == '&' ? std::ranges::find_if(kEscapes, [&](const auto& e) { return raw.substr(i).starts_with(e.first); })
+                                              : std::end(kEscapes);
             if (escape == std::end(kEscapes)) text += raw[i];
-            else text += escape->second, i += escape->first.size() - 1;
+            else {
+                text += escape->second;
+                i += escape->first.size() - 1;
+            }
         }
         return text;
     }

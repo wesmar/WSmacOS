@@ -31,20 +31,15 @@ constexpr int kTries = 20;                      // other programs have the clipb
 constexpr DWORD kTryMs = 10;
 constexpr UINT kSettleMs = 150;  // from the last change of the clipboard
 constexpr UINT kMostFiles = 5000;
-constexpr int kAtOnceKb = 256 << 10;    // files of macOS up to this come before anybody wants them
-constexpr std::uint32_t kTooLarge = 3;  // clipfiles.sh
-constexpr std::uint64_t kFolders = 3;   // kept: a program of Windows may still copy out of the ones before
 
 // Nobody is logged in: there is no clipboard yet.
 constexpr wchar_t kHelper[] =
     LR"(u=$(stat -f %u /dev/console); [ "$u" -ge 500 ] && [ -x /usr/bin/osascript ] || exit 1; exec launchctl asuser "$u" sudo -u "#$u" /usr/bin/osascript -l JavaScript -e "$1")";
 
-constexpr wchar_t kAsPerson[] = LR"(u=$(stat -f %u /dev/console); [ "$u" -ge 500 ] || exit 1; exec launchctl asuser "$u" sudo -u "#$u" /bin/sh -c "$@")";
-
 const UINT g_png = RegisterClipboardFormatW(L"PNG"), g_effect = RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
 // What Windows and password managers agreed on for contents that nobody keeps.
-const UINT g_exclude = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing"), g_history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"),
-           g_cloud = RegisterClipboardFormatW(L"CanUploadToCloudClipboard");
+const UINT g_exclude = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing"),
+           g_history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"), g_cloud = RegisterClipboardFormatW(L"CanUploadToCloudClipboard");
 
 thread_local Clipboard* t_clipboard = nullptr;  // of the thread that hears the window and the hook
 
@@ -69,7 +64,9 @@ public:
     ~Locked() { if (m_bytes) GlobalUnlock(m_memory); }
     Locked(const Locked&) = delete;
     Locked& operator=(const Locked&) = delete;
-    [[nodiscard]] std::span<const std::byte> bytes() const { return m_bytes ? std::span(static_cast<const std::byte*>(m_bytes), GlobalSize(m_memory)) : std::span<const std::byte>(); }
+    [[nodiscard]] std::span<const std::byte> bytes() const {
+        return m_bytes ? std::span(static_cast<const std::byte*>(m_bytes), GlobalSize(m_memory)) : std::span<const std::byte>();
+    }
 
 private:
     HGLOBAL m_memory;
@@ -104,10 +101,11 @@ std::string PngOf(HBITMAP bitmap) {
     STATSTG facts{};
     if (!factory || !bitmap || FAILED(factory->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, picture.GetAddressOf())) ||
         FAILED(WICConvertBitmapSource(GUID_WICPixelFormat24bppBGR, picture.Get(), pixels.GetAddressOf())) ||
-        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, stream.GetAddressOf())) || FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.GetAddressOf())) ||
-        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) || FAILED(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr)) || FAILED(frame->Initialize(nullptr)) ||
-        FAILED(frame->WriteSource(pixels.Get(), nullptr)) || FAILED(frame->Commit()) || FAILED(encoder->Commit()) || FAILED(stream->Stat(&facts, STATFLAG_NONAME)) ||
-        FAILED(GetHGlobalFromStream(stream.Get(), &memory)))
+        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, stream.GetAddressOf())) ||
+        FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.GetAddressOf())) ||
+        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) || FAILED(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr)) ||
+        FAILED(frame->Initialize(nullptr)) || FAILED(frame->WriteSource(pixels.Get(), nullptr)) || FAILED(frame->Commit()) || FAILED(encoder->Commit()) ||
+        FAILED(stream->Stat(&facts, STATFLAG_NONAME)) || FAILED(GetHGlobalFromStream(stream.Get(), &memory)))
         return {};
     std::string png(static_cast<const char*>(GlobalLock(memory)), static_cast<std::size_t>(facts.cbSize.QuadPart));
     GlobalUnlock(memory);
@@ -122,10 +120,12 @@ std::vector<std::byte> BitmapOf(std::string& png) {
     ComPtr<IWICBitmapFrameDecode> frame;
     ComPtr<IWICBitmapSource> pixels;
     UINT width = 0, height = 0;
-    if (!factory || FAILED(factory->CreateStream(stream.GetAddressOf())) || FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(png.data()), static_cast<DWORD>(png.size()))) ||
-        FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf())) || FAILED(decoder->GetFrame(0, frame.GetAddressOf())) ||
-        FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGRA, frame.Get(), pixels.GetAddressOf())) || FAILED(pixels->GetSize(&width, &height)) || !width || !height ||
-        std::uint64_t{width} * height > std::uint64_t{kMostBytes} * 4)
+    if (!factory || FAILED(factory->CreateStream(stream.GetAddressOf())) ||
+        FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(png.data()), static_cast<DWORD>(png.size()))) ||
+        FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf())) ||
+        FAILED(decoder->GetFrame(0, frame.GetAddressOf())) ||
+        FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGRA, frame.Get(), pixels.GetAddressOf())) || FAILED(pixels->GetSize(&width, &height)) ||
+        !width || !height || std::uint64_t{width} * height > std::uint64_t{kMostBytes} * 4)
         return {};
     const UINT row = width * 4, size = row * height;
     BITMAPV5HEADER header{};
@@ -146,8 +146,10 @@ std::vector<std::byte> BitmapOf(std::string& png) {
     std::ranges::copy(std::as_bytes(std::span(&header, 1)), bitmap.begin());
     if (FAILED(pixels->CopyPixels(nullptr, row, size, reinterpret_cast<BYTE*>(bitmap.data() + sizeof header)))) return {};
     for (UINT top = 0, bottom = height - 1; top < bottom; ++top, --bottom)
-        std::swap_ranges(bitmap.begin() + static_cast<std::ptrdiff_t>(sizeof header + std::size_t{top} * row), bitmap.begin() + static_cast<std::ptrdiff_t>(sizeof header + std::size_t{top + 1} * row),
-                         bitmap.begin() + static_cast<std::ptrdiff_t>(sizeof header + std::size_t{bottom} * row));
+        std::swap_ranges(
+            bitmap.begin() + static_cast<std::ptrdiff_t>(sizeof header + std::size_t{top} * row),
+            bitmap.begin() + static_cast<std::ptrdiff_t>(sizeof header + std::size_t{top + 1} * row),
+            bitmap.begin() + static_cast<std::ptrdiff_t>(sizeof header + std::size_t{bottom} * row));
     return bitmap;
 }
 
@@ -155,7 +157,9 @@ std::string FromBase64(const std::wstring& text) {
     DWORD size = 0;
     if (text.empty() || !CryptStringToBinaryW(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, nullptr, &size, nullptr, nullptr)) return {};
     std::string bytes(size, '\0');
-    if (!CryptStringToBinaryW(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, reinterpret_cast<BYTE*>(bytes.data()), &size, nullptr, nullptr)) return {};
+    if (!CryptStringToBinaryW(
+            text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, reinterpret_cast<BYTE*>(bytes.data()), &size, nullptr, nullptr))
+        return {};
     bytes.resize(size);
     return bytes;
 }
@@ -244,7 +248,8 @@ bool Here(HWND window) {
 DWORD WaitForAny(std::span<const HANDLE> events, DWORD timeout) {
     for (const ULONGLONG begin = GetTickCount64();;) {
         const ULONGLONG spent = GetTickCount64() - begin;
-        const DWORD event = MsgWaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, spent >= timeout ? 0 : timeout - static_cast<DWORD>(spent), QS_SENDMESSAGE);
+        const DWORD event = MsgWaitForMultipleObjects(
+            static_cast<DWORD>(events.size()), events.data(), FALSE, spent >= timeout ? 0 : timeout - static_cast<DWORD>(spent), QS_SENDMESSAGE);
         if (event != WAIT_OBJECT_0 + events.size()) return event;
         MSG message;
         PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
@@ -275,7 +280,10 @@ LRESULT CALLBACK Clipboard::Heard(HWND window, UINT message, WPARAM first, LPARA
         KillTimer(window, 1);
         if (t_clipboard) t_clipboard->ToMac();
     }
-    if (message == WM_RENDERFORMAT && first == CF_HDROP && t_clipboard) return t_clipboard->Render(), 0;
+    if (message == WM_RENDERFORMAT && first == CF_HDROP && t_clipboard) {
+        t_clipboard->Render();
+        return 0;
+    }
     if (message == WM_RENDERALLFORMATS && t_clipboard) {  // this window goes, what is on the clipboard stays
         if (const Opened clipboard(window); clipboard && GetClipboardOwner() == window) t_clipboard->Render();
         return 0;
@@ -295,10 +303,13 @@ void Clipboard::Work() {
     AddClipboardFormatListener(m_window);
     static thread_local bool t_here;
     t_here = Here(GetForegroundWindow());
-    const HWINEVENTHOOK hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, [](HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD) {
-        const bool here = Here(window);
-        if (here != std::exchange(t_here, here) && t_clipboard) t_clipboard->Turned(here);
-    }, 0, 0, WINEVENT_OUTOFCONTEXT);
+    const HWINEVENTHOOK hook = SetWinEventHook(
+        EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+        [](HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD) {
+            const bool here = Here(window);
+            if (here != std::exchange(t_here, here) && t_clipboard) t_clipboard->Turned(here);
+        },
+        0, 0, WINEVENT_OUTOFCONTEXT);
 
     for (bool listens = false;;) {
         const HANDLE events[]{m_end.get(), listens ? m_agent.silent() : m_agent.listening(), m_login ? m_login->out().readable() : nullptr};
@@ -307,10 +318,12 @@ void Clipboard::Work() {
         if (event == WAIT_OBJECT_0 + 1) {  // macOS started, or ended
             m_login.reset();
             m_helper.reset();
-            m_copier.reset();
+            m_macFiles.Stop();
             listens = !listens;
             if (listens)
-                if (auto login = Guest::Process::Start(m_agent, m_sockets, {.words = {L"/bin/sh", L"-c", Guest::kUntilDesktop + std::wstring(L"echo")}, .environment = {}, .terminal = {}})) m_login.emplace(std::move(*login));
+                if (auto login = Guest::Process::Start(
+                        m_agent, m_sockets, {.words = {L"/bin/sh", L"-c", Guest::kUntilDesktop + std::wstring(L"echo")}, .environment = {}, .terminal = {}}))
+                    m_login.emplace(std::move(*login));
         } else if (m_login && event == WAIT_OBJECT_0 + 2) {
             m_login.reset();
             LoggedIn();
@@ -323,8 +336,7 @@ void Clipboard::Work() {
     const bool wanted = GetClipboardOwner() == m_window;  // then they may still be pasted, until macOS starts again
     DestroyWindow(m_window);
     t_clipboard = nullptr;
-    std::error_code ignored;
-    if (!wanted) std::filesystem::remove_all(m_files.room, ignored);
+    if (!wanted) m_macFiles.Remove();
 }
 
 void Clipboard::Turned(bool here) { here ? ToMac() : ToWindows(); }
@@ -346,7 +358,10 @@ void Clipboard::Tell(std::wstring_view what) const {
     DWORD size = MAX_PATH;
     const KernelHandle process(id ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id) : nullptr);
     if (process) QueryFullProcessImageNameW(process.get(), 0, path, &size);
-    m_log(std::format(L"clipboard: {}; {} {}", what, open ? L"open in" : L"last used by", *path ? std::filesystem::path(path).filename().wstring() : L"an unknown program"));
+    m_log(
+        std::format(
+            L"clipboard: {}; {} {}", what, open ? L"open in" : L"last used by",
+            *path ? std::filesystem::path(path).filename().wstring() : L"an unknown program"));
 }
 
 void Clipboard::ToMac() {
@@ -356,8 +371,8 @@ void Clipboard::ToMac() {
     const auto copied = Take(m_window);
     if (!copied) return Tell(L"Windows did not let us read it");
     Json::Array places;
-    if (!copied->files.empty() && m_files.offer)
-        for (std::wstring& place : m_files.offer(copied->files)) places.emplace_back(std::move(place));
+    if (!copied->files.empty() && m_offer)
+        for (std::wstring& place : m_offer(copied->files)) places.emplace_back(std::move(place));
     if (copied->text || !copied->png.empty() || !places.empty()) {
         Json::Object question;
         if (!places.empty()) question[L"files"] = std::move(places);
@@ -378,12 +393,13 @@ void Clipboard::ToWindows() {
     if (!answer) return Tell(L"macOS did not answer");
     const std::uint64_t count = (*answer)[L"count"].UInt().value_or(0);
     if (count == m_theirs) return;
-    Copied copied{.text = (*answer)[L"text"].String(), .png = FromBase64((*answer).StringOr(L"png")), .files = {}, .secret = (*answer)[L"secret"].Bool().value_or(false)};
-    if (const Json::Value& files = (*answer)[L"files"]; files.IsArray() && !m_files.roomInMac.empty()) {
-        m_copied.clear();
+    Copied copied{
+        .text = (*answer)[L"text"].String(), .png = FromBase64((*answer).StringOr(L"png")), .files = {}, .secret = (*answer)[L"secret"].Bool().value_or(false)};
+    if (const Json::Value& files = (*answer)[L"files"]; files.IsArray() && m_macFiles.possible()) {
         for (const Json::Value& file : files.Items())
-            if (const auto path = file.String()) (m_copied += ToUtf8(copied.files.emplace_back(*path))) += '\0';
-        if (!m_copied.empty()) Fetch(false);
+            if (const auto path = file.String()) copied.files.push_back(*path);
+        m_macFiles.Take(copied.files);
+        m_macFiles.Copy(false);
     }
     if (copied.text || !copied.png.empty() || !copied.files.empty()) {
         const Given given = Give(m_window, copied, before);
@@ -398,85 +414,38 @@ void Clipboard::ToWindows() {
     m_theirs = count;
 }
 
-// Into a folder of its own each time.
-void Clipboard::Fetch(bool all) {
-    std::error_code ignored;
-    if (!all) {
-        m_copier.reset();
-        ++m_folder;
-        if (m_folder > kFolders) std::filesystem::remove_all(m_files.room / std::to_wstring(m_folder - kFolders), ignored);
-    }
-    std::vector<std::wstring> words{L"/bin/sh", L"-c", kAsPerson, L"sh", FromUtf8(EmbeddedText(IDR_CLIPFILES)), L"clipfiles", std::format(L"{}/{}", m_files.roomInMac, m_folder), std::to_wstring(all ? 0 : kAtOnceKb)};
-    auto process = Guest::Process::Start(m_agent, m_sockets, {.words = std::move(words), .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, .terminal = {}});
-    m_copier.reset();
-    if (!process) return;
-    process->in().Write(m_copied);
-    process->in().Finish();
-    m_copier.emplace(std::move(*process));
-}
-
-// What has come of them.
-std::vector<std::wstring> Clipboard::Fetched() {
-    std::vector<std::wstring> files;
-    std::error_code ignored;
-    if (m_folder)
-        for (const auto& item : std::filesystem::directory_iterator(m_files.room / std::to_wstring(m_folder), ignored)) files.push_back(item.path().wstring());
-    std::ranges::sort(files);
-    return files;
-}
-
-std::vector<std::wstring> Clipboard::InPlace() const {
-    std::vector<std::wstring> files;
-    for (std::string_view rest = m_copied; m_files.find && !rest.empty(); rest.remove_prefix(rest.find('\0') + 1)) {
-        std::wstring place = m_files.find(FromUtf8(rest.substr(0, rest.find('\0'))));
-        if (place.empty()) return {};
-        files.push_back(std::move(place));
-    }
-    return files;
-}
-
 // The program that wants them waits meanwhile.
 void Clipboard::Render() {
     if (std::exchange(m_rendering, true)) return;
     const ScopeExit done([this] { m_rendering = false; });
-    const auto finished = [&]() -> std::optional<std::uint32_t> {
-        if (!m_copier) return std::nullopt;
-        const HANDLE events[]{m_copier->out().readable(), m_end.get()};
-        do
-            if (WaitForAny(events, INFINITE) != WAIT_OBJECT_0) return std::nullopt;
-        while (m_copier->out().Read());
-        const auto code = m_copier->ExitCode();
-        return code ? std::optional(*code) : std::nullopt;
+    const auto wait = [this](HANDLE event) {
+        const HANDLE events[]{event, m_end.get()};
+        return WaitForAny(events, INFINITE) == WAIT_OBJECT_0;
     };
     std::vector<std::wstring> files;
-    if (!m_copied.empty()) {  // otherwise they are there already
-        auto code = finished();
-        if (code == kTooLarge) {
-            files = InPlace();
-            if (files.empty()) Fetch(true), code = finished();
-            else code = 0;
+    if (!m_macFiles.files().empty()) {  // otherwise they are there already
+        auto came = m_macFiles.Wait(wait);
+        if (came == MacFiles::Came::TooMuch) {
+            files = m_macFiles.InPlace();
+            if (files.empty()) {
+                m_macFiles.Copy(true);
+                came = m_macFiles.Wait(wait);
+            } else came = MacFiles::Came::All;
         }
-        m_copier.reset();
-        if (!code) return;  // macOS turned off meanwhile
-        m_copied.clear();
-        if (*code) Tell(L"some files of macOS could not be read");
+        if (came == MacFiles::Came::None) return;
+        m_macFiles.Forget();
+        if (came == MacFiles::Came::Some) Tell(L"some files of macOS could not be read");
     }
-    if (files.empty()) files = Fetched();
-    std::wstring names;
-    for (const std::wstring& file : files) (names += file) += L'\0';
-    if (names.empty()) return;
-    names += L'\0';
-    const DROPFILES head{.pFiles = sizeof head, .fWide = TRUE};
-    std::vector<std::byte> list(sizeof head + names.size() * sizeof(wchar_t));
-    std::memcpy(list.data(), &head, sizeof head);
-    std::memcpy(list.data() + sizeof head, names.data(), names.size() * sizeof(wchar_t));
-    (void)Put(CF_HDROP, list);
+    if (files.empty()) files = m_macFiles.Copies();
+    if (!files.empty()) (void)Put(CF_HDROP, DropList(files));
 }
 
 bool Clipboard::Begin() {
     m_heard.clear();
     if (WaitForSingleObject(m_agent.listening(), 0) != WAIT_OBJECT_0) return false;
-    auto process = Guest::Process::Start(m_agent, m_sockets, {.words = {L"/bin/sh", L"-c", kHelper, L"sh", FromUtf8(EmbeddedText(IDR_CLIPBOARD))}, .environment = {L"LANG=en_US.UTF-8"}, .terminal = {}});
+    auto process = Guest::Process::Start(
+        m_agent, m_sockets,
+        {.words = {L"/bin/sh", L"-c", kHelper, L"sh", FromUtf8(EmbeddedText(IDR_CLIPBOARD))}, .environment = {L"LANG=en_US.UTF-8"}, .terminal = {}});
     if (!process) return false;
     m_helper.emplace(std::move(*process));
     return true;

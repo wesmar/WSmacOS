@@ -72,7 +72,9 @@ UINT64 IdOf(const FileFacts& facts, const std::wstring& path) {
 std::wstring StreamPath(const std::wstring& path, const std::wstring& name) { return path + L':' + name + L":$DATA"; }
 
 // A shared folder itself. Without the \ at the end, that of a whole drive would be the device, not its first directory.
-std::wstring TopOf(const std::wstring& folder) { return folder.ends_with(L':') || (folder.ends_with(L'}') && folder.rfind(L'\\') == 3) ? folder + L'\\' : folder; }
+std::wstring TopOf(const std::wstring& folder) {
+    return folder.ends_with(L':') || (folder.ends_with(L'}') && folder.rfind(L'\\') == 3) ? folder + L'\\' : folder;
+}
 
 }  // namespace
 
@@ -104,17 +106,24 @@ unexpected<int> FolderServer::Windows() { return unexpected(ToGuestError(GetLast
 FolderServer::FolderServer(std::vector<Folder> folders) { Change(folders); }
 
 bool FolderServer::Told(const Folder& folder, const std::wstring& name) {
-    return folder.only.empty() || std::ranges::any_of(folder.only, [&](const std::wstring& one) { return CompareStringOrdinal(one.c_str(), -1, name.c_str(), -1, TRUE) == CSTR_EQUAL; });
+    return folder.only.empty() || std::ranges::any_of(folder.only, [&](const std::wstring& one) {
+               return CompareStringOrdinal(one.c_str(), -1, name.c_str(), -1, TRUE) == CSTR_EQUAL;
+           });
 }
 
 void FolderServer::Add(const Folder& folder) {
     DWORD serial = 0, can = 0;
-    if (const FileHandle handle = OpenFileAt(TopOf(folder.path), FILE_READ_ATTRIBUTES)) GetVolumeInformationByHandleW(handle.get(), nullptr, 0, &serial, nullptr, &can, nullptr, 0);
+    if (const FileHandle handle = OpenFileAt(TopOf(folder.path), FILE_READ_ATTRIBUTES))
+        GetVolumeInformationByHandleW(handle.get(), nullptr, 0, &serial, nullptr, &can, nullptr, 0);
     const bool here = !folder.path.starts_with(LR"(\\?\UNC\)");
     // macOS knows a file again by its number. What was offered twice has to be two folders for it: each shows other files.
     const UINT64 own = folder.unlisted ? UINT64{m_folders.size() + 1} << 32 : 0;
-    m_disks.push_back({.mixed = (serial + own) * 0x9E37'79B9'7F4A'7C15ull, .lasting = here && can & FILE_SUPPORTS_OPEN_BY_FILE_ID, .leaving = (can & FILE_SUPPORTS_POSIX_UNLINK_RENAME) != 0, .modes = here && can & FILE_SUPPORTS_EXTENDED_ATTRIBUTES,
-                       .streams = (can & FILE_NAMED_STREAMS) != 0});
+    m_disks.push_back(
+        {.mixed = (serial + own) * 0x9E37'79B9'7F4A'7C15ull,
+         .lasting = here && can & FILE_SUPPORTS_OPEN_BY_FILE_ID,
+         .leaving = (can & FILE_SUPPORTS_POSIX_UNLINK_RENAME) != 0,
+         .modes = here && can & FILE_SUPPORTS_EXTENDED_ATTRIBUTES,
+         .streams = (can & FILE_NAMED_STREAMS) != 0});
     m_folders.push_back(folder);
 }
 
@@ -123,7 +132,8 @@ void FolderServer::Change(const std::vector<Folder>& folders) {
     const std::unique_lock alone(m_handles);
     m_changed = static_cast<UINT64>(Now().QuadPart);
     const auto same = [](const Folder& one, const Folder& other) {
-        return CompareStringOrdinal(one.path.c_str(), -1, other.path.c_str(), -1, TRUE) == CSTR_EQUAL && one.unlisted == other.unlisted && (!one.unlisted || one.name == other.name);
+        return CompareStringOrdinal(one.path.c_str(), -1, other.path.c_str(), -1, TRUE) == CSTR_EQUAL && one.unlisted == other.unlisted &&
+               (!one.unlisted || one.name == other.name);
     };
     for (Folder& old : m_folders) {
         const auto now = std::ranges::find_if(folders, [&](const Folder& folder) { return same(folder, old); });
@@ -167,7 +177,8 @@ UINT32 FolderServer::Answer(std::span<const BYTE> request, std::span<BYTE> answe
             answered = unexpected(Fuse::kNoMemory);
         }
     }
-    const Fuse::AnswerHeader back{.length = static_cast<UINT32>(sizeof back) + answered.value_or(0), .error = answered ? 0 : -answered.error(), .unique = header.unique};
+    const Fuse::AnswerHeader back{
+        .length = static_cast<UINT32>(sizeof back) + answered.value_or(0), .error = answered ? 0 : -answered.error(), .unique = header.unique};
     std::memcpy(answer.data(), &back, sizeof back);
     return back.length;
 }
@@ -307,13 +318,23 @@ std::optional<UINT64> FolderServer::OpenAgain(UINT64 node, const Place& place, b
 }
 
 FolderServer::Answered FolderServer::GiveEntry(Call& call, UINT64 parent, const Place& place, const FileFacts& facts, UINT32 at) {
-    Fuse::Entry entry{.node = 0, .generation = 0, .entryValid = Valid(), .attributesValid = Valid(), .entryValidNs = 0, .attributesValidNs = 0, .attributes = Describe(call.header, place, facts, 0)};
+    Fuse::Entry entry{
+        .node = 0,
+        .generation = 0,
+        .entryValid = Valid(),
+        .attributesValid = Valid(),
+        .entryValidNs = 0,
+        .attributesValidNs = 0,
+        .attributes = Describe(call.header, place, facts, 0)};
     if (call.out.size() < at + sizeof entry) return unexpected(Fuse::kInvalid);
     const Key key{place.folder, IdOf(facts, place.path)};
     {
         const std::scoped_lock guard(m_lock);
         auto [known, added] = m_numbers.try_emplace(key, m_nextNode);
-        if (!added && !m_disks[place.folder].lasting && m_nodes.at(known->second).gone) known->second = m_nextNode, added = true;  // the number of a removed file
+        if (!added && !m_disks[place.folder].lasting && m_nodes.at(known->second).gone) {  // the number of a removed file
+            known->second = m_nextNode;
+            added = true;
+        }
         entry.node = known->second;
         if (added) {
             ++m_nextNode;
@@ -459,7 +480,9 @@ FileHandle FolderServer::OpenLike(const File& file, const std::wstring& path) {
     if (handle || GetLastError() != ERROR_ACCESS_DENIED) return handle;
     // Made read-only after it was opened: who has it open may go on.
     const DWORD attributes = GetFileAttributesW(path.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) || !SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY)) return handle;
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) ||
+        !SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY))
+        return handle;
     handle = OpenFileAt(path, file.access, OPEN_EXISTING, file.flags);
     SetFileAttributesW(path.c_str(), attributes);
     return handle;
@@ -550,7 +573,8 @@ std::expected<FolderServer::Found, int> FolderServer::FactsOf(UINT64 node, const
     }
     // By its name if it has one: for WSL, an open file is still the one that has its first name now.
     if (!known.path.empty())
-        if (const auto facts = Examine(known.path); facts && IdOf(*facts, known.path) == known.id) return Found{.facts = *facts, .place = std::move(known), .named = false};
+        if (const auto facts = Examine(known.path); facts && IdOf(*facts, known.path) == known.id)
+            return Found{.facts = *facts, .place = std::move(known), .named = false};
     for (const UINT64 number : open)
         if (const auto file = FindFile(number); file && file->handle)
             if (const auto facts = Examine(file->handle.get())) return Found{.facts = *facts, .place = std::move(known), .named = false};
@@ -629,10 +653,20 @@ Fuse::Attributes FolderServer::Describe(const Fuse::RequestHeader& header, const
     UINT32 mode = 0777;
     if (type != Fuse::kLinkType) {
         mode = facts.mode ? *facts.mode & kPermissions : UsualMode(place.folder, type == Fuse::kDirectoryType);
-        if ((m_folders[place.folder].readOnly && m_folders[place.folder].only.empty()) || (type == Fuse::kFileType && facts.attributes & FILE_ATTRIBUTE_READONLY)) mode &= ~kWritable;
+        if ((m_folders[place.folder].readOnly && m_folders[place.folder].only.empty()) ||
+            (type == Fuse::kFileType && facts.attributes & FILE_ATTRIBUTE_READONLY))
+            mode &= ~kWritable;
     }
-    Fuse::Attributes attributes{.number = NumberOf(place.folder, place.id ? place.id : IdOf(facts, place.path)), .size = facts.size, .blocks = facts.allocated / 512, .mode = type << 12 | mode, .links = facts.links,
-                                .user = header.user, .group = header.group, .device = (changes & kChanges) | (facts.id ? kNumbered : 0) | (m_disks[place.folder].lasting ? 0 : kReused), .blockSize = kBlock};
+    Fuse::Attributes attributes{
+        .number = NumberOf(place.folder, place.id ? place.id : IdOf(facts, place.path)),
+        .size = facts.size,
+        .blocks = facts.allocated / 512,
+        .mode = type << 12 | mode,
+        .links = facts.links,
+        .user = header.user,
+        .group = header.group,
+        .device = (changes & kChanges) | (facts.id ? kNumbered : 0) | (m_disks[place.folder].lasting ? 0 : kReused),
+        .blockSize = kBlock};
     if (type == Fuse::kLinkType)
         if (const auto target = ReadLink(place.path, m_folders[place.folder].path)) attributes.size = target->size();
     SetTime(facts.accessed, attributes.accessed, attributes.accessedNs);
@@ -642,7 +676,8 @@ Fuse::Attributes FolderServer::Describe(const Fuse::RequestHeader& header, const
 }
 
 Fuse::Attributes FolderServer::DescribeRoot(const Fuse::RequestHeader& header) const {
-    Fuse::Attributes attributes{.number = Fuse::kRoot, .mode = Fuse::kDirectoryType << 12 | 0555, .links = 2, .user = header.user, .group = header.group, .blockSize = kBlock};
+    Fuse::Attributes attributes{
+        .number = Fuse::kRoot, .mode = Fuse::kDirectoryType << 12 | 0555, .links = 2, .user = header.user, .group = header.group, .blockSize = kBlock};
     SetTime(m_changed, attributes.accessed, attributes.accessedNs);
     SetTime(m_changed, attributes.modified, attributes.modifiedNs);
     SetTime(m_changed, attributes.changed, attributes.changedNs);
@@ -654,13 +689,33 @@ FolderServer::Answered FolderServer::Init(Call& call) {
     if (!call.Take(wanted) || wanted.major < Fuse::kMajor) return unexpected(Fuse::kInvalid);
     m_watched = false;
     Reset();
-    return Give(call, Fuse::InitAnswer{.major = Fuse::kMajor, .minor = std::min(wanted.minor, Fuse::kMinor), .readAhead = wanted.readAhead, .flags = 0, .background = 64, .congestion = 48,
-                                       .mostWritten = kMostData, .timeStep = 100, .mostPages = kMostData / kBlock, .alignment = 0, .flags2 = 0, .unused = {}});
+    return Give(
+        call, Fuse::InitAnswer{
+                  .major = Fuse::kMajor,
+                  .minor = std::min(wanted.minor, Fuse::kMinor),
+                  .readAhead = wanted.readAhead,
+                  .flags = 0,
+                  .background = 64,
+                  .congestion = 48,
+                  .mostWritten = kMostData,
+                  .timeStep = 100,
+                  .mostPages = kMostData / kBlock,
+                  .alignment = 0,
+                  .flags2 = 0,
+                  .unused = {}});
 }
 
 FolderServer::Answered FolderServer::LookupNode(Call& call, UINT64 node) {
     if (node == Fuse::kRoot)
-        return Give(call, Fuse::Entry{.node = node, .generation = 0, .entryValid = Valid(), .attributesValid = Valid(), .entryValidNs = 0, .attributesValidNs = 0, .attributes = DescribeRoot(call.header)});
+        return Give(
+            call, Fuse::Entry{
+                      .node = node,
+                      .generation = 0,
+                      .entryValid = Valid(),
+                      .attributesValid = Valid(),
+                      .entryValidNs = 0,
+                      .attributesValidNs = 0,
+                      .attributes = DescribeRoot(call.header)});
     const std::shared_lock still(m_moving);
     const Placed place = Locate(node);
     if (!place) return unexpected(place.error());
@@ -712,7 +767,11 @@ FolderServer::Answered FolderServer::GiveAttributes(Call& call, const Placed& pl
     if (!found) return unexpected(found.error());
     const UINT32 changes = ChangesOf(call.header.node, found->facts) & kChanges;
     // Apple's driver takes over a new size only from an answer to its own question, so it is made to ask.
-    Fuse::AttributesAnswer answer{.valid = known.value_or(changes) == changes ? Valid() : 0, .validNs = 0, .padding = 0, .attributes = Describe(call.header, found->place, found->facts, changes)};
+    Fuse::AttributesAnswer answer{
+        .valid = known.value_or(changes) == changes ? Valid() : 0,
+        .validNs = 0,
+        .padding = 0,
+        .attributes = Describe(call.header, found->place, found->facts, changes)};
     // Apple's driver asks for the attributes when it wants to know whether a name is still good. As long as the
     // file is open it gets them, also when another one has the name by now, and would stay with the old one.
     if (!found->named) answer.attributes.device |= kElsewhere;
@@ -720,7 +779,8 @@ FolderServer::Answered FolderServer::GiveAttributes(Call& call, const Placed& pl
 }
 
 FolderServer::Answered FolderServer::GetAttributes(Call& call) {
-    if (call.header.node == Fuse::kRoot) return Give(call, Fuse::AttributesAnswer{.valid = Valid(), .validNs = 0, .padding = 0, .attributes = DescribeRoot(call.header)});
+    if (call.header.node == Fuse::kRoot)
+        return Give(call, Fuse::AttributesAnswer{.valid = Valid(), .validNs = 0, .padding = 0, .attributes = DescribeRoot(call.header)});
     const std::shared_lock still(m_moving);
     return GiveAttributes(call, Locate(call.header.node));
 }
@@ -795,10 +855,25 @@ FolderServer::Answered FolderServer::Statistics(Call& call) {
     ULARGE_INTEGER available{}, total{}, free{};
     for (const Folder& folder : m_folders) {
         ULARGE_INTEGER room{}, all{}, unused{};
-        if (!folder.ended && !folder.unlisted && GetDiskFreeSpaceExW(TopOf(folder.path).c_str(), &room, &all, &unused) && (!total.QuadPart || room.QuadPart > available.QuadPart)) available = room, total = all, free = unused;
+        if (!folder.ended && !folder.unlisted && GetDiskFreeSpaceExW(TopOf(folder.path).c_str(), &room, &all, &unused) &&
+            (!total.QuadPart || room.QuadPart > available.QuadPart)) {
+            available = room;
+            total = all;
+            free = unused;
+        }
     }
-    return Give(call, Fuse::Statistics{.blocks = total.QuadPart / kBlock, .freeBlocks = free.QuadPart / kBlock, .availableBlocks = available.QuadPart / kBlock, .files = 0xFFFF'FFFF,
-                                       .freeFiles = 0xFFFF'FFFF, .transfer = kMostData, .nameLength = kLongestName, .blockSize = kBlock, .padding = 0, .spare = {}});
+    return Give(
+        call, Fuse::Statistics{
+                  .blocks = total.QuadPart / kBlock,
+                  .freeBlocks = free.QuadPart / kBlock,
+                  .availableBlocks = available.QuadPart / kBlock,
+                  .files = 0xFFFF'FFFF,
+                  .freeFiles = 0xFFFF'FFFF,
+                  .transfer = kMostData,
+                  .nameLength = kLongestName,
+                  .blockSize = kBlock,
+                  .padding = 0,
+                  .spare = {}});
 }
 
 // ---- Files and their contents ----
@@ -806,7 +881,9 @@ FolderServer::Answered FolderServer::Statistics(Call& call) {
 FolderServer::Answered FolderServer::Open(Call& call, bool directory) {
     Fuse::OpenRequest wanted{};
     if (!call.Take(wanted)) return unexpected(Fuse::kInvalid);
-    if (call.header.node == Fuse::kRoot) return directory ? Give(call, Fuse::OpenAnswer{.file = AddFile({}, Fuse::kRoot, {}, 0, 0), .flags = 0, .padding = 0}) : Answered(unexpected(Fuse::kIsDirectory));
+    if (call.header.node == Fuse::kRoot)
+        return directory ? Give(call, Fuse::OpenAnswer{.file = AddFile({}, Fuse::kRoot, {}, 0, 0), .flags = 0, .padding = 0})
+                         : Answered(unexpected(Fuse::kIsDirectory));
 
     const bool write = !directory && (wanted.flags & Fuse::kAccessMode || wanted.flags & Fuse::kTruncate);
     const std::shared_lock still(m_moving);
@@ -842,7 +919,8 @@ FolderServer::Answered FolderServer::Create(Call& call) {
     const std::shared_lock still(m_moving);
     const Placed place = Child(call.header.node, *name, true);
     if (!place) return unexpected(place.error());
-    FileHandle file = OpenFileAt(place->path, GENERIC_READ | GENERIC_WRITE, wanted.flags & Fuse::kExclusive ? CREATE_NEW : OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT);
+    FileHandle file = OpenFileAt(
+        place->path, GENERIC_READ | GENERIC_WRITE, wanted.flags & Fuse::kExclusive ? CREATE_NEW : OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT);
     if (!file) return Windows();
     const bool existed = GetLastError() == ERROR_ALREADY_EXISTS;
     auto facts = Examine(file.get());
@@ -863,7 +941,11 @@ FolderServer::Answered FolderServer::Create(Call& call) {
     Fuse::Entry made{};
     std::memcpy(&made, call.out.data(), sizeof made);
     Written(made.node);
-    return Give(call, Fuse::OpenAnswer{.file = AddFile(std::move(file), made.node, *place, GENERIC_READ | GENERIC_WRITE, FILE_FLAG_OPEN_REPARSE_POINT), .flags = 0, .padding = 0}, *entry);
+    return Give(
+        call,
+        Fuse::OpenAnswer{
+            .file = AddFile(std::move(file), made.node, *place, GENERIC_READ | GENERIC_WRITE, FILE_FLAG_OPEN_REPARSE_POINT), .flags = 0, .padding = 0},
+        *entry);
 }
 
 FolderServer::Answered FolderServer::Release(Call& call) {
@@ -899,7 +981,9 @@ FolderServer::Answered FolderServer::Read(Call& call) {
     if (!file || !file->handle) return unexpected(Fuse::kBadFile);
     OVERLAPPED place = At(read.offset);
     DWORD done = 0;
-    if (!ReadFile(file->handle.get(), call.out.data(), std::min(read.size, static_cast<UINT32>(call.out.size())), &done, &place) && GetLastError() != ERROR_HANDLE_EOF) return Windows();
+    if (!ReadFile(file->handle.get(), call.out.data(), std::min(read.size, static_cast<UINT32>(call.out.size())), &done, &place) &&
+        GetLastError() != ERROR_HANDLE_EOF)
+        return Windows();
     return static_cast<UINT32>(done);
 }
 
@@ -965,7 +1049,8 @@ FolderServer::Answered FolderServer::ReadDirectory(Call& call) {
         } else {
             file->names = {{".", Fuse::kRoot, Fuse::kDirectoryType}, {"..", Fuse::kRoot, Fuse::kDirectoryType}};
             for (std::size_t i = 0; i < m_folders.size(); ++i)
-                if (const auto facts = m_folders[i].ended || m_folders[i].unlisted ? std::nullopt : Examine(TopOf(m_folders[i].path))) file->names.push_back({m_folders[i].name, NumberOf(i, IdOf(*facts, TopOf(m_folders[i].path))), Fuse::kDirectoryType});
+                if (const auto facts = m_folders[i].ended || m_folders[i].unlisted ? std::nullopt : Examine(TopOf(m_folders[i].path)))
+                    file->names.push_back({m_folders[i].name, NumberOf(i, IdOf(*facts, TopOf(m_folders[i].path))), Fuse::kDirectoryType});
         }
     }
     const std::span<BYTE> out = call.out.first(std::min<std::size_t>(read.size, call.out.size()));
@@ -998,7 +1083,8 @@ FolderServer::Answered FolderServer::Make(Call& call) {
     auto facts = Examine(place->path);
     const UINT32 mode = wanted.mode & ~wanted.mask & kPermissions;
     if (facts && mode != UsualMode(place->folder, true)) {
-        if (const FileHandle made = OpenFileAt(place->path, FILE_WRITE_ATTRIBUTES | FILE_READ_EA | FILE_WRITE_EA)) (void)SetMode(made.get(), place->folder, *facts, mode);
+        if (const FileHandle made = OpenFileAt(place->path, FILE_WRITE_ATTRIBUTES | FILE_READ_EA | FILE_WRITE_EA))
+            (void)SetMode(made.get(), place->folder, *facts, mode);
         facts = Examine(place->path);
     }
     return facts ? GiveEntry(call, call.header.node, *place, *facts) : Answered(Windows());
@@ -1122,7 +1208,8 @@ FolderServer::Answered FolderServer::MoveName(const Place& source, const Place& 
     }
     if (facts->directory()) {
         const auto follow = [&](std::wstring& path) {
-            if (path.size() > source.path.size() && path.starts_with(source.path) && path[source.path.size()] == L'\\') path.replace(0, source.path.size(), place.path);
+            if (path.size() > source.path.size() && path.starts_with(source.path) && path[source.path.size()] == L'\\')
+                path.replace(0, source.path.size(), place.path);
         };
         for (Held& one : held) follow(one.path);
         TakeBack(held);
@@ -1140,7 +1227,8 @@ void FolderServer::Respell(const Place& place) {
     FindClose(search);
     if (place.name == found.cFileName) return;
     const std::wstring between = std::format(L"{}.{:x}~", place.path, GetTickCount64());
-    if (Rename(place.path, between, false) && !Rename(between, place.path, false)) (void)Rename(between, place.path.substr(0, place.path.size() - place.name.size()) + found.cFileName, false);
+    if (Rename(place.path, between, false) && !Rename(between, place.path, false))
+        (void)Rename(between, place.path.substr(0, place.path.size() - place.name.size()) + found.cFileName, false);
 }
 
 // ---- Extended attributes ----
@@ -1158,7 +1246,11 @@ FolderServer::Answered FolderServer::GetExtended(Call& call) {
     if (!place) return unexpected(place.error());
     if (!m_disks[place->folder].streams) return unexpected(Fuse::kNotSupported);  // macOS makes a file ._name for them
     const FileHandle file = OpenFileAt(StreamPath(place->path, *stream), GENERIC_READ, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT);
-    if (!file) return unexpected(GetLastError() == ERROR_FILE_NOT_FOUND ? Fuse::kNoData : GetLastError() == ERROR_INVALID_NAME ? Fuse::kNotSupported : ToGuestError(GetLastError()));
+    if (!file)
+        return unexpected(
+            GetLastError() == ERROR_FILE_NOT_FOUND ? Fuse::kNoData
+            : GetLastError() == ERROR_INVALID_NAME ? Fuse::kNotSupported
+                                                   : ToGuestError(GetLastError()));
     LARGE_INTEGER size{};
     if (!GetFileSizeEx(file.get(), &size)) return Windows();
     if (size.QuadPart > kMostData) return unexpected(Fuse::kTooBig);
@@ -1184,7 +1276,11 @@ FolderServer::Answered FolderServer::SetExtended(Call& call) {
     if (!Examine(place->path)) return Windows();  // a stream would make its file
     const DWORD disposition = wanted.flags & Fuse::kExtendedCreate ? CREATE_NEW : wanted.flags & Fuse::kExtendedReplace ? OPEN_EXISTING : OPEN_ALWAYS;
     const FileHandle file = OpenFileAt(StreamPath(place->path, *stream), GENERIC_WRITE, disposition, FILE_FLAG_OPEN_REPARSE_POINT);
-    if (!file) return unexpected(GetLastError() == ERROR_FILE_NOT_FOUND ? Fuse::kNoData : GetLastError() == ERROR_INVALID_NAME ? Fuse::kNotSupported : ToGuestError(GetLastError()));
+    if (!file)
+        return unexpected(
+            GetLastError() == ERROR_FILE_NOT_FOUND ? Fuse::kNoData
+            : GetLastError() == ERROR_INVALID_NAME ? Fuse::kNotSupported
+                                                   : ToGuestError(GetLastError()));
     FILE_BASIC_INFO untouched{};  // the time of the file is that of its contents; a stream made empty while it is opened would change it
     untouched.LastWriteTime.QuadPart = untouched.LastAccessTime.QuadPart = -1;
     SetFileInformationByHandle(file.get(), FileBasicInfo, &untouched, sizeof untouched);

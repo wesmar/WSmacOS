@@ -2,6 +2,7 @@
 // From an empty folder to a macOS that is ready to use, with nobody at the keyboard: loads macOS from
 // Apple, makes the disks, lets Apple's installer work in the virtual machine and adds the user.
 #pragma once
+#include "setup/Identity.h"
 #include "support/Common.h"
 #include "vmm/Machine.h"
 #include <Windows.h>
@@ -21,6 +22,7 @@ struct Wanted {
     std::uint32_t memoryMb = 8192, processors = 4;
     std::wstring user, fullName, password;  // of macOS
     bool autoLogin = true;
+    Numbers numbers;           // of a Mac of the person; the others are made
     bool window = false;       // shows the picture of the machine meanwhile
     decltype(Vmm::Settings::ask) ask;  // before it is broken off because the person closed that window
     bool keepFiles = false;    // Apple's 19 GB stay for another installation

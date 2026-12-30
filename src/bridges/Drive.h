@@ -16,7 +16,8 @@ namespace WM::Bridges {
 
 class Drive {
 public:
-    Drive(Guest::AgentDevice& agent, Guest::SocketDevice& sockets, bool wanted, LogFn log) : m_agent(agent), m_sockets(sockets), m_wanted(wanted), m_log(std::move(log)) {}
+    Drive(Guest::AgentDevice& agent, Guest::SocketDevice& sockets, bool wanted, LogFn log)
+        : m_agent(agent), m_sockets(sockets), m_wanted(wanted), m_log(std::move(log)) {}
     ~Drive();
     Drive(const Drive&) = delete;
     Drive& operator=(const Drive&) = delete;

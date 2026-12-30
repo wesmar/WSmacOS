@@ -41,7 +41,8 @@ struct Frame {
     // From pictures of a window with `margin` around it, over black, over white and over black again. `corner`: as much of the
     // window counts as a corner; 0: all of it, for one that has something in the middle of an edge. `radius`: of its corners,
     // 0: not known. Nullptr: the window has changed in the meantime.
-    static std::shared_ptr<const Frame> Weigh(const Image& black, const Image& white, const Image& again, std::uint32_t margin, std::uint32_t corner, double radius);
+    static std::shared_ptr<const Frame> Weigh(
+        const Image& black, const Image& white, const Image& again, std::uint32_t margin, std::uint32_t corner, double radius);
 };
 
 struct Look {

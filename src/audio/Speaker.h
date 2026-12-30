@@ -20,7 +20,7 @@ public:
 private:
     HRESULT Attach(IAudioClient& client) override;
     void Detach() override { m_render.Reset(); }
-    void Empty() override { m_waiting = 0, m_written = 0; }
+    void Empty() override { m_waiting = 0; m_written = 0; }
 
     Microsoft::WRL::ComPtr<IAudioRenderClient> m_render;
     UINT32 m_size = 0, m_waiting = 0;  // frames

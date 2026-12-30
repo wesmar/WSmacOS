@@ -23,7 +23,8 @@ using Microsoft::WRL::ComPtr;
 constexpr wchar_t kClass[] = L"WSmacOS.Waiting";
 constexpr int kWidth = 360, kHeight = 232, kIcon = 96;  // in units of 1/96 inch
 constexpr UINT_PTR kFrame = 1, kDelay = 2, kPatience = 3;
-constexpr UINT kFrameMs = 16, kDelayMs = 350, kPatienceMs = 25'000, kLongPatienceMs = 180'000;  // a program that macOS has opened need not have a window, and macOS may never be ready
+constexpr UINT kFrameMs = 16, kDelayMs = 350, kPatienceMs = 25'000,
+               kLongPatienceMs = 180'000;  // a program that macOS has opened need not have a window, and macOS may never be ready
 constexpr ULONGLONG kRoundMs = 1800;
 
 struct Tools {
@@ -53,7 +54,9 @@ struct Waiting::Card {
         MONITORINFO info{sizeof info};
         GetMonitorInfoW(monitor, &info);
         // Made there, it has the DPI of that screen.
-        const HWND made = CreateWindowExW(WS_EX_APPWINDOW, kClass, L"", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, info.rcWork.left, info.rcWork.top, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), this);
+        const HWND made = CreateWindowExW(
+            WS_EX_APPWINDOW, kClass, L"", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, info.rcWork.left, info.rcWork.top, 0, 0, nullptr, nullptr,
+            GetModuleHandleW(nullptr), this);
         if (!made) return;
         dressed = Dress(made, app, {}, machine);
         SetWindowTextW(made, dressed.name.c_str());
@@ -62,7 +65,9 @@ struct Waiting::Card {
         RECT size{0, 0, MulDiv(kWidth, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI), MulDiv(kHeight, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI)};
         AdjustWindowRectExForDpi(&size, static_cast<DWORD>(GetWindowLongPtrW(made, GWL_STYLE)), FALSE, WS_EX_APPWINDOW, dpi);
         const int width = size.right - size.left, height = size.bottom - size.top;
-        SetWindowPos(made, nullptr, (info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - height) / 2, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(
+            made, nullptr, (info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - height) / 2, width, height,
+            SWP_NOZORDER | SWP_NOACTIVATE);
         SetTimer(made, kDelay, kDelayMs, nullptr);
     }
     ~Card() {
@@ -81,8 +86,11 @@ struct Waiting::Card {
         GetClientRect(window, &inside);
         const UINT dpi = GetDpiForWindow(window);
         if (!target) {
-            const auto properties = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(), static_cast<float>(dpi), static_cast<float>(dpi));
-            if (FAILED(tools.direct2d->CreateHwndRenderTarget(properties, D2D1::HwndRenderTargetProperties(window, D2D1::SizeU(inside.right, inside.bottom)), target.ReleaseAndGetAddressOf()))) return;
+            const auto properties = D2D1::RenderTargetProperties(
+                D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(), static_cast<float>(dpi), static_cast<float>(dpi));
+            if (FAILED(tools.direct2d->CreateHwndRenderTarget(
+                    properties, D2D1::HwndRenderTargetProperties(window, D2D1::SizeU(inside.right, inside.bottom)), target.ReleaseAndGetAddressOf())))
+                return;
             icon.Reset();
             LoadIcon();
         }
@@ -110,7 +118,10 @@ struct Waiting::Card {
         if (!card) return DefWindowProcW(window, message, first, second);
         switch (message) {
         case WM_TIMER:
-            if (first == kPatience) return DestroyWindow(window), 0;
+            if (first == kPatience) {
+                DestroyWindow(window);
+                return 0;
+            }
             if (first == kDelay) {
                 KillTimer(window, kDelay);
                 SetTimer(window, kFrame, kFrameMs, nullptr);
@@ -155,8 +166,11 @@ private:
         ComPtr<IWICBitmapDecoder> decoder;
         ComPtr<IWICBitmapFrameDecode> frame;
         ComPtr<IWICFormatConverter> converter;
-        if (dressed.icon.empty() || FAILED(tools.images->CreateDecoderFromFilename(dressed.icon.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf())) || FAILED(decoder->GetFrame(0, frame.GetAddressOf())) ||
-            FAILED(tools.images->CreateFormatConverter(converter.GetAddressOf())) || FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+        if (dressed.icon.empty() ||
+            FAILED(
+                tools.images->CreateDecoderFromFilename(dressed.icon.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf())) ||
+            FAILED(decoder->GetFrame(0, frame.GetAddressOf())) || FAILED(tools.images->CreateFormatConverter(converter.GetAddressOf())) ||
+            FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
             return;
         (void)target->CreateBitmapFromWicBitmap(converter.Get(), nullptr, icon.GetAddressOf());
     }
@@ -164,16 +178,22 @@ private:
         ComPtr<IDWriteTextFormat> format;
         ComPtr<IDWriteInlineObject> dots;
         ComPtr<ID2D1SolidColorBrush> brush;
-        if (FAILED(tools.write->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", format.GetAddressOf())) || FAILED(target->CreateSolidColorBrush(color, brush.GetAddressOf()))) return;
+        if (FAILED(tools.write->CreateTextFormat(
+                L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", format.GetAddressOf())) ||
+            FAILED(target->CreateSolidColorBrush(color, brush.GetAddressOf())))
+            return;
         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         constexpr DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
         if (SUCCEEDED(tools.write->CreateEllipsisTrimmingSign(format.Get(), dots.GetAddressOf()))) format->SetTrimming(&trimming, dots.Get());
-        target->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), format.Get(), D2D1::RectF(16, top, kWidth - 16.0f, top + 2 * size), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        target->DrawTextW(
+            text.c_str(), static_cast<UINT32>(text.size()), format.Get(), D2D1::RectF(16, top, kWidth - 16.0f, top + 2 * size), brush.Get(),
+            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     }
     void Bar(float from, float to, const D2D1_COLOR_F& color) {
         ComPtr<ID2D1SolidColorBrush> brush;
-        if (to > from && SUCCEEDED(target->CreateSolidColorBrush(color, brush.GetAddressOf()))) target->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(from, 200, to, 203), 1.5f, 1.5f), brush.Get());
+        if (to > from && SUCCEEDED(target->CreateSolidColorBrush(color, brush.GetAddressOf())))
+            target->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(from, 200, to, 203), 1.5f, 1.5f), brush.Get());
     }
 
     ComPtr<ID2D1HwndRenderTarget> target;
@@ -236,7 +256,10 @@ void Waiting::Run() {
         }
         std::erase_if(cards, [&](const auto& one) { return !apps.contains(one.first); });
         for (const std::wstring& app : apps)
-            if (const auto [card, fresh] = cards.try_emplace(app); fresh) card->second = std::make_unique<Card>(*tools, app, m_machine, ready), card->second->Now(ready);
+            if (const auto [card, fresh] = cards.try_emplace(app); fresh) {
+                card->second = std::make_unique<Card>(*tools, app, m_machine, ready);
+                card->second->Now(ready);
+            }
         if (MsgWaitForMultipleObjectsEx(1, &change, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0) continue;
         // The change is looked for after each message: several of these windows can draw so much that there is always another one.
         for (MSG message; WaitForSingleObject(change, 0) == WAIT_TIMEOUT && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);) {

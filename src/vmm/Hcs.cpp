@@ -99,13 +99,17 @@ void System::Close() noexcept {
 
 void EndOrphan(const std::wstring& id, DWORD patience, const LogFn& log) {
     HCS_SYSTEM system = nullptr;
-    if (id.empty() || !LoadLibraryExW(L"computecore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) || FAILED(HcsOpenComputeSystem(id.c_str(), GENERIC_ALL, &system))) return;
+    if (id.empty() || !LoadLibraryExW(L"computecore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) ||
+        FAILED(HcsOpenComputeSystem(id.c_str(), GENERIC_ALL, &system)))
+        return;
     const ULONGLONG begin = GetTickCount64();
     // Hyper-V ends it by itself when nobody has a handle, but whoever waits for that has one.
     const auto ended = Perform(IDS_ERR_VM_STOP, [&](HCS_OPERATION operation) { return HcsTerminateComputeSystem(system, operation, nullptr); });
     const HRESULT hr = HcsWaitForComputeSystemExit(system, patience, nullptr);
     HcsCloseComputeSystem(system);
-    log(std::format(L"Virtual machine {} of an earlier run {} after {} ms{}", id, SUCCEEDED(hr) ? L"ended" : L"is still there", GetTickCount64() - begin, ended ? L"" : L": " + ended.error()));
+    log(std::format(
+        L"Virtual machine {} of an earlier run {} after {} ms{}", id, SUCCEEDED(hr) ? L"ended" : L"is still there", GetTickCount64() - begin,
+        ended ? L"" : L": " + ended.error()));
 }
 
 }  // namespace WM::Hcs

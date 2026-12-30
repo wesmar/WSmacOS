@@ -18,7 +18,9 @@ using View = std::span<const std::uint8_t>;
 using Image::AppleDisk;
 using Role = AppleDisk::Role;
 
-constexpr std::string_view kKernel = "System/Library/KernelCollections/BootKernelExtensions.kc", kSettings = "Library/Preferences/SystemConfiguration/com.apple.Boot.plist", kVersion = "System/Library/CoreServices/SystemVersion.plist";
+constexpr std::string_view kKernel = "System/Library/KernelCollections/BootKernelExtensions.kc",
+                           kSettings = "Library/Preferences/SystemConfiguration/com.apple.Boot.plist",
+                           kVersion = "System/Library/CoreServices/SystemVersion.plist";
 constexpr std::string_view kSeal = "usr/standalone/OS.dmg.root_hash", kSealManifest = "usr/standalone/OS.dmg.root_hash.x86legacyap.im4m";
 constexpr std::size_t kNumberLength = 36;  // "ED8DC5B6-58EC-4B29-83E5-042C87F1061A"
 
@@ -35,7 +37,9 @@ Place Read(View path) {
         const View inside = path.subspan(4, size - 4);
         if (path[0] == kMedia && path[1] == kVendor && inside.size() == 32 && std::ranges::equal(inside.first(16), kApfsVolume)) {
             const auto b = inside.subspan(16);
-            place.volume = std::format("{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}", b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+            place.volume = std::format(
+                "{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}", b[3], b[2], b[1], b[0], b[5], b[4],
+                b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
         }
         if (path[0] == kMedia && path[1] == kFile) {
             std::wstring name(inside.size() / sizeof(wchar_t), L'\0');
@@ -90,7 +94,9 @@ Plist SettingsIn(const AppleDisk& disk, const AppleDisk::Volume& start, const st
 // The volume "Preboot" has a folder for each system, by its number: the one that the value names, or the first.
 std::string FolderOf(const AppleDisk& disk, const AppleDisk::Volume& start, const Place& wanted) {
     const auto all = disk.List(start, {}).value_or(std::vector<AppleDisk::Entry>());
-    const auto system = [&](const AppleDisk::Entry& entry) { return entry.folder && entry.name.size() == kNumberLength && disk.Find(start, entry.name + "/boot/" + std::string(kKernel)); };
+    const auto system = [&](const AppleDisk::Entry& entry) {
+        return entry.folder && entry.name.size() == kNumberLength && disk.Find(start, entry.name + "/boot/" + std::string(kKernel));
+    };
     if (wanted.volume == start.id)
         for (const auto& entry : all)
             if (wanted.file.starts_with("/" + entry.name + "/") && system(entry)) return entry.name;
@@ -101,7 +107,8 @@ std::string FolderOf(const AppleDisk& disk, const AppleDisk::Volume& start, cons
 std::optional<Bootable> TakeSystem(const AppleDisk& disk, const AppleDisk::Volume& start, const std::string& folder) {
     auto kernel = disk.Read(start, folder + "/boot/" + std::string(kKernel));
     if (!kernel) return std::nullopt;
-    return Bootable{.kernel = std::move(*kernel), .volume = folder, .arguments = SettingsIn(disk, start, folder + "/" + std::string(kSettings))["Kernel Flags"].text};
+    return Bootable{
+        .kernel = std::move(*kernel), .volume = folder, .arguments = SettingsIn(disk, start, folder + "/" + std::string(kSettings))["Kernel Flags"].text};
 }
 
 // Apple has two boot loaders, and each one says its name. The one for Recovery and the installer opens everything that
@@ -126,9 +133,15 @@ std::optional<Bootable> TakeInstaller(const AppleDisk& disk, const AppleDisk::Vo
     auto kernel = disk.Read(start, system + "/" + cache);
     if (!kernel) kernel = disk.Read(start, cache);
     if (!kernel) kernel = disk.Read(start, folder + "/" + cache.substr(cache.rfind('/') + 1));
-    if (const auto data = std::ranges::find(disk.volumes(), root, &AppleDisk::Volume::id); !kernel && data != disk.volumes().end()) kernel = disk.Read(*data, cache);
+    if (const auto data = std::ranges::find(disk.volumes(), root, &AppleDisk::Volume::id); !kernel && data != disk.volumes().end())
+        kernel = disk.Read(*data, cache);
     if (!kernel) return std::nullopt;
-    return Bootable{.kernel = std::move(*kernel), .volume = root.empty() ? system : root, .group = root.empty(), .arguments = settings["Kernel Flags"].text, .base = IsForBase(disk.Read(start, wanted.file.substr(1)))};
+    return Bootable{
+        .kernel = std::move(*kernel),
+        .volume = root.empty() ? system : root,
+        .group = root.empty(),
+        .arguments = settings["Kernel Flags"].text,
+        .base = IsForBase(disk.Read(start, wanted.file.substr(1)))};
 }
 
 }  // namespace
@@ -143,18 +156,28 @@ Result<Bootable> FindSystem(const std::filesystem::path& file, View wanted) {
     const Place place = Read(wanted);
     auto found = TakeInstaller(*disk, *start, place);
     const bool usual = place.file.empty() || place.file.ends_with("/System/Library/CoreServices/boot.efi");
-    Journal::Write(FromUtf8(std::format("start: {} from {}, {}", place.file, place.volume, found ? "the installer: " + found->arguments : usual ? "the installed macOS" : "NOT THERE, so the installed macOS")));
+    Journal::Write(FromUtf8(
+        std::format(
+            "start: {} from {}, {}", place.file, place.volume,
+            found   ? "the installer: " + found->arguments
+            : usual ? "the installed macOS"
+                    : "NOT THERE, so the installed macOS")));
     if (found && !found->group) return std::move(*found);
     const std::string folder = FolderOf(*disk, *start, place);
     if (folder.empty()) return Nothing(file);
     if (!found) found = TakeSystem(*disk, *start, folder);
     if (!found) return Nothing(file);
     // The password for an encrypted volume is asked for by Apple's boot loader.
-    if (std::ranges::any_of(disk->volumes(), [&](const AppleDisk::Volume& one) { return one.group == folder && one.encrypted; })) return Fail(Text::Get(IDS_START_VAULT));
-    if (auto seal = disk->Read(*start, folder + "/" + std::string(kSeal))) found->snapshot = SnapshotOf(*seal), found->rootHash = std::move(*seal);
+    if (std::ranges::any_of(disk->volumes(), [&](const AppleDisk::Volume& one) { return one.group == folder && one.encrypted; }))
+        return Fail(Text::Get(IDS_START_VAULT));
+    if (auto seal = disk->Read(*start, folder + "/" + std::string(kSeal))) {
+        found->snapshot = SnapshotOf(*seal);
+        found->rootHash = std::move(*seal);
+    }
     if (auto manifest = disk->Read(*start, folder + "/" + std::string(kSealManifest))) found->manifest = std::move(*manifest);
     const Plist version = SettingsIn(*disk, *start, folder + "/" + std::string(kVersion));
-    if (const std::string& number = version["ProductVersion"].text; !number.empty()) found->version = std::format("{} ({})", number, version["ProductBuildVersion"].text);
+    if (const std::string& number = version["ProductVersion"].text; !number.empty())
+        found->version = std::format("{} ({})", number, version["ProductBuildVersion"].text);
     return std::move(*found);
 }
 
@@ -193,7 +216,8 @@ Result<Bootable> OpenRecovery(const std::filesystem::path& file) {
     for (const std::uint64_t at : (*image)->partitions()) {
         const auto volume = Image::HfsVolume::Open(*image, at);
         auto kernel = volume ? volume->Read(kKernel) : std::nullopt;
-        if (kernel) return Bootable{.kernel = std::move(*kernel), .volume = volume->id(), .group = false, .base = true, .image = file, .imageBytes = (*packed)->size()};
+        if (kernel)
+            return Bootable{.kernel = std::move(*kernel), .volume = volume->id(), .group = false, .base = true, .image = file, .imageBytes = (*packed)->size()};
     }
     return Nothing(file);
 }

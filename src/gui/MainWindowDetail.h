@@ -35,28 +35,80 @@ using Vmm::kDiskSizesGb, Vmm::kMemorySizesGb, Vmm::kProcessorCounts;
 inline constexpr std::size_t kMostFolders = 16, kMostTrayApps = 400;
 
 enum Command : UINT {
-    CmdStart = 1000, CmdInstall, CmdStop, CmdCheck, CmdOpenFolder, CmdChangeFolder, CmdExit,
+    CmdStart = 1000,
+    CmdInstall,
+    CmdStop,
+    CmdCheck,
+    CmdOpenFolder,
+    CmdChangeFolder,
+    CmdExit,
     CmdSizeMenu,  // the size "combo": memory and processors
-    CmdViewLog, CmdCopyLog, CmdClearLog, CmdExpand,
+    CmdViewLog,
+    CmdCopyLog,
+    CmdClearLog,
+    CmdExpand,
     CmdSupport,  // "Donate", on the line of the menu bar
     CmdApps,     // beside it: the apps panel (gui/AppsPanel.h)
-    CmdHelpCli, CmdReport, CmdAbout,
-    CmdThemeAuto, CmdThemeLight, CmdThemeDark, CmdClipboard, CmdRecovery,
-    CmdTray, CmdShowWindow, CmdShowPicture, CmdFolderAdd, CmdRemove, CmdCamera, CmdBluetooth, CmdCardReader,
-    CmdCloseStops, CmdCloseKeeps,  // what the window of macOS does when it is closed
-    CmdMove, CmdDiskFirst, CmdDiskLast = CmdDiskFirst + static_cast<UINT>(std::size(kDiskSizesGb)) - 1,  // Machine > Disk of macOS
-    CmdInstallApp, CmdTakeFiles, CmdAppsInStart, CmdAppOpen, CmdAppDesktop, CmdAppFinder, CmdAppShortcut, CmdAppCopy, CmdAppRemove, CmdAppsRefresh,  // the last seven: for the app selected in the panel
-    CmdPreview, CmdUpdate, CmdUpdateNow, CmdUpdateAuto, CmdDrive, CmdMicrophone, CmdLocation, CmdNotices, CmdAtLogon,
-    CmdMemoryAuto = 1100, CmdMemoryFirst, CmdMemoryLast = CmdMemoryFirst + static_cast<UINT>(std::size(kMemorySizesGb)) - 1,
-    CmdProcessorsAuto = 1120, CmdProcessorsFirst, CmdProcessorsLast = CmdProcessorsFirst + static_cast<UINT>(std::size(kProcessorCounts)) - 1,
-    CmdCardAuto = 1130, CmdCardFirst, CmdCardLast = 1149,  // Machine > Graphics card: automatic, then one per card that can be used
-    CmdLanguageAuto = 1150, CmdLanguageFirst,  // View > Language: automatic, then one per available language
+    CmdHelpCli,
+    CmdReport,
+    CmdAbout,
+    CmdThemeAuto,
+    CmdThemeLight,
+    CmdThemeDark,
+    CmdClipboard,
+    CmdRecovery,
+    CmdTray,
+    CmdShowWindow,
+    CmdShowPicture,
+    CmdFolderAdd,
+    CmdRemove,
+    CmdCamera,
+    CmdBluetooth,
+    CmdCardReader,
+    CmdCloseStops,
+    CmdCloseKeeps,  // what the window of macOS does when it is closed
+    CmdMove,
+    CmdDiskFirst,
+    CmdDiskLast = CmdDiskFirst + static_cast<UINT>(std::size(kDiskSizesGb)) - 1,  // Machine > Disk of macOS
+    CmdInstallApp,
+    CmdTakeFiles,
+    CmdAppsInStart,
+    CmdAppOpen,
+    CmdAppDesktop,
+    CmdAppFinder,
+    CmdAppShortcut,
+    CmdAppCopy,
+    CmdAppRemove,
+    CmdAppsRefresh,  // the last seven: for the app selected in the panel
+    CmdPreview,
+    CmdUpdate,
+    CmdUpdateNow,
+    CmdUpdateAuto,
+    CmdDrive,
+    CmdMicrophone,
+    CmdLocation,
+    CmdNotices,
+    CmdAtLogon,
+    CmdFullScreen,
+    CmdMemoryAuto = 1100,
+    CmdMemoryFirst,
+    CmdMemoryLast = CmdMemoryFirst + static_cast<UINT>(std::size(kMemorySizesGb)) - 1,
+    CmdProcessorsAuto = 1120,
+    CmdProcessorsFirst,
+    CmdProcessorsLast = CmdProcessorsFirst + static_cast<UINT>(std::size(kProcessorCounts)) - 1,
+    CmdCardAuto = 1130,
+    CmdCardFirst,
+    CmdCardLast = 1149,  // Machine > Graphics card: automatic, then one per card that can be used
+    CmdLanguageAuto = 1150,
+    CmdLanguageFirst,  // View > Language: automatic, then one per available language
     CmdLanguageLast = 1249,
     CmdFolderOpen = 1300,  // Shared folders: from each of these on one per folder
     CmdFolderReadOnly = CmdFolderOpen + static_cast<UINT>(kMostFolders),
     CmdFolderRemove = CmdFolderReadOnly + static_cast<UINT>(kMostFolders),
     CmdFolderEnd = CmdFolderRemove + static_cast<UINT>(kMostFolders),
-    CmdNoUsb = 1360, CmdUsbFirst, CmdUsbLast = 1392,  // Devices for macOS: one per USB device
+    CmdNoUsb = 1360,
+    CmdUsbFirst,
+    CmdUsbLast = 1392,       // Devices for macOS: one per USB device
     CmdTrayAppFirst = 1400,  // the applications in the menu of the icon
     CmdTrayAppEnd = CmdTrayAppFirst + static_cast<UINT>(kMostTrayApps),
 };

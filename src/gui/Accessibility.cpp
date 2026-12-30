@@ -606,7 +606,10 @@ std::wstring Plain(std::wstring text) {
     out.reserve(text.size());
     for (std::size_t i = 0; i < text.size(); ++i) {
         if (text[i] == L'&') {
-            if (i + 1 < text.size() && text[i + 1] == L'&') out += L'&', ++i;
+            if (i + 1 < text.size() && text[i + 1] == L'&') {
+                out += L'&';
+                ++i;
+            }
             continue;
         }
         out += text[i];
@@ -669,7 +672,8 @@ bool Window::Handle(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result)
 void Window::FocusChanged() const {
     if (!m_shared || !m_shared->host || ::GetFocus() != m_shared->hwnd || !ClientsListening()) return;
     // Nothing focused inside: the window itself.
-    if (const ProviderRef p{ProviderFor(m_shared, std::max(m_shared->host->AccessFocus(), 0))}) UiaRaiseAutomationEvent(p.get(), UIA_AutomationFocusChangedEventId);
+    if (const ProviderRef p{ProviderFor(m_shared, std::max(m_shared->host->AccessFocus(), 0))})
+        UiaRaiseAutomationEvent(p.get(), UIA_AutomationFocusChangedEventId);
 }
 
 void Window::Selected(int id) const {
@@ -683,7 +687,10 @@ void Window::ChildrenChanged(int id) const {
     if (!p) return;
     // The runtime id of the element whose children changed; a window's: 42 and its handle.
     int runtime[2] = {UiaAppendRuntimeId, id};
-    if (id == 0) runtime[0] = 42, runtime[1] = static_cast<int>(reinterpret_cast<INT_PTR>(m_shared->hwnd));
+    if (id == 0) {
+        runtime[0] = 42;
+        runtime[1] = static_cast<int>(reinterpret_cast<INT_PTR>(m_shared->hwnd));
+    }
     UiaRaiseStructureChangedEvent(p.get(), StructureChangeType_ChildrenInvalidated, runtime, 2);
 }
 

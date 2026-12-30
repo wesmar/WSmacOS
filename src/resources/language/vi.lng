@@ -45,6 +45,8 @@
 13016={} thiếu {}: hãy cài trình điều khiển mới nhất từ nhà sản xuất card
 13017=trình điều khiển của card bị lỗi: hãy cài bản mới nhất từ nhà sản xuất card
 13018=bộ xử lý ARM. macOS 26 cho Intel cần bộ xử lý Intel hoặc AMD nên không thể chạy trên máy tính này
+13019=Mạng
+13020=macOS có thể gửi nhanh hơn: bật "Large Send Offload" trong cài đặt của bộ điều hợp "{}"
 
 # General
 10003=OK
@@ -396,3 +398,12 @@
 18066=macOS dưới dạng ổ đĩa trong Windows
 18067=Các tệp của macOS nằm trong Windows trên ổ đĩa {}
 18068=macOS không trở thành ổ đĩa trong Windows: {}
+18074=Toàn màn hình
+18075=Máy Mac của tôi…
+18076=Các số của máy Mac của bạn
+18077=Chỉ khi bạn có máy Mac riêng và muốn macOS này mang các số của máy đó. Hãy bỏ trống những gì bạn không biết, hoặc tất cả: khi đó macOS nhận các số không thuộc về máy Mac nào khác. Với các số đó, iMessage và FaceTime có thể không được kích hoạt. Apple quyết định điều này, kể cả với các số của máy Mac của bạn.
+18078=Số sê-ri
+18079=Số sê-ri của bo mạch chủ (MLB)
+18080=UUID (system-id)
+18081=Địa chỉ của bộ điều hợp mạng (en0)
+18082=Không máy Mac nào có số như vậy: {}

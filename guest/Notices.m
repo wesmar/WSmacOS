@@ -67,10 +67,17 @@ static void Look(BOOL say) {
         if (!say || [gKnown containsObject:identity]) continue;
         NSData *data = [NSData dataWithBytes:sqlite3_column_blob(question, 1) length:sqlite3_column_bytes(question, 1)];
         NSDictionary *record = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
-        if (![record isKindOfClass:NSDictionary.class] || ![record[@"app"] isKindOfClass:NSString.class] || ![record[@"req"] isKindOfClass:NSDictionary.class]) continue;
+        if (![record isKindOfClass:NSDictionary.class] || ![record[@"app"] isKindOfClass:NSString.class] || ![record[@"req"] isKindOfClass:NSDictionary.class])
+            continue;
         NSDictionary *request = record[@"req"];
         NSBundle *bundle = Bundle(record[@"app"]);
-        Say(@{@"new": identity, @"app": record[@"app"], @"title": Text(request[@"titl"], bundle), @"subtitle": Text(request[@"subt"], bundle), @"body": Text(request[@"body"], bundle)});
+        Say(@{
+            @"new": identity,
+            @"app": record[@"app"],
+            @"title": Text(request[@"titl"], bundle),
+            @"subtitle": Text(request[@"subt"], bundle),
+            @"body": Text(request[@"body"], bundle)
+        });
     }
     sqlite3_finalize(question);
     if (answer != SQLITE_DONE) return;  // only a part of it was seen
@@ -109,16 +116,18 @@ static dispatch_source_t Follow(NSString *path, unsigned long mask, void (^chang
 
 static void FollowJournal(void) {
     if (gJournal) return;
-    gJournal = Follow([gFolder stringByAppendingPathComponent:@"db-wal"], DISPATCH_VNODE_WRITE | DISPATCH_VNODE_EXTEND | DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME, ^(unsigned long what) {
-        if (what & (DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME)) {  // the Notification Center begins anew
-            dispatch_source_cancel(gJournal);
-            gJournal = nil;
-            sqlite3_close(gBase);
-            gBase = NULL;
-            FollowJournal();
-        }
-        LookTwice();
-    });
+    gJournal = Follow(
+        [gFolder stringByAppendingPathComponent:@"db-wal"], DISPATCH_VNODE_WRITE | DISPATCH_VNODE_EXTEND | DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME,
+        ^(unsigned long what) {
+            if (what & (DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME)) {  // the Notification Center begins anew
+                dispatch_source_cancel(gJournal);
+                gJournal = nil;
+                sqlite3_close(gBase);
+                gBase = NULL;
+                FollowJournal();
+            }
+            LookTwice();
+        });
 }
 
 int Notices(void) {

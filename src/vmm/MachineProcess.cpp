@@ -16,7 +16,8 @@ MachineProcess::Line Split(std::string_view line) {
         {"[INFO] ", Level::Info}, {"[ OK ] ", Level::Success}, {"[WARN] ", Level::Warning}, {"[FAIL] ", Level::Error}};
     for (const auto& [tag, level] : kTags)
         if (line.starts_with(tag)) return {level, FromUtf8(line.substr(tag.size())), {}};
-    if (line.size() > 7 && line.starts_with('[') && line.substr(4, 3) == "%] ") return {Level::Info, FromUtf8(line.substr(7)), std::atoi(std::string(line.substr(1, 3)).c_str())};
+    if (line.size() > 7 && line.starts_with('[') && line.substr(4, 3) == "%] ")
+        return {Level::Info, FromUtf8(line.substr(7)), std::atoi(std::string(line.substr(1, 3)).c_str())};
     return {Level::Info, FromUtf8(line), {}};
 }
 
@@ -47,7 +48,8 @@ bool RunsInOtherSession() {
 
 Claim::Claim() : m_running(CreateMutexW(nullptr, FALSE, kRunning)) {
     constexpr DWORD kMomentMs = 500;  // who waited for the end of the last one has it, too, until it is given back
-    if (const DWORD got = m_running ? WaitForSingleObject(m_running.get(), kMomentMs) : WAIT_FAILED; got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) m_running.reset();
+    if (const DWORD got = m_running ? WaitForSingleObject(m_running.get(), kMomentMs) : WAIT_FAILED; got != WAIT_OBJECT_0 && got != WAIT_ABANDONED)
+        m_running.reset();
     if (RunsInOtherSession()) Release();
 }
 

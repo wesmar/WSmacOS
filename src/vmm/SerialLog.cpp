@@ -12,7 +12,8 @@ constexpr std::size_t kMostLines = 4000, kLongestLine = 1000;  // in our log, of
 
 Result<> SerialLog::Open(const std::wstring& file, LogFn log) {
     if (file.empty()) m_log = std::move(log);
-    else if (m_file.reset(CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)); !m_file) return Fail(ErrorText(file, GetLastError()));
+    else if (m_file.reset(CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)); !m_file)
+        return Fail(ErrorText(file, GetLastError()));
     std::wstring name = std::format(LR"(\\.\pipe\WSmacOS-serial-{})", GetCurrentProcessId());
     // The system, administrators and the group of all virtual machines, whose worker opens the pipe.
     if (auto opened = m_server.Open(name, L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;S-1-5-83-0)", PIPE_TYPE_BYTE); !opened) return opened;

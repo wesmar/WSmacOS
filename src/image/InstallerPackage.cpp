@@ -34,7 +34,9 @@ void Header(Bytes& tar, std::string_view name, unsigned mode, std::uint64_t size
     const std::size_t at = tar.size();
     tar.resize(at + 512);
     char* const h = reinterpret_cast<char*>(tar.data()) + at;
-    const auto text = [&](std::size_t offset, std::size_t room, std::string_view value) { std::memcpy(h + offset, value.data(), std::min(room, value.size())); };
+    const auto text = [&](std::size_t offset, std::size_t room, std::string_view value) {
+        std::memcpy(h + offset, value.data(), std::min(room, value.size()));
+    };
     text(0, 100, name);
     text(100, 8, std::format("{:07o}", mode));
     text(108, 8, "0000000");

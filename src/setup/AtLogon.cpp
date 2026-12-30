@@ -68,7 +68,8 @@ std::wstring Description(const std::wstring& person) {
 
 bool Possible() {
     std::error_code ignored;
-    return Settings::Trial().empty() && std::filesystem::equivalent(std::filesystem::path(ModulePath()).parent_path(), KnownFolder(FOLDERID_ProgramFiles) / Config::kAppTitle, ignored);
+    return Settings::Trial().empty() &&
+           std::filesystem::equivalent(std::filesystem::path(ModulePath()).parent_path(), KnownFolder(FOLDERID_ProgramFiles) / Config::kAppTitle, ignored);
 }
 
 bool On() {
@@ -84,7 +85,9 @@ Result<> Set(bool on) {
     ComPtr<IRegisteredTask> task;
     HRESULT result = Tasks(folder);
     if (SUCCEEDED(result)) {
-        result = on ? folder->RegisterTask(_bstr_t(name.c_str()), _bstr_t(Description(person).c_str()), TASK_CREATE_OR_UPDATE, _variant_t(), _variant_t(), TASK_LOGON_INTERACTIVE_TOKEN, _variant_t(), &task)
+        result = on ? folder->RegisterTask(
+                          _bstr_t(name.c_str()), _bstr_t(Description(person).c_str()), TASK_CREATE_OR_UPDATE, _variant_t(), _variant_t(),
+                          TASK_LOGON_INTERACTIVE_TOKEN, _variant_t(), &task)
                     : folder->DeleteTask(_bstr_t(name.c_str()), 0);
         if (!on && result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) result = S_OK;
     }
@@ -100,7 +103,9 @@ void ForgetAll() {
     for (LONG i = 1; i <= count; ++i) {
         ComPtr<IRegisteredTask> task;
         _bstr_t name;
-        if (SUCCEEDED(tasks->get_Item(_variant_t(i), &task)) && SUCCEEDED(task->get_Name(name.GetAddress())) && name.length() && std::wstring_view(name).starts_with(kName)) own.emplace_back(name);
+        if (SUCCEEDED(tasks->get_Item(_variant_t(i), &task)) && SUCCEEDED(task->get_Name(name.GetAddress())) && name.length() &&
+            std::wstring_view(name).starts_with(kName))
+            own.emplace_back(name);
     }
     for (const std::wstring& name : own) folder->DeleteTask(_bstr_t(name.c_str()), 0);
 }

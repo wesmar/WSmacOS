@@ -32,7 +32,8 @@ Result<> MakeSystemDisk(const std::filesystem::path& disk, std::uint64_t bytes) 
     parameters.Version2.SectorSizeInBytes = kSector;
     parameters.Version2.PhysicalSectorSizeInBytes = kPhysicalSector;
     KernelHandle made;
-    const DWORD error = CreateVirtualDisk(&type, disk.c_str(), VIRTUAL_DISK_ACCESS_NONE, nullptr, CREATE_VIRTUAL_DISK_FLAG_NONE, 0, &parameters, nullptr, made.put());
+    const DWORD error = CreateVirtualDisk(
+        &type, disk.c_str(), VIRTUAL_DISK_ACCESS_NONE, nullptr, CREATE_VIRTUAL_DISK_FLAG_NONE, 0, &parameters, nullptr, made.put());
     return error ? Fail(ErrorText(disk.wstring(), error)) : Result<>{};
 }
 

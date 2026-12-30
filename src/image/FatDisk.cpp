@@ -53,7 +53,8 @@ std::array<char, 11> ShortName(const std::string& name, std::set<std::string>& t
     const auto keep = [](std::string_view text, std::size_t most) {
         std::string out;
         for (const char c : text)
-            if (out.size() < most && ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) out += static_cast<char>(c >= 'a' ? c - 32 : c);
+            if (out.size() < most && ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')))
+                out += static_cast<char>(c >= 'a' ? c - 32 : c);
         return out;
     };
     const std::size_t dot = name.rfind('.');
@@ -171,13 +172,19 @@ private:
     void Measure(Node& node, bool root) {
         if (node.directory()) {
             node.bytes = root ? kSlot : 2 * kSlot;  // the label, or the entries "." and ".."
-            for (auto& [name, child] : node.inside) node.bytes += Slots(name) * kSlot, Measure(child, false);
+            for (auto& [name, child] : node.inside) {
+                node.bytes += Slots(name) * kSlot;
+                Measure(child, false);
+            }
         }
         node.clusters = static_cast<std::uint32_t>((node.bytes + m_cluster - 1) / m_cluster);
     }
 
     static void Place(Node& node, std::uint32_t& next, bool directories) {
-        if (node.directory() == directories && node.clusters) node.cluster = next, next += node.clusters;
+        if (node.directory() == directories && node.clusters) {
+            node.cluster = next;
+            next += node.clusters;
+        }
         for (auto& [name, child] : node.inside) Place(child, next, directories);
     }
 
@@ -185,7 +192,9 @@ private:
         LARGE_INTEGER to;
         to.QuadPart = static_cast<LONGLONG>(at);
         DWORD done = 0;
-        if (!SetFilePointerEx(m_file.get(), to, nullptr, FILE_BEGIN) || !WriteFile(m_file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &done, nullptr)) return Error(m_image);
+        if (!SetFilePointerEx(m_file.get(), to, nullptr, FILE_BEGIN) ||
+            !WriteFile(m_file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &done, nullptr))
+            return Error(m_image);
         return {};
     }
 
@@ -235,7 +244,8 @@ private:
         return Write((disk - 33) * kSector, tail);
     }
 
-    Result<> WriteTables(std::string_view label, std::uint32_t clusters, std::uint64_t perCluster, std::uint32_t tableSectors, std::uint64_t partition, std::uint32_t next) {
+    Result<> WriteTables(
+        std::string_view label, std::uint32_t clusters, std::uint64_t perCluster, std::uint32_t tableSectors, std::uint64_t partition, std::uint32_t next) {
         Bytes head((kReserved + 2ull * tableSectors) * kSector);
         const std::span boot = std::span(head).first(kSector);
         constexpr std::array<std::uint8_t, 11> kJump{0xEB, 0x58, 0x90, 'M', 'S', 'D', 'O', 'S', '5', '.', '0'};
@@ -317,7 +327,8 @@ private:
         Bytes buffer(static_cast<std::size_t>(std::min<std::uint64_t>(node.bytes, 8u << 20)));
         for (std::uint64_t done = 0; done < node.bytes;) {
             DWORD read = 0;
-            if (!ReadFile(in.get(), buffer.data(), static_cast<DWORD>(std::min<std::uint64_t>(buffer.size(), node.bytes - done)), &read, nullptr)) return Error(source);
+            if (!ReadFile(in.get(), buffer.data(), static_cast<DWORD>(std::min<std::uint64_t>(buffer.size(), node.bytes - done)), &read, nullptr))
+                return Error(source);
             if (!read) return Fail(ErrorText(source.wstring(), ERROR_HANDLE_EOF));
             if (auto r = Write(at + done, std::span(buffer).first(read)); !r) return r;
             done += read;

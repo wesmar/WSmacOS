@@ -13,6 +13,7 @@
 #include "gui/PictureWatch.h"
 #include "gui/Preview.h"
 #include "setup/AtLogon.h"
+#include "setup/Identity.h"
 #include "setup/Update.h"
 #include "gui/Theme.h"
 #include "gui/Tooltip.h"
@@ -108,6 +109,7 @@ private:
     bool FindMachine();
     bool Launch(std::vector<std::wstring> arguments, const std::string& input);
     void InstallSystem();
+    void AskForNumbers(Setup::Numbers& numbers);
     void RemoveSystem();
     // `open`: an app of macOS that opens then.
     void StartMachine(bool recovery = false, const std::wstring& open = {}, bool hidden = false);

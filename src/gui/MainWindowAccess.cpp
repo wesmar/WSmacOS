@@ -92,7 +92,8 @@ void MainWindow::AccessElements(std::vector<Access::Element>& out) {
         parts.push_back(std::format(L"{}, {}, {}", Text::Get(PartName(part.id)), part.path.filename().wstring(),
                                     Text::Get(StateOf(part))));
     rows(kSystem, kSystemHeading, kSystemRowFirst, IDS_CARD_SYSTEM, m_systemCard, kSystemRowH, system);
-    if (m_preview.shown()) add(kComponents, 0, Access::Role::Group, Text::Get(IDS_CARD_PREVIEW) + (Installing() ? L". " + Text::Get(IDS_PREVIEW_HINT) : L""), m_componentsCard);
+    if (m_preview.shown())
+        add(kComponents, 0, Access::Role::Group, Text::Get(IDS_CARD_PREVIEW) + (Installing() ? L". " + Text::Get(IDS_PREVIEW_HINT) : L""), m_componentsCard);
     else rows(kComponents, kComponentsHeading, kComponentFirst, IDS_CARD_COMPONENTS, m_componentsCard, kComponentRowH, parts);
 
     child(0, CmdExpand);

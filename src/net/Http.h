@@ -35,6 +35,8 @@ struct Chunk {
 
 // Loads `request` into `part`. What is there already is checked and kept up to the first wrong
 // chunk. A chunk that arrives damaged is loaded again; `attempts` counts failures in a row.
-Result<> Download(const Request& request, const std::filesystem::path& part, const std::vector<Chunk>& chunks, int attempts, const ProgressFn& progress, const LogFn& log, std::stop_token stop);
+Result<> Download(
+    const Request& request, const std::filesystem::path& part, const std::vector<Chunk>& chunks, int attempts, const ProgressFn& progress, const LogFn& log,
+    std::stop_token stop);
 
 }  // namespace WM::Net

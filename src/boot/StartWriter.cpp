@@ -119,9 +119,15 @@ Tree DescribeMachine(const StartSettings& settings) {
     tree.Node("runtime-services", 0);
     tree.Later("table", Value::kRuntimeServices);
     tree.Node("configuration-table", 3);
-    Table(tree, "8868E871-E4F1-11D3-BC22-0080C73C8881", {0x71, 0xE8, 0x68, 0x88, 0xF1, 0xE4, 0xD3, 0x11, 0xBC, 0x22, 0x00, 0x80, 0xC7, 0x3C, 0x88, 0x81}, "ACPI_20", Value::kAcpi);
-    Table(tree, "EB9D2D30-2D88-11D3-9A16-0090273FC14D", {0x30, 0x2D, 0x9D, 0xEB, 0x88, 0x2D, 0xD3, 0x11, 0x9A, 0x16, 0x00, 0x90, 0x27, 0x3F, 0xC1, 0x4D}, "ACPI", Value::kAcpi);
-    Table(tree, "EB9D2D31-2D88-11D3-9A16-0090273FC14D", {0x31, 0x2D, 0x9D, 0xEB, 0x88, 0x2D, 0xD3, 0x11, 0x9A, 0x16, 0x00, 0x90, 0x27, 0x3F, 0xC1, 0x4D}, {}, Value::kSmbios);
+    Table(
+        tree, "8868E871-E4F1-11D3-BC22-0080C73C8881", {0x71, 0xE8, 0x68, 0x88, 0xF1, 0xE4, 0xD3, 0x11, 0xBC, 0x22, 0x00, 0x80, 0xC7, 0x3C, 0x88, 0x81},
+        "ACPI_20", Value::kAcpi);
+    Table(
+        tree, "EB9D2D30-2D88-11D3-9A16-0090273FC14D", {0x30, 0x2D, 0x9D, 0xEB, 0x88, 0x2D, 0xD3, 0x11, 0x9A, 0x16, 0x00, 0x90, 0x27, 0x3F, 0xC1, 0x4D}, "ACPI",
+        Value::kAcpi);
+    Table(
+        tree, "EB9D2D31-2D88-11D3-9A16-0090273FC14D", {0x31, 0x2D, 0x9D, 0xEB, 0x88, 0x2D, 0xD3, 0x11, 0x9A, 0x16, 0x00, 0x90, 0x27, 0x3F, 0xC1, 0x4D}, {},
+        Value::kSmbios);
     tree.Node("platform", 0);
     tree.Number("FSBFrequency", kBusFrequency);
     tree.Number("InitialTSC", std::uint64_t{0});
@@ -161,7 +167,8 @@ Bytes MemoryOf(Reader file, const Collection& collection) {
     Bytes memory(static_cast<std::size_t>(PageUp(end - first)));
     for (const auto& [segment, at] : collection.segments()) {
         if (segment.fileSize > segment.size) throw Corrupt{L"a segment has more data than memory"};
-        std::ranges::copy(file.Part(segment.offset, segment.fileSize), memory.begin() + static_cast<std::ptrdiff_t>(segment.size ? segment.address - first : 0));
+        std::ranges::copy(
+            file.Part(segment.offset, segment.fileSize), memory.begin() + static_cast<std::ptrdiff_t>(segment.size ? segment.address - first : 0));
     }
     return memory;
 }
@@ -223,8 +230,12 @@ std::vector<Variable> DescribeFirmware(const StartSettings& settings) {
         one.size = static_cast<std::uint32_t>(value.size());
         std::ranges::copy(value, one.value);
     };
-    const auto number = [&]<class T>(const Group& group, std::string_view name, T value) { put(group, name, {reinterpret_cast<const std::uint8_t*>(&value), sizeof(value)}); };
-    const auto text = [&](const Group& group, std::string_view name, std::string_view value) { put(group, name, {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()}); };
+    const auto number = [&]<class T>(const Group& group, std::string_view name, T value) {
+        put(group, name, {reinterpret_cast<const std::uint8_t*>(&value), sizeof(value)});
+    };
+    const auto text = [&](const Group& group, std::string_view name, std::string_view value) {
+        put(group, name, {reinterpret_cast<const std::uint8_t*>(value.data()), value.size()});
+    };
 
     constexpr std::uint8_t kYes = 1, kNo = 0;
     number(kSecureBoot, "AppleSecureBootPolicy", kNo);
@@ -232,7 +243,8 @@ std::vector<Variable> DescribeFirmware(const StartSettings& settings) {
     number(kSecureBoot, "ApBoardID", std::uint32_t{0xF0});
     number(kSecureBoot, "ApSecurityDomain", std::uint32_t{1});
     number(kSecureBoot, "CertificateEpoch", std::uint8_t{2});
-    for (const std::string_view name : {"ApProductionStatus", "ApSecurityMode", "EffectiveProductionStatus", "EffectiveSecurityMode", "InternalUseOnlyUnit"}) number(kSecureBoot, name, kYes);
+    for (const std::string_view name : {"ApProductionStatus", "ApSecurityMode", "EffectiveProductionStatus", "EffectiveSecurityMode", "InternalUseOnlyUnit"})
+        number(kSecureBoot, name, kYes);
     number(kSecureBoot, "MixNMatchPreventionStatus", kNo);
     const auto identity = InTextOrder(settings.mac.identity);
     put(kSecureBoot, "ApECID", std::span(identity).first<8>());

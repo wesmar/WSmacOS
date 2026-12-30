@@ -356,8 +356,8 @@ bool MenuBar::OpenByMnemonic(HWND owner, wchar_t key) {
 
 void MenuBar::TrackContext(HWND owner, HMENU menu, POINT screen, bool above) {
     const HookHandle frames(SetWindowsHookExW(WH_CALLWNDPROC, WatchMenus, nullptr, GetCurrentThreadId()));
-    const UINT command = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_LEFTALIGN | (above ? TPM_BOTTOMALIGN : TPM_TOPALIGN) | TPM_RIGHTBUTTON | TPM_RETURNCMD,
-                                                            screen.x, screen.y, owner, nullptr));
+    const UINT flags = TPM_LEFTALIGN | (above ? TPM_BOTTOMALIGN : TPM_TOPALIGN) | TPM_RIGHTBUTTON | TPM_RETURNCMD;
+    const UINT command = static_cast<UINT>(TrackPopupMenuEx(menu, flags, screen.x, screen.y, owner, nullptr));
     if (command) PostMessageW(owner, WM_COMMAND, MAKEWPARAM(command, 0), 0);
 }
 

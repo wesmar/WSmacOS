@@ -70,10 +70,11 @@ std::vector<std::uint8_t> Pixels(IWICImagingFactory* wic, const fs::path& png, i
     ComPtr<IWICFormatConverter> converter;
     ComPtr<IWICBitmapScaler> scaler;
     std::vector<std::uint8_t> pixels(std::size_t{size} * size * 4);
-    if (FAILED(wic->CreateDecoderFromFilename(png.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf())) || FAILED(decoder->GetFrame(0, frame.GetAddressOf())) ||
-        FAILED(wic->CreateFormatConverter(converter.GetAddressOf())) ||
+    if (FAILED(wic->CreateDecoderFromFilename(png.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf())) ||
+        FAILED(decoder->GetFrame(0, frame.GetAddressOf())) || FAILED(wic->CreateFormatConverter(converter.GetAddressOf())) ||
         FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) ||
-        FAILED(wic->CreateBitmapScaler(scaler.GetAddressOf())) || FAILED(scaler->Initialize(converter.Get(), size, size, WICBitmapInterpolationModeHighQualityCubic)) ||
+        FAILED(wic->CreateBitmapScaler(scaler.GetAddressOf())) ||
+        FAILED(scaler->Initialize(converter.Get(), size, size, WICBitmapInterpolationModeHighQualityCubic)) ||
         FAILED(scaler->CopyPixels(nullptr, size * 4, static_cast<UINT>(pixels.size()), pixels.data())))
         return {};
     return pixels;
@@ -194,7 +195,8 @@ void AppsPanel::Load() {
     m_loading = true;
     m_reloadPending = false;
     if (m_loader.joinable()) m_loader.join();  // its result arrived already: it is ending
-    m_loader = std::jthread([hwnd = m_hwnd, generation = ++m_generation, px = m_iconPx, machine = m_hooks.machine(), ask = m_hooks.running(), known = m_loaded](std::stop_token stop) {
+    m_loader = std::jthread([hwnd = m_hwnd, generation = ++m_generation, px = m_iconPx, machine = m_hooks.machine(), ask = m_hooks.running(),
+                             known = m_loaded](std::stop_token stop) {
         const ComApartment com;
         ComPtr<IWICImagingFactory> wic;
         (void)CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(wic.GetAddressOf()));
@@ -411,7 +413,10 @@ void AppsPanel::Run(AppAction action) {
         if (CopyToClipboard(m_hwnd, app.id)) Log(Level::Info, Text::Format(IDS_LOG_APP_COPIED, app.id));
         break;
     case AppAction::Remove:
-        if (!Confirm(GetAncestor(m_hwnd, GA_ROOT), Text::Format(IDS_APPS_REMOVE_HEADING, app.name), Text::Get(IDS_APPS_REMOVE_TEXT), Text::Get(IDS_APPS_REMOVE_OK), true)) break;
+        if (!Confirm(
+                GetAncestor(m_hwnd, GA_ROOT), Text::Format(IDS_APPS_REMOVE_HEADING, app.name), Text::Get(IDS_APPS_REMOVE_TEXT), Text::Get(IDS_APPS_REMOVE_OK),
+                true))
+            break;
         [[fallthrough]];
     default: Manage(action, app); break;
     }
@@ -435,7 +440,10 @@ void AppsPanel::Manage(AppAction action, const Apps::App& app) {
     InvalidateRect(m_hwnd, nullptr, FALSE);
     if (m_manager.joinable()) m_manager.join();  // the previous one reported already
     m_manager = std::jthread([hwnd = m_hwnd, action, app] {
-        auto result = action == AppAction::Open ? Apps::OpenApart(app.id) : action == AppAction::Desktop ? Apps::Open(app.id) : action == AppAction::Finder ? Apps::ShowInFinder(app) : Apps::MoveToTrash(app);
+        auto result = action == AppAction::Open      ? Apps::OpenApart(app.id)
+                      : action == AppAction::Desktop ? Apps::Open(app.id)
+                      : action == AppAction::Finder  ? Apps::ShowInFinder(app)
+                                                     : Apps::MoveToTrash(app);
         Post(hwnd, WM_APPS_MANAGED, std::make_unique<Managed>(action, app, std::move(result)));
     });
 }
@@ -498,8 +506,10 @@ void AppsPanel::InstallNext() {
 }
 
 bool AppsPanel::Trusted(const Trust& question) const {
-    return Confirm(GetAncestor(m_hwnd, GA_ROOT), Text::Format(IDS_APPS_TRUST_HEADING, question.file),
-                   question.signer.empty() ? Text::Get(IDS_APPS_TRUST_UNSIGNED) : Text::Format(IDS_APPS_TRUST_SIGNED, question.signer), Text::Get(IDS_APPS_TRUST_OK), true);
+    return Confirm(
+        GetAncestor(m_hwnd, GA_ROOT), Text::Format(IDS_APPS_TRUST_HEADING, question.file),
+        question.signer.empty() ? Text::Get(IDS_APPS_TRUST_UNSIGNED) : Text::Format(IDS_APPS_TRUST_SIGNED, question.signer), Text::Get(IDS_APPS_TRUST_OK),
+        true);
 }
 
 void AppsPanel::OnFinished(const Finished& done) {
@@ -538,7 +548,11 @@ std::wstring AppsPanel::EmptyText() const {
 
 std::wstring AppsPanel::DropText() const {
     if (m_installing.empty()) return m_waiting.empty() ? Text::Get(IDS_APPS_DROP) : Text::Format(IDS_APPS_WAITING, m_waiting.front().filename().wstring());
-    return Text::Format(m_step == Apps::Step::Sending ? IDS_APPS_SENDING : m_step == Apps::Step::Checking ? IDS_APPS_CHECKING : IDS_APPS_INSTALLING, m_installing);
+    return Text::Format(
+        m_step == Apps::Step::Sending    ? IDS_APPS_SENDING
+        : m_step == Apps::Step::Checking ? IDS_APPS_CHECKING
+                                         : IDS_APPS_INSTALLING,
+        m_installing);
 }
 
 void AppsPanel::LayoutParts() {
@@ -682,8 +696,10 @@ void AppsPanel::Paint() {
         const D2D1_RECT_F titleRect{p, m_header.top + f.F(4), m_refresh.left - f.F(8), m_header.bottom};
         c.Text(title, titleRect, Font::Title, Color::Text);
         if (m_loaded)
-            c.Text(m_apps.empty() ? std::wstring() : std::format(L"{}", m_apps.size()), {titleRect.left + c.Width(title, Font::Title) + f.F(10), titleRect.top + f.F(3), titleRect.right, titleRect.bottom},
-                   Font::Caption, Color::Text3);
+            c.Text(
+                m_apps.empty() ? std::wstring() : std::format(L"{}", m_apps.size()),
+                {titleRect.left + c.Width(title, Font::Title) + f.F(10), titleRect.top + f.F(3), titleRect.right, titleRect.bottom}, Font::Caption,
+                Color::Text3);
         for (const auto& [rect, hit, glyph] : {std::tuple{m_refresh, Hit::Refresh, Icon::Refresh}, std::tuple{m_close, Hit::Close, Icon::Close}}) {
             if (m_hot.what == hit) c.Fill(rect, Color::ControlHot, f.F(4));
             const D2D1_COLOR_F color = hit == Hit::Refresh && m_loading ? Color::AccentText : Color::Text2;  // blue while reading
@@ -731,11 +747,13 @@ void AppsPanel::PaintDrop(Canvas& c) {
     if (hot) c.Fill(m_drop, Color::Hover, f.F(6));
     ComPtr<ID2D1StrokeStyle> dashes;
     ComPtr<ID2D1SolidColorBrush> brush;
-    const D2D1_STROKE_STYLE_PROPERTIES style = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.0f, D2D1_DASH_STYLE_DASH);
+    const D2D1_STROKE_STYLE_PROPERTIES style = D2D1::StrokeStyleProperties(
+        D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.0f, D2D1_DASH_STYLE_DASH);
     if (SUCCEEDED(Graphics::Get().D2D()->CreateStrokeStyle(style, nullptr, 0, dashes.GetAddressOf())) &&
         SUCCEEDED(c.target().CreateSolidColorBrush(hot ? Color::AccentText : Color::Text3, brush.GetAddressOf())))
         c.target().DrawRoundedRectangle(D2D1::RoundedRect(Inset(m_drop, 0.5f, 0.5f), f.F(6), f.F(6)), brush.Get(), f.F(1), dashes.Get());
-    c.Text(std::wstring(1, Icon::Upload), {m_drop.left + f.F(12), m_drop.top, m_drop.left + f.F(42), m_drop.bottom}, Font::Icon, Color::AccentText, Align::Center);
+    c.Text(
+        std::wstring(1, Icon::Upload), {m_drop.left + f.F(12), m_drop.top, m_drop.left + f.F(42), m_drop.bottom}, Font::Icon, Color::AccentText, Align::Center);
     const std::wstring text = DropText();
     const float left = m_drop.left + f.F(50), width = m_drop.right - f.F(12) - left, bar = busy ? f.F(12) : 0;
     const float h = std::min(c.ParagraphHeight(text, width, Font::Caption), f.F(kDropH - 16) - bar), top = (m_drop.top + m_drop.bottom - h - bar) / 2;

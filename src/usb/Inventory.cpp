@@ -30,9 +30,13 @@ constexpr GUID kAnyUsb{0xA5DCBF10, 0x6530, 0x11D2, {0x90, 0x1F, 0x00, 0xC0, 0x4F
 constexpr GUID kAnyHid{0x4D1E55B2, 0xF16F, 0x11CF, {0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30}};
 wchar_t kUsbDevices[] = L"{88BAE032-5A81-49F0-BC3D-A4FF138216D6}";  // the class of that file
 
-bool Same(std::wstring_view a, std::wstring_view b) { return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL; }
+bool Same(std::wstring_view a, std::wstring_view b) {
+    return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
 template <std::size_t N>
-bool OneOf(std::wstring_view text, const std::array<const wchar_t*, N>& all) { return std::ranges::any_of(all, [&](const wchar_t* one) { return Same(text, one); }); }
+bool OneOf(std::wstring_view text, const std::array<const wchar_t*, N>& all) {
+    return std::ranges::any_of(all, [&](const wchar_t* one) { return Same(text, one); });
+}
 
 std::vector<std::wstring> Split(const std::vector<wchar_t>& list) {
     std::vector<std::wstring> items;
@@ -93,16 +97,22 @@ std::optional<Found> Look(DEVINST node, const std::wstring& id, bool inside) {
     const auto vendor = Number(id, L"VID_"), product = Number(id, L"PID_");
     const std::wstring service = Words(node, DEVPKEY_Device_Service);
     if (!vendor || !product || OneOf(service, kHubs)) return std::nullopt;
-    if (const auto policy = Property(node, DEVPKEY_Device_RemovalPolicy); !inside && (policy.empty() || policy.front() == CM_REMOVAL_POLICY_EXPECT_NO_REMOVAL)) return std::nullopt;
+    if (const auto policy = Property(node, DEVPKEY_Device_RemovalPolicy); !inside && (policy.empty() || policy.front() == CM_REMOVAL_POLICY_EXPECT_NO_REMOVAL))
+        return std::nullopt;
 
-    Found found{.kind = Found::Kind::Whole, .id = id, .name = Words(node, DEVPKEY_Device_BusReportedDeviceDesc), .path = {}, .vendor = *vendor, .product = *product};
+    Found found{
+        .kind = Found::Kind::Whole, .id = id, .name = Words(node, DEVPKEY_Device_BusReportedDeviceDesc), .path = {}, .vendor = *vendor, .product = *product};
     for (const DEVPROPKEY* const key : {&DEVPKEY_Device_FriendlyName, &DEVPKEY_Device_DeviceDesc})
         if (found.name.empty()) found.name = Words(node, *key);
     std::vector<DEVINST> parts;
     Below(node, parts);
     for (const DEVINST part : parts) {
         const auto hardware = Split(Property(part, DEVPKEY_Device_HardwareIds));
-        if (std::ranges::any_of(hardware, [](const std::wstring& one) { return Same(one, L"HID_DEVICE_UP:F1D0_U:0001"); })) return found.kind = Found::Kind::Key, found.path = Path(IdOf(part), kAnyHid), found;
+        if (std::ranges::any_of(hardware, [](const std::wstring& one) { return Same(one, L"HID_DEVICE_UP:F1D0_U:0001"); })) {
+            found.kind = Found::Kind::Key;
+            found.path = Path(IdOf(part), kAnyHid);
+            return found;
+        }
     }
     for (const DEVINST part : parts) {
         const std::wstring kind = Words(part, DEVPKEY_Device_Class);
@@ -138,7 +148,8 @@ std::optional<SP_DRVINFO_DATA_W> Driver(DeviceSet& set) {
     SP_DRVINFO_DATA_W entry{.cbSize = sizeof(SP_DRVINFO_DATA_W)};
     for (DWORD i = 0; SetupDiEnumDriverInfoW(set.value, &set.device, SPDIT_CLASSDRIVER, i, &entry); ++i) {
         SP_DRVINFO_DETAIL_DATA_W detail{.cbSize = sizeof(SP_DRVINFO_DETAIL_DATA_W)};
-        if (!SetupDiGetDriverInfoDetailW(set.value, &set.device, &entry, &detail, sizeof detail, nullptr) && GetLastError() != ERROR_INSUFFICIENT_BUFFER) continue;
+        if (!SetupDiGetDriverInfoDetailW(set.value, &set.device, &entry, &detail, sizeof detail, nullptr) && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+            continue;
         const std::wstring_view section = detail.SectionName;
         if (section.starts_with(kForMachines)) return entry;
         if (section.starts_with(kPlain) && !plain) plain = entry;
@@ -184,7 +195,9 @@ Result<> Take(const std::wstring& id) {
     SP_DEVINSTALL_PARAMS_W how{.cbSize = sizeof(SP_DEVINSTALL_PARAMS_W)};
     const auto listed = [&] {
         if (!SetupDiSetDeviceRegistryPropertyW(set.value, &set.device, SPDRP_CLASSGUID, reinterpret_cast<const BYTE*>(kUsbDevices), sizeof kUsbDevices) ||
-            !SetupDiGetDeviceInstallParamsW(set.value, &set.device, &how) || !GetWindowsDirectoryW(how.DriverPath, MAX_PATH) || wcscat_s(how.DriverPath, kInf) != 0) return false;
+            !SetupDiGetDeviceInstallParamsW(set.value, &set.device, &how) || !GetWindowsDirectoryW(how.DriverPath, MAX_PATH) ||
+            wcscat_s(how.DriverPath, kInf) != 0)
+            return false;
         how.Flags |= DI_ENUMSINGLEINF | DI_QUIETINSTALL;
         how.FlagsEx |= DI_FLAGSEX_ALLOWEXCLUDEDDRVS;
         return SetupDiSetDeviceInstallParamsW(set.value, &set.device, &how) && SetupDiBuildDriverInfoList(set.value, &set.device, SPDIT_CLASSDRIVER);

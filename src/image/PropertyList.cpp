@@ -15,8 +15,11 @@ public:
     explicit Binary(std::span<const std::uint8_t> list) : m_list(list) {
         if (list.size() < 40) throw Strange{};
         const std::size_t tail = list.size() - 32;
-        m_place = list[tail + 6], m_name = list[tail + 7];
-        m_count = Number(tail + 8, 8), m_top = Number(tail + 16, 8), m_table = Number(tail + 24, 8);
+        m_place = list[tail + 6];
+        m_name = list[tail + 7];
+        m_count = Number(tail + 8, 8);
+        m_top = Number(tail + 16, 8);
+        m_table = Number(tail + 24, 8);
         if (!m_place || m_place > 8 || !m_name || m_name > 8 || m_table > list.size() || m_count > (list.size() - m_table) / m_place) throw Strange{};
     }
     std::string Under(std::string_view key) const {
@@ -42,7 +45,9 @@ private:
         const std::uint8_t few = Byte(at++) & 15;
         if (few != 15) return few;
         const std::size_t size = std::size_t{1} << (Byte(at++) & 3);
-        return Number((at += size) - size, size);
+        const std::uint64_t count = Number(at, size);
+        at += size;
+        return count;
     }
     std::string Text(std::uint64_t object) const {
         std::uint64_t at = Place(object);

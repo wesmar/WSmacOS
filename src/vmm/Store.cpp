@@ -16,7 +16,10 @@
 namespace WM::Vmm {
 namespace {
 
-constexpr wchar_t kFolder[] = L"MachineFolder", kMemory[] = L"MemoryMB", kProcessors[] = L"Processors", kFolders[] = L"SharedFolders", kCard[] = L"GraphicsCard", kClipboard[] = L"SharedClipboard", kDrive[] = L"Drive", kCamera[] = L"Camera", kMicrophone[] = L"Microphone", kLocation[] = L"Location", kNotices[] = L"Notifications", kCards[] = L"CardReader", kUsb[] = L"UsbDevices", kBluetooth[] = L"Bluetooth", kKeeps[] = L"KeepRunning";
+constexpr wchar_t kFolder[] = L"MachineFolder", kMemory[] = L"MemoryMB", kProcessors[] = L"Processors", kFolders[] = L"SharedFolders",
+                  kCard[] = L"GraphicsCard", kClipboard[] = L"SharedClipboard", kDrive[] = L"Drive", kCamera[] = L"Camera", kMicrophone[] = L"Microphone",
+                  kLocation[] = L"Location", kNotices[] = L"Notifications", kCards[] = L"CardReader", kUsb[] = L"UsbDevices", kBluetooth[] = L"Bluetooth",
+                  kKeeps[] = L"KeepRunning";
 constexpr wchar_t kReadOnly = L'<';  // in front of a shared folder: no path begins so
 
 std::filesystem::path DefaultFolder() { return KnownFolder(FOLDERID_ProgramData) / (Config::kAppTitle + Settings::Trial()); }
@@ -77,7 +80,12 @@ std::uint32_t DefaultProcessors() {
 }
 
 Files::Files(const std::filesystem::path& folder)
-    : identity(folder / L"machine.json"), bootDisk(folder / L"boot.vhd"), systemDisk(folder / L"macos.vhdx"), uefi(folder / L"uefi.vmgs"), start(folder / L"start.json"), setup(folder / L"setup"),
+    : identity(folder / L"machine.json"),
+      bootDisk(folder / L"boot.vhd"),
+      systemDisk(folder / L"macos.vhdx"),
+      uefi(folder / L"uefi.vmgs"),
+      start(folder / L"start.json"),
+      setup(folder / L"setup"),
       newDisk(setup / L"macos.vhdx") {}
 
 bool Installed(const std::filesystem::path& folder) {
@@ -199,7 +207,8 @@ std::wstring Store::version() const {
 }
 
 std::vector<Part> Store::Parts() const {
-    std::vector<Part> parts{{Part::Id::Drivers, BootFiles(m_folder)}, {Part::Id::SystemDisk, Files(m_folder).systemDisk}, {Part::Id::Graphics, GraphicsLibrary(m_folder)}};
+    std::vector<Part> parts{
+        {Part::Id::Drivers, BootFiles(m_folder)}, {Part::Id::SystemDisk, Files(m_folder).systemDisk}, {Part::Id::Graphics, GraphicsLibrary(m_folder)}};
     for (Part& part : parts) part.bytes = part.id == Part::Id::Drivers ? BytesInside(part.path) : BytesOnDrive(part.path);
     return parts;
 }

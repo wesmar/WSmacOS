@@ -33,7 +33,9 @@ void AppendFormat(std::vector<BYTE>& to, BYTE index, std::span<const Mode* const
     BYTE number = 0;
     for (const Mode* mode : modes) {
         const UINT32 bits = mode->bytes() * 8;
-        const auto rate = [&](UINT32 interval) { return static_cast<UINT32>(std::min<std::uint64_t>(static_cast<std::uint64_t>(bits) * kClock / interval, 0xFFFF'FFFF)); };
+        const auto rate = [&](UINT32 interval) {
+            return static_cast<UINT32>(std::min<std::uint64_t>(static_cast<std::uint64_t>(bits) * kClock / interval, 0xFFFF'FFFF));
+        };
         Append(to, {static_cast<int>(26 + 4 * mode->intervals.size()), 0x24, (compressed ? kCompressed : kUncompressed) + 1, ++number, 0});
         AppendNumber(to, mode->width);
         AppendNumber(to, mode->height);

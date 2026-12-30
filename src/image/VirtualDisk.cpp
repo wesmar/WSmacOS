@@ -92,7 +92,10 @@ bool VirtualDisk::ReadTables() {
     for (std::uint32_t i = 0; i < itemCount; ++i) {
         const auto item = At<Item>(items, 32 + i * sizeof(Item));
         if (!item) return false;
-        if (item->id == kFileParameters) m_block = At<std::uint32_t>(items, item->at).value_or(0), flags = At<std::uint32_t>(items, item->at + 4ull).value_or(kHasParent);
+        if (item->id == kFileParameters) {
+            m_block = At<std::uint32_t>(items, item->at).value_or(0);
+            flags = At<std::uint32_t>(items, item->at + 4ull).value_or(kHasParent);
+        }
         if (item->id == kDiskSize) m_size = At<std::uint64_t>(items, item->at).value_or(0);
         if (item->id == kSectorSize) sector = At<std::uint32_t>(items, item->at).value_or(0);
     }

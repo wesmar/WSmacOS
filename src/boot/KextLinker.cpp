@@ -49,7 +49,8 @@ std::uint64_t Module::EndOf(std::uint64_t address) const {
     return end;
 }
 
-LinkedKext::LinkedKext(Reader program, std::uint64_t address, std::uint32_t offset, const std::vector<const Module*>& needed) : m_address(address), m_offset(offset) {
+LinkedKext::LinkedKext(Reader program, std::uint64_t address, std::uint32_t offset, const std::vector<const Module*>& needed)
+    : m_address(address), m_offset(offset) {
     program = ForThisProcessor(program);
     LayOut(program);
     ReadSymbols(needed);

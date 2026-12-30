@@ -62,7 +62,8 @@ Result<Release> Latest(std::stop_token stop) {
     if (!bytes) return Fail(bytes.error());
     Release release{*version, *setup, {.bytes = static_cast<std::uint32_t>(std::min<std::uint64_t>(*bytes, kLargestSetup))}};
     if (hash->size() != release.whole.sha256.size() * 2 || release.setup.find_first_of(L"/\\:") != std::wstring::npos) return Fail(Text::Get(IDS_UPDATE_BAD));
-    for (std::size_t i = 0; i < release.whole.sha256.size(); ++i) release.whole.sha256[i] = static_cast<std::uint8_t>(std::wcstoul(hash->substr(i * 2, 2).c_str(), nullptr, 16));
+    for (std::size_t i = 0; i < release.whole.sha256.size(); ++i)
+        release.whole.sha256[i] = static_cast<std::uint8_t>(std::wcstoul(hash->substr(i * 2, 2).c_str(), nullptr, 16));
     return release;
 }
 
@@ -120,7 +121,8 @@ Result<> Install(const ProgressFn& progress, const LogFn& log, std::stop_token s
     std::wstring line = std::format(L"\"{}\" /i \"{}\" /passive /norestart OPENAGAIN=1", installer, setup.wstring());
     STARTUPINFOW startup{.cb = sizeof startup};
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(installer.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) return Fail(ErrorText(installer, GetLastError()));
+    if (!CreateProcessW(installer.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
+        return Fail(ErrorText(installer, GetLastError()));
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return {};

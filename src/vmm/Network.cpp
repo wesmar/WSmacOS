@@ -79,7 +79,9 @@ DWORD EndSharing() {
     (void)EnumServicesStatusExW(manager.get(), SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, nullptr, 0, &size, &count, &from, nullptr);
     std::vector<ENUM_SERVICE_STATUS_PROCESSW> room(size / sizeof(ENUM_SERVICE_STATUS_PROCESSW) + 1);
     from = 0;
-    if (!EnumServicesStatusExW(manager.get(), SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, reinterpret_cast<BYTE*>(room.data()), static_cast<DWORD>(room.size() * sizeof room[0]), &size, &count, &from, nullptr))
+    if (!EnumServicesStatusExW(
+            manager.get(), SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, reinterpret_cast<BYTE*>(room.data()),
+            static_cast<DWORD>(room.size() * sizeof room[0]), &size, &count, &from, nullptr))
         return GetLastError();
     const std::span services(room.data(), count);
     const auto sharing = std::ranges::find_if(services, [](const auto& one) { return _wcsicmp(one.lpServiceName, L"SharedAccess") == 0; });

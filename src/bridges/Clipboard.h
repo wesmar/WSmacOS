@@ -7,6 +7,7 @@
 // come into a folder of ours, small ones at once. Large ones are left where they are, when Windows sees them there: on the
 // drive with the files of macOS. Otherwise they come when a program of Windows wants them, and it waits meanwhile.
 #pragma once
+#include "bridges/MacFiles.h"
 #include "guest/Process.h"
 #include "support/Json.h"
 #include <Windows.h>
@@ -30,12 +31,15 @@ class Clipboard {
 public:
     struct Files {
         std::function<std::vector<std::wstring>(const std::vector<std::wstring>&)> offer;  // files of Windows; their paths in macOS
-        std::filesystem::path room;  // where files of macOS come to
-        std::wstring roomInMac;      // empty: they do not come
-        std::function<std::wstring(std::wstring_view)> find;  // where Windows sees a file of macOS already; empty: nowhere
+        MacFiles::Ways ways;  // for those of macOS
     };
 
-    Clipboard(Guest::AgentDevice& agent, Guest::SocketDevice& sockets, Files files, LogFn log) : m_agent(agent), m_sockets(sockets), m_files(std::move(files)), m_log(std::move(log)) {}
+    Clipboard(Guest::AgentDevice& agent, Guest::SocketDevice& sockets, Files files, LogFn log)
+        : m_agent(agent),
+          m_sockets(sockets),
+          m_offer(std::move(files.offer)),
+          m_macFiles(agent, sockets, std::move(files.ways), L"clip"),
+          m_log(std::move(log)) {}
     ~Clipboard();
     Clipboard(const Clipboard&) = delete;
     Clipboard& operator=(const Clipboard&) = delete;
@@ -52,11 +56,7 @@ private:
     void ToMac();
     void ToWindows();
     void Tell(std::wstring_view what) const;
-    // Files of macOS: the program that copies them, then what Windows gets for them.
-    void Fetch(bool all);
-    std::vector<std::wstring> Fetched();
-    [[nodiscard]] std::vector<std::wstring> InPlace() const;  // empty: not all of them are to be seen
-    void Render();
+    void Render();  // the files of macOS
     // The helper in macOS, which runs as the user who is logged in. One question, one answer.
     std::optional<Json::Value> Ask(const Json::Object& question);
     bool Begin();
@@ -66,11 +66,9 @@ private:
 
     Guest::AgentDevice& m_agent;
     Guest::SocketDevice& m_sockets;
-    Files m_files;
-    std::string m_copied;                    // the paths of the files of macOS that are on the clipboard of Windows, each with a zero byte
+    std::function<std::vector<std::wstring>(const std::vector<std::wstring>&)> m_offer;
+    MacFiles m_macFiles;      // that are on the clipboard of Windows
     bool m_rendering = false;
-    std::optional<Guest::Process> m_copier;  // of them
-    std::uint64_t m_folder = 0;              // the number of the folder in m_files.room that they come to
     LogFn m_log;  // only what did not arrive, and whose fault that was; never the contents
     KernelHandle m_end;
     std::optional<Guest::Process> m_login;   // ends when somebody is logged in

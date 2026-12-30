@@ -24,8 +24,16 @@ std::uint32_t Geometry(std::uint64_t bytes) {
         perTrack = 17;
         tracks = sectors / perTrack;
         heads = std::max<std::uint64_t>(4, (tracks + 1023) / 1024);
-        if (tracks >= heads * 1024 || heads > 16) perTrack = 31, heads = 16, tracks = sectors / perTrack;
-        if (tracks >= heads * 1024) perTrack = 63, heads = 16, tracks = sectors / perTrack;
+        if (tracks >= heads * 1024 || heads > 16) {
+            perTrack = 31;
+            heads = 16;
+            tracks = sectors / perTrack;
+        }
+        if (tracks >= heads * 1024) {
+            perTrack = 63;
+            heads = 16;
+            tracks = sectors / perTrack;
+        }
     }
     return static_cast<std::uint32_t>(tracks / heads << 16 | heads << 8 | perTrack);
 }
@@ -69,7 +77,8 @@ Result<> Append(HANDLE file, const std::filesystem::path& name) {
     constexpr LONGLONG kUnit = 1 << 20;
     end.QuadPart = (size.QuadPart + kUnit - 1) / kUnit * kUnit;
     const Footer footer = MakeFooter(static_cast<std::uint64_t>(end.QuadPart));
-    if (!SetFilePointerEx(file, end, nullptr, FILE_BEGIN) || !WriteFile(file, footer.data(), static_cast<DWORD>(footer.size()), &done, nullptr)) return Error(name);
+    if (!SetFilePointerEx(file, end, nullptr, FILE_BEGIN) || !WriteFile(file, footer.data(), static_cast<DWORD>(footer.size()), &done, nullptr))
+        return Error(name);
     return {};
 }
 
@@ -86,7 +95,8 @@ Result<> WriteRawDisk(const std::filesystem::path& file, std::span<const std::ui
     if (!handle) return Error(file);
     DWORD done = 0;
     for (std::size_t at = 0; at < data.size(); at += done)
-        if (!WriteFile(handle.get(), data.data() + at, static_cast<DWORD>(std::min<std::size_t>(data.size() - at, 64u << 20)), &done, nullptr)) return Error(file);
+        if (!WriteFile(handle.get(), data.data() + at, static_cast<DWORD>(std::min<std::size_t>(data.size() - at, 64u << 20)), &done, nullptr))
+            return Error(file);
     return Append(handle.get(), file);
 }
 

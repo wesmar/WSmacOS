@@ -14,18 +14,28 @@ constexpr std::size_t kDataHeader = 4, kMostReports = 128, kAll = ~std::size_t{0
 constexpr UINT16 kReset = 0x0C03, kCountRoom = 0x0C31, kRoom = 0x0C33, kRoomAgain = 0x0C35;  // commands
 constexpr BYTE kDisconnected = 0x05;                                                          // an event
 
-UINT16 Number(const std::vector<BYTE>& packet, std::size_t at) { return at + 1 < packet.size() ? static_cast<UINT16>(packet[at] | packet[at + 1] << 8) : UINT16{0}; }
+UINT16 Number(const std::vector<BYTE>& packet, std::size_t at) {
+    return at + 1 < packet.size() ? static_cast<UINT16>(packet[at] | packet[at + 1] << 8) : UINT16{0};
+}
 
 // What was heard on the air. While the guest is behind, the oldest are dropped: they are lossy anyway.
-bool IsReport(const std::vector<BYTE>& event) { return event.size() > 2 && event[0] == Bt::Hci::kEvtLeMeta && (event[2] == Bt::Hci::kLeAdvertisingReport || event[2] == Bt::Hci::kLeExtendedAdvertisingReport); }
+bool IsReport(const std::vector<BYTE>& event) {
+    return event.size() > 2 && event[0] == Bt::Hci::kEvtLeMeta &&
+           (event[2] == Bt::Hci::kLeAdvertisingReport || event[2] == Bt::Hci::kLeExtendedAdvertisingReport);
+}
 
 // The answer to a command that begins or ends the listening: a controller reports nothing from before it.
-bool EndsReports(const std::vector<BYTE>& event) { return event.size() > 4 && event[0] == Bt::Hci::kEvtCommandComplete && (event[3] == 0x0C || event[3] == 0x42) && event[4] == 0x20; }
+bool EndsReports(const std::vector<BYTE>& event) {
+    return event.size() > 4 && event[0] == Bt::Hci::kEvtCommandComplete && (event[3] == 0x0C || event[3] == 0x42) && event[4] == 0x20;
+}
 
 }  // namespace
 
 Bluetooth::Bluetooth()
-    : m_controller(std::make_unique<Bt::Controller>([this](Bt::Hci::PacketType type, std::vector<BYTE> packet) { Say(type == Bt::Hci::PacketType::Event, std::move(packet)); }, Bt::Scanner::AdapterAddress())) {
+    : m_controller(
+          std::make_unique<Bt::Controller>(
+              [this](Bt::Hci::PacketType type, std::vector<BYTE> packet) { Say(type == Bt::Hci::PacketType::Event, std::move(packet)); },
+              Bt::Scanner::AdapterAddress())) {
     constexpr BYTE kWireless = 0xE0;
     std::vector<BYTE> all;
     Append(all, {9, 4, 0, 0, 3, kWireless, 1, 1, 0});
@@ -62,7 +72,10 @@ void Bluetooth::Reset() {
         const std::scoped_lock guard(m_lock);
         m_heard.clear();
         m_data.clear();
-        for (Way* way : {&m_events, &m_answers}) way->packets.clear(), way->sent = 0;
+        for (Way* way : {&m_events, &m_answers}) {
+            way->packets.clear();
+            way->sent = 0;
+        }
     }
     Hear(true, {0x03, 0x0C, 0});  // its own reset: whoever comes next finds nobody connected
     Gadget::Reset();
@@ -190,7 +203,8 @@ void Bluetooth::Work() {
             if (command) m_controller->OnCommand(packet);
             else m_controller->OnAcl(packet);
             // macOS gives a command a few seconds before it starts its service again.
-            if (const ULONGLONG took = GetTickCount64() - started; took >= 200 && packet.size() >= 2) Bt::Log("hci: {} 0x{:04X} took {} ms", command ? "command" : "data for", packet[0] | packet[1] << 8, took);
+            if (const ULONGLONG took = GetTickCount64() - started; took >= 200 && packet.size() >= 2)
+                Bt::Log("hci: {} 0x{:04X} took {} ms", command ? "command" : "data for", packet[0] | packet[1] << 8, took);
         }
 }
 

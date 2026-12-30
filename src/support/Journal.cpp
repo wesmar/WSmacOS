@@ -159,10 +159,12 @@ void Open(std::wstring_view what) {
     GetLocalTime(&now);
     GetSystemTime(&utc);
     g_begin = GetTickCount64();
-    const std::wstring name = std::format(L"{:04}-{:02}-{:02} {:02}.{:02}.{:02} {}.log", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, what);
+    const std::wstring name = std::format(
+        L"{:04}-{:02}-{:02} {:02}.{:02}.{:02} {}.log", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, what);
     // Only to append: Windows moves each write to the end then.
-    g_file.reset(CreateFileW((folder / name).c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
-                             FILE_ATTRIBUTE_NORMAL, nullptr));
+    g_file.reset(CreateFileW(
+        (folder / name).c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!g_file) return;
     // The library writes the time in UTC, this file the seconds since here.
     Write(std::format(L"{} {} {}, {:02}:{:02}:{:02} UTC", Config::kAppTitle, Config::kAppVersion, what, utc.wHour, utc.wMinute, utc.wSecond));

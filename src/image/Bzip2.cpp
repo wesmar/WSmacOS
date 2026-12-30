@@ -19,7 +19,8 @@ public:
     std::uint32_t Take(int count) {
         while (m_count < count) {
             if (m_at == m_data.size()) throw Corrupt{};
-            m_bits = m_bits << 8 | m_data[m_at++], m_count += 8;
+            m_bits = m_bits << 8 | m_data[m_at++];
+            m_count += 8;
         }
         m_count -= count;
         return static_cast<std::uint32_t>(m_bits >> m_count & ((1ull << count) - 1));
@@ -45,8 +46,10 @@ struct Table {
         for (const std::uint8_t length : lengths) ++count[length];
         std::uint32_t code = 0, at = 0;
         for (int length = 1; length <= kLongest; ++length) {
-            first[length] = code, index[length] = at;
-            code = (code + count[length]) << 1, at += count[length];
+            first[length] = code;
+            index[length] = at;
+            code = (code + count[length]) << 1;
+            at += count[length];
         }
         for (int length = 1; length <= kLongest; ++length)
             for (std::size_t i = 0; i < lengths.size(); ++i)
@@ -107,14 +110,16 @@ void Block(Bits& bits, std::size_t most, std::vector<std::uint8_t>& out, std::si
         const std::uint32_t symbol = codes[chosen[read / kGroup]].Read(bits);
         if (symbol < 2) {  // the front byte, so many times: a number of its own kind
             if (weight > most) throw Corrupt{};
-            run += weight << symbol, weight <<= 1;
+            run += weight << symbol;
+            weight <<= 1;
             continue;
         }
         if (run) {
             if (run > most - sorted.size()) throw Corrupt{};
             sorted.insert(sorted.end(), run, front[0]);
             count[front[0]] += static_cast<std::uint32_t>(run);
-            run = 0, weight = 1;
+            run = 0;
+            weight = 1;
         }
         if (symbol == symbols - 1) break;
         if (sorted.size() == most) throw Corrupt{};
@@ -136,7 +141,8 @@ void Block(Bits& bits, std::size_t most, std::vector<std::uint8_t>& out, std::si
         if (same == 4) {  // after four equal ones stands how many more there are
             if (byte > limit - out.size()) throw Corrupt{};
             out.insert(out.end(), byte, static_cast<std::uint8_t>(last));
-            same = 0, last = -1;
+            same = 0;
+            last = -1;
             continue;
         }
         if (out.size() == limit) throw Corrupt{};

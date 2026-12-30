@@ -57,7 +57,11 @@ BOOL WINAPI OnControl(DWORD event) {
 
 bool Ask(Vmm::Question question, std::stop_token over) {
     struct Words { UINT heading, message, yes; };
-    static constexpr Words kWords[]{{IDS_CUT_HEADING, IDS_CUT_MESSAGE, IDS_BTN_CUT}, {IDS_BREAK_HEADING, IDS_BREAK_MESSAGE, IDS_BTN_BREAK}, {IDS_LOST_HEADING, IDS_LOST_MESSAGE, IDS_BTN_AGAIN}, {IDS_STAYS, IDS_STAYS_TEXT, IDS_BTN_ANYWAY}};
+    static constexpr Words kWords[]{
+        {IDS_CUT_HEADING, IDS_CUT_MESSAGE, IDS_BTN_CUT},
+        {IDS_BREAK_HEADING, IDS_BREAK_MESSAGE, IDS_BTN_BREAK},
+        {IDS_LOST_HEADING, IDS_LOST_MESSAGE, IDS_BTN_AGAIN},
+        {IDS_STAYS, IDS_STAYS_TEXT, IDS_BTN_ANYWAY}};
     const Words& words = kWords[static_cast<int>(question)];
     MSG message;
     PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // this thread has a queue now, for the end of the question
@@ -121,7 +125,10 @@ int UsbDevices(Console& console, std::span<wchar_t*> arguments) {
     }
     for (std::size_t i = 0; i < devices.size(); ++i) {
         static constexpr const wchar_t* kKinds[]{L"security key", L"serial port", L"device"};
-        console.Line(std::format(L"{} {:2}  {}  ({:04X}:{:04X}, {})", given(devices[i]) ? L'*' : L' ', i + 1, devices[i].name, devices[i].vendor, devices[i].product, kKinds[static_cast<int>(devices[i].kind)]));
+        console.Line(
+            std::format(
+                L"{} {:2}  {}  ({:04X}:{:04X}, {})", given(devices[i]) ? L'*' : L' ', i + 1, devices[i].name, devices[i].vendor, devices[i].product,
+                kKinds[static_cast<int>(devices[i].kind)]));
     }
     if (devices.empty()) console.Status(Level::Info, L"There is no USB device that macOS could have");
     return kOk;
@@ -139,8 +146,9 @@ int OnMachine(Console& console, std::wstring_view name, const std::function<int(
         console.Status(Level::Error, Text::English(IDS_ERR_ALREADY));
         return kFailed;
     }
-    const KernelHandle turnOff(CreateEventW(nullptr, FALSE, FALSE, Vmm::kTurnOffEvent)), cut(CreateEventW(nullptr, TRUE, FALSE, Vmm::kCutEvent)), picture(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPictureEvent)),
-        pace(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPaceEvent)), paced(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPacedEvent));
+    const KernelHandle turnOff(CreateEventW(nullptr, FALSE, FALSE, Vmm::kTurnOffEvent)), cut(CreateEventW(nullptr, TRUE, FALSE, Vmm::kCutEvent)),
+        picture(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPictureEvent)), pace(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPaceEvent)),
+        paced(CreateEventW(nullptr, FALSE, FALSE, Vmm::kPacedEvent));
     if (!turnOff || !cut || !picture || !pace || !paced) {
         console.Status(Level::Error, ErrorText(L"CreateEvent", GetLastError()));
         return kFailed;
@@ -168,7 +176,8 @@ int OnMachine(Console& console, std::wstring_view name, const std::function<int(
 }
 
 // `prepare`: when it is certain that nothing else runs. `off`: what is left to do when macOS has turned off by itself.
-int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm::Settings>()>& prepare, const std::function<void(const LogFn& log)>& off = {}) {
+int Run(
+    Console& console, std::wstring_view name, const std::function<Result<Vmm::Settings>()>& prepare, const std::function<void(const LogFn& log)>& off = {}) {
     return OnMachine(console, name, [&](const Vmm::Requests& requests, const LogFn& log) -> int {
         auto prepared = prepare();
         if (!prepared) {
@@ -176,13 +185,20 @@ int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm
             return kFailed;
         }
         Vmm::Settings& settings = *prepared;
-        Journal::Write(std::format(L"machine: {} MB, {} processors, card {}, {}{} shared folders, clipboard {}, drive {}, camera {}, microphone {}, location {}, notifications {}, card readers {}, bluetooth {}", settings.memoryMb, settings.processors, settings.card.empty() ? L"automatic" : settings.card,
-                                   settings.window ? L"" : L"no window, ", settings.shared.folders.size(), settings.shared.clipboard ? L"shared" : L"not shared", settings.shared.drive ? L"on" : L"off", settings.shared.camera ? L"on" : L"off", settings.shared.microphone ? L"on" : L"off", settings.shared.location ? L"on" : L"off", settings.shared.notices ? L"on" : L"off", settings.shared.cards ? L"on" : L"off", settings.shared.bluetooth ? L"on" : L"off"));
+        Journal::Write(
+            std::format(
+                L"machine: {} MB, {} processors, card {}, {}{} shared folders, clipboard {}, drive {}, camera {}, microphone {}, location {}, notifications {}, card readers {}, bluetooth {}",
+                settings.memoryMb, settings.processors, settings.card.empty() ? L"automatic" : settings.card, settings.window ? L"" : L"no window, ",
+                settings.shared.folders.size(), settings.shared.clipboard ? L"shared" : L"not shared", settings.shared.drive ? L"on" : L"off",
+                settings.shared.camera ? L"on" : L"off", settings.shared.microphone ? L"on" : L"off", settings.shared.location ? L"on" : L"off",
+                settings.shared.notices ? L"on" : L"off", settings.shared.cards ? L"on" : L"off", settings.shared.bluetooth ? L"on" : L"off"));
         Settings::WriteDword(Vmm::kMemoryGiven, settings.memoryMb);
         if (settings.wantedMb) console.Status(Level::Warning, Text::Format(IDS_LOG_LESS_MEMORY, settings.memoryMb / 1024, settings.wantedMb / 1024));
         settings.ask = Ask;
         settings.heard = [&](std::string_view line) { log(L"macOS: " + FromUtf8(line)); };
-        settings.farewell = [](Guest::Commands::Farewell what, const std::wstring& program) { Settings::Write(Vmm::kStaysSetting, what == Guest::Commands::Farewell::Cancelled ? Vmm::kCancelled : program); };
+        settings.farewell = [](Guest::Commands::Farewell what, const std::wstring& program) {
+            Settings::Write(Vmm::kStaysSetting, what == Guest::Commands::Farewell::Cancelled ? Vmm::kCancelled : program);
+        };
         const auto outcome = Vmm::Run(settings, requests, log);
         if (!outcome) {
             console.Status(Level::Error, outcome.error());
@@ -191,9 +207,11 @@ int Run(Console& console, std::wstring_view name, const std::function<Result<Vmm
         static constexpr const wchar_t* kEnds[]{L"macOS turned off", L"the window was closed", L"its power was cut", L"the time is over"};
         console.Status(Level::Success, std::format(L"Ended: {}", kEnds[static_cast<int>(outcome->end)]));
         if (off && outcome->end == Vmm::Outcome::End::Guest && !outcome->again) off(log);
-        console.Status(outcome->refused ? Level::Warning : Level::Info,
-                       std::format(L"Graphics interrupts: {} raised, {} delivered, {} refused; keys: {} sent, {} taken; sound: {} frames played, {} recorded", outcome->raised, outcome->delivered,
-                                   outcome->refused, outcome->keysSent, outcome->keysTaken, outcome->framesPlayed, outcome->framesRecorded));
+        console.Status(
+            outcome->refused ? Level::Warning : Level::Info,
+            std::format(
+                L"Graphics interrupts: {} raised, {} delivered, {} refused; keys: {} sent, {} taken; sound: {} frames played, {} recorded", outcome->raised,
+                outcome->delivered, outcome->refused, outcome->keysSent, outcome->keysTaken, outcome->framesPlayed, outcome->framesRecorded));
         if (!outcome->clean) {
             if (!outcome->lost) console.Status(Level::Warning, L"The graphics library did not finish in time");
             g_unclean = true;
@@ -243,7 +261,10 @@ int RunMachine(Console& console, std::span<wchar_t*> arguments) {
             const std::size_t x = value.find(L'x');
             const auto width = Parse(value.substr(0, x), 640, 8192), height = x == value.npos ? std::nullopt : Parse(value.substr(x + 1), 480, 8192);
             valid = width && height;
-            if (valid) settings.width = static_cast<std::uint16_t>(*width), settings.height = static_cast<std::uint16_t>(*height);
+            if (valid) {
+                settings.width = static_cast<std::uint16_t>(*width);
+                settings.height = static_cast<std::uint16_t>(*height);
+            }
         }
         else if (option == L"--graphics") settings.library = FullPath(value);
         else if (option == L"--card") settings.card = value;
@@ -277,6 +298,9 @@ std::wstring ReadLine() {
     return FromUtf8(line);
 }
 
+// The options for the numbers of a Mac of the person, see Setup::Identity::Put.
+bool IsNumber(std::wstring_view option) { return option == L"--serial" || option == L"--board" || option == L"--uuid" || option == L"--mac"; }
+
 int Install(Console& console, std::span<wchar_t*> arguments) {
     const Vmm::Store store = Vmm::Store::Load();
     Setup::Wanted wanted;
@@ -297,10 +321,13 @@ int Install(Console& console, std::span<wchar_t*> arguments) {
         if (option == L"--folder") wanted.folder = FullPath(value);
         else if (option == L"--user") wanted.user = value;
         else if (option == L"--full-name") wanted.fullName = value;
+        else if (IsNumber(option) && Setup::Identity().Put(option.substr(2), value)) wanted.numbers.emplace_back(option.substr(2), value);
         else if (option == L"--password") wanted.password = value == L"-" ? ReadLine() : value;
         else if (option == L"--disk-size" && (number = Parse(value, 64, 8192))) wanted.diskBytes = static_cast<std::uint64_t>(*number) << 30;
-        else if (option == L"--memory" && (number = Parse(value, 4096, 1u << 20)) && *number % 2 == 0) wanted.memoryMb = *number, chosen = true;
-        else if (option == L"--cpus" && (number = Parse(value, 1, 64))) wanted.processors = *number;
+        else if (option == L"--memory" && (number = Parse(value, 4096, 1u << 20)) && *number % 2 == 0) {
+            wanted.memoryMb = *number;
+            chosen = true;
+        } else if (option == L"--cpus" && (number = Parse(value, 1, 64))) wanted.processors = *number;
         else return Usage(console, std::format(L"{} does not take \"{}\"", option, value));
     }
     wanted.library = Vmm::GraphicsLibrary(wanted.folder);
@@ -404,7 +431,10 @@ int Move(Console& console, const std::filesystem::path& to) {
 int Update(Console& console, bool install) {
     if (!install) {
         const auto version = Setup::Update::Ask({});
-        if (!version) return console.Status(Level::Error, version.error()), kFailed;
+        if (!version) {
+            console.Status(Level::Error, version.error());
+            return kFailed;
+        }
         console.Status(Level::Success, version->empty() ? Text::Get(IDS_UPDATE_NONE) : Text::Format(IDS_UPDATE_FOUND, *version));
         return kOk;
     }
@@ -418,7 +448,9 @@ int Update(Console& console, bool install) {
         });
         const ScopeExit end([&] { SetEvent(over.get()); });
         const auto percents = Percents(console, IDS_UPDATE_DOING);
-        const auto started = Setup::Update::Install([&](std::uint64_t done, std::uint64_t total) { percents(total ? static_cast<double>(done) / static_cast<double>(total) : 0); }, log, stop.get_token());
+        const auto started = Setup::Update::Install(
+            [&](std::uint64_t done, std::uint64_t total) { percents(total ? static_cast<double>(done) / static_cast<double>(total) : 0); }, log,
+            stop.get_token());
         console.EndProgress();
         console.Status(started ? Level::Success : Level::Error, started ? Text::Get(IDS_UPDATE_STARTED) : started.error());
         return started ? kOk : kFailed;
@@ -451,6 +483,50 @@ int Disk(Console& console, std::span<wchar_t*> arguments) {
     return grown ? kOk : kFailed;
 }
 
+// The numbers that make this Mac different from all others. Only those that the person gives are changed.
+int ShowIdentity(Console& console, std::span<wchar_t*> arguments) {
+    const auto file = Vmm::Files(Vmm::Store::Load().folder()).identity;
+    const auto show = [&](const Setup::Identity& mac) {
+        for (const auto& [name, value] : {std::pair{L"serial", &mac.serial}, {L"board", &mac.board}, {L"uuid", &mac.uuid}, {L"mac", &mac.mac}})
+            console.Line(std::format(L"  --{} {}", name, *value));
+    };
+    if (!std::filesystem::exists(file)) {
+        console.Status(Level::Error, Text::Format(IDS_REMOVE_NOTHING, file.parent_path().wstring()));
+        return kFailed;
+    }
+    std::optional<Vmm::Claim> running;
+    if (!arguments.empty() && !running.emplace()) {
+        console.Status(Level::Error, Text::Get(IDS_REMOVE_RUNNING));
+        return kFailed;
+    }
+    auto before = Setup::Identity::Of(file);
+    if (!before) {
+        console.Status(Level::Error, before.error());
+        return kFailed;
+    }
+    if (arguments.empty()) {
+        show(*before);
+        return kOk;
+    }
+
+    Setup::Identity mac = *before;
+    for (std::size_t i = 0; i < arguments.size(); i += 2) {
+        const std::wstring option = arguments[i];
+        if (!IsNumber(option) || i + 1 == arguments.size()) return Usage(console, std::format(L"{} is unknown or needs a value", option));
+        if (!mac.Put(option.substr(2), arguments[i + 1]))
+            return Usage(console, std::format(L"no Mac has this {}: \"{}\". Nothing was changed", option, arguments[i + 1]));
+    }
+    if (auto saved = mac.Save(file); !saved) {
+        console.Status(Level::Error, saved.error());
+        return kFailed;
+    }
+    console.Line(L"Before, to go back:");
+    show(*before);
+    console.Line(L"From the next start on:");
+    show(mac);
+    return kOk;
+}
+
 int ListApps(Console& console) {
     const auto machine = Vmm::Store::Load().folder();
     auto apps = Apps::Ask(machine);
@@ -472,7 +548,8 @@ int Failed(Console& console, const std::wstring& why) {
 
 // By its identifier even without administrator rights; by its name if the list is known.
 int OpenApp(Console& console, std::span<wchar_t*> arguments) {
-    const bool start = arguments.size() == 2 && std::wstring_view(arguments[0]) == L"--start", apart = arguments.size() == 2 && std::wstring_view(arguments[0]) == L"--apart";
+    const bool start = arguments.size() == 2 && std::wstring_view(arguments[0]) == L"--start",
+               apart = arguments.size() == 2 && std::wstring_view(arguments[0]) == L"--apart";
     if (arguments.size() != (start || apart ? 2u : 1u)) return Usage(console, L"open-app needs one application");
     std::wstring what = arguments.back();
     if (start) Text::UseSaved();
@@ -523,7 +600,9 @@ int InstallApps(Console& console, std::span<wchar_t*> arguments) {
             console.Progress(kSteps[static_cast<int>(step)], std::max(part, 0.0), file.filename().wstring());
         }, .trust = [&](const std::wstring& signer) {
             console.EndProgress();
-            console.Status(Level::Warning, std::format(L"macOS does not trust {}: {}", file.filename().wstring(), signer.empty() ? L"nobody has signed it" : L"signed by " + signer));
+            console.Status(
+                Level::Warning,
+                std::format(L"macOS does not trust {}: {}", file.filename().wstring(), signer.empty() ? L"nobody has signed it" : L"signed by " + signer));
             refused = !trust;
             return trust;
         }});
@@ -550,7 +629,9 @@ int WriteMedia(Console& console, const std::wstring& package, const std::wstring
         console.Status(Level::Error, written.error());
         return kFailed;
     }
-    console.Status(Level::Success, std::format(L"{} written; the application also needs the package itself, {} bytes, as SharedSupport.dmg", FormatBytes(tar->size()), opened->size()));
+    console.Status(
+        Level::Success,
+        std::format(L"{} written; the application also needs the package itself, {} bytes, as SharedSupport.dmg", FormatBytes(tar->size()), opened->size()));
     return kOk;
 }
 
@@ -558,7 +639,8 @@ int DownloadSystem(Console& console, const std::filesystem::path& folder) {
     std::stop_source stop;  // Ctrl+C ends the program; the files go on from there the next time
     const auto load = [&](Result<Image::Source> source, const wchar_t* name) -> Result<> {
         if (!source) return Fail(source.error());
-        if (!source->version.empty()) console.Status(Level::Info, std::format(L"macOS {} ({}), {}", source->version, source->build, FormatBytes(source->bytes)));
+        if (!source->version.empty())
+            console.Status(Level::Info, std::format(L"macOS {} ({}), {}", source->version, source->build, FormatBytes(source->bytes)));
         return Image::Load(*source, folder / name, [&](std::uint64_t done, std::uint64_t total) {
             console.Progress(name, static_cast<double>(done) / static_cast<double>(std::max<std::uint64_t>(total, 1)), FormatBytes(done));
         }, [&](std::wstring line) { console.Status(Level::Info, line); }, stop.get_token());
@@ -582,7 +664,10 @@ int Uninstall(Console& console, bool sure) {
     const std::uint64_t bytes = Setup::Removable(folder);
     if (!bytes) return Failed(console, Text::Format(IDS_REMOVE_NOTHING, folder.wstring()));
     if (!sure) {
-        console.Status(Level::Warning, std::format(L"macOS in {} with everything in it, {}, would be deleted for good. Say \"uninstall --yes\" for that", folder.wstring(), FormatBytes(bytes)));
+        console.Status(
+            Level::Warning,
+            std::format(
+                L"macOS in {} with everything in it, {}, would be deleted for good. Say \"uninstall --yes\" for that", folder.wstring(), FormatBytes(bytes)));
         return kUsage;
     }
     if (const auto removed = Setup::Remove(folder); !removed) return Failed(console, removed.error());
@@ -637,6 +722,7 @@ int Dispatch(int argc, wchar_t** argv) {
     }
     if (command == L"move") return arguments.size() == 2 ? Move(console, FullPath(arguments[1])) : Usage(console, L"move needs a folder");
     if (command == L"disk") return Disk(console, arguments.subspan(1));
+    if (command == L"identity") return ShowIdentity(console, arguments.subspan(1));
     if (command == L"update") {
         const bool install = arguments.size() == 2 && std::wstring_view(arguments[1]) == L"--yes";
         return arguments.size() > (install ? 2u : 1u) ? Usage(console, L"update takes only --yes") : Update(console, install);
@@ -645,7 +731,8 @@ int Dispatch(int argc, wchar_t** argv) {
     if (command == L"run") return RunMachine(console, arguments.subspan(1));
     if (command == L"picture" || command == L"stop") {
         const bool now = arguments.size() == 2 && std::wstring_view(arguments[1]) == L"--now";
-        if (arguments.size() > (now ? 2u : 1u) || (now && command == L"picture")) return Usage(console, std::format(L"{} does not take \"{}\"", command, arguments[1]));
+        if (arguments.size() > (now ? 2u : 1u) || (now && command == L"picture"))
+            return Usage(console, std::format(L"{} does not take \"{}\"", command, arguments[1]));
         const KernelHandle running(OpenMutexW(SYNCHRONIZE, FALSE, Vmm::kRunning));
         const KernelHandle event(OpenEventW(EVENT_MODIFY_STATE, FALSE, command == L"picture" ? Vmm::kPictureEvent : now ? Vmm::kCutEvent : Vmm::kTurnOffEvent));
         if (running && !event && GetLastError() == ERROR_ACCESS_DENIED) {
@@ -679,9 +766,12 @@ int Dispatch(int argc, wchar_t** argv) {
     if (command == L"open-app") return OpenApp(console, arguments.subspan(1));
     if (command == L"remove-app") return arguments.size() == 2 ? RemoveApp(console, arguments[1]) : Usage(console, L"remove-app needs one application");
     if (command == L"install-app") return InstallApps(console, arguments.subspan(1));
-    if (command == L"media") return arguments.size() == 3 ? WriteMedia(console, arguments[1], arguments[2]) : Usage(console, L"media needs a package and a disk file");
+    if (command == L"media")
+        return arguments.size() == 3 ? WriteMedia(console, arguments[1], arguments[2]) : Usage(console, L"media needs a package and a disk file");
     if (command == L"download") return arguments.size() == 2 ? DownloadSystem(console, FullPath(arguments[1])) : Usage(console, L"download needs a folder");
-    if (command == L"report") return arguments.size() < 3 ? Report(console, arguments.size() == 2 ? FullPath(arguments[1]) : ReportFolder().wstring()) : Usage(console, L"report takes one folder or file");
+    if (command == L"report")
+        return arguments.size() < 3 ? Report(console, arguments.size() == 2 ? FullPath(arguments[1]) : ReportFolder().wstring())
+                                    : Usage(console, L"report takes one folder or file");
     if (command == L"lng-check") return CheckLanguages(console, arguments.size() > 1 ? arguments[1] : L"");
     if (command == L"lng-export") {
         if (arguments.size() != 2) return Usage(console, L"lng-export needs a file name");

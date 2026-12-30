@@ -45,9 +45,17 @@ constexpr DWORD kReparseRoom = MAXIMUM_REPARSE_DATA_BUFFER_SIZE;
 
 FileFacts Facts(const Stat& stat, bool extended) {
     const auto number = [](LARGE_INTEGER value) { return static_cast<UINT64>(value.QuadPart); };
-    FileFacts facts{.id = number(stat.id), .size = number(stat.size), .allocated = number(stat.allocated), .accessed = number(stat.accessed), .modified = number(stat.written),
-                    .changed = number(stat.changed), .attributes = stat.attributes, .tag = stat.attributes & FILE_ATTRIBUTE_REPARSE_POINT ? stat.tag : 0,
-                    .links = stat.links, .mode = {}};
+    FileFacts facts{
+        .id = number(stat.id),
+        .size = number(stat.size),
+        .allocated = number(stat.allocated),
+        .accessed = number(stat.accessed),
+        .modified = number(stat.written),
+        .changed = number(stat.changed),
+        .attributes = stat.attributes,
+        .tag = stat.attributes & FILE_ATTRIBUTE_REPARSE_POINT ? stat.tag : 0,
+        .links = stat.links,
+        .mode = {}};
     if (extended && stat.lxFlags & kHasMode) facts.mode = stat.mode;
     return facts;
 }
@@ -59,14 +67,17 @@ bool Failed(NTSTATUS status) {
 }
 
 // The class of information is newer than the file system or Windows.
-bool Unknown(DWORD error) { return error == ERROR_INVALID_PARAMETER || error == ERROR_NOT_SUPPORTED || error == ERROR_INVALID_FUNCTION || error == ERROR_CALL_NOT_IMPLEMENTED; }
+bool Unknown(DWORD error) {
+    return error == ERROR_INVALID_PARAMETER || error == ERROR_NOT_SUPPORTED || error == ERROR_INVALID_FUNCTION || error == ERROR_CALL_NOT_IMPLEMENTED;
+}
 
 // Tries once more to remove or to replace a file that is read-only: on a Mac the permission of its directory counts.
 template <class T>
 bool Unprotected(const std::wstring& path, const T& change) {
     const DWORD error = GetLastError();
     const DWORD attributes = GetFileAttributesW(path.c_str());
-    if (attributes != INVALID_FILE_ATTRIBUTES && attributes & FILE_ATTRIBUTE_READONLY && SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY)) {
+    if (attributes != INVALID_FILE_ATTRIBUTES && attributes & FILE_ATTRIBUTE_READONLY &&
+        SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY)) {
         if (change()) return true;
         SetFileAttributesW(path.c_str(), attributes);
     }
@@ -81,9 +92,17 @@ std::optional<FileFacts> Classic(HANDLE file) {
     if (!GetFileInformationByHandle(file, &info) || !GetFileInformationByHandleEx(file, FileStandardInfo, &standard, sizeof standard)) return std::nullopt;
     if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) GetFileInformationByHandleEx(file, FileAttributeTagInfo, &tag, sizeof tag);
     const auto time = [](FILETIME value) { return static_cast<UINT64>(value.dwHighDateTime) << 32 | value.dwLowDateTime; };
-    return FileFacts{.id = static_cast<UINT64>(info.nFileIndexHigh) << 32 | info.nFileIndexLow, .size = static_cast<UINT64>(standard.EndOfFile.QuadPart),
-                     .allocated = static_cast<UINT64>(standard.AllocationSize.QuadPart), .accessed = time(info.ftLastAccessTime), .modified = time(info.ftLastWriteTime),
-                     .changed = time(info.ftLastWriteTime), .attributes = info.dwFileAttributes, .tag = tag.ReparseTag, .links = info.nNumberOfLinks, .mode = {}};
+    return FileFacts{
+        .id = static_cast<UINT64>(info.nFileIndexHigh) << 32 | info.nFileIndexLow,
+        .size = static_cast<UINT64>(standard.EndOfFile.QuadPart),
+        .allocated = static_cast<UINT64>(standard.AllocationSize.QuadPart),
+        .accessed = time(info.ftLastAccessTime),
+        .modified = time(info.ftLastWriteTime),
+        .changed = time(info.ftLastWriteTime),
+        .attributes = info.dwFileAttributes,
+        .tag = tag.ReparseTag,
+        .links = info.nNumberOfLinks,
+        .mode = {}};
 }
 
 std::unique_ptr<BYTE[]> ReadReparse(const std::wstring& path) {
@@ -93,7 +112,10 @@ std::unique_ptr<BYTE[]> ReadReparse(const std::wstring& path) {
     DWORD length = 0;
     if (!DeviceIoControl(file.get(), FSCTL_GET_REPARSE_POINT, nullptr, 0, data.get(), kReparseRoom, &length, nullptr)) return nullptr;
     const auto* reparse = reinterpret_cast<const Reparse*>(data.get());
-    if (length < kReparseHeader || reparse->length + kReparseHeader > length) return SetLastError(ERROR_INVALID_REPARSE_DATA), nullptr;
+    if (length < kReparseHeader || reparse->length + kReparseHeader > length) {
+        SetLastError(ERROR_INVALID_REPARSE_DATA);
+        return nullptr;
+    }
     return data;
 }
 
@@ -126,7 +148,10 @@ std::optional<FileFacts> Examine(const std::wstring& path) {
     // Without opening the file: faster, and it works while another program keeps others out.
     std::wstring native = path;
     native[1] = L'?';  // \??\ is the same to the kernel as \\?\ here
-    UNICODE_STRING name{.Length = static_cast<USHORT>(native.size() * sizeof(wchar_t)), .MaximumLength = static_cast<USHORT>(native.size() * sizeof(wchar_t)), .Buffer = native.data()};
+    UNICODE_STRING name{
+        .Length = static_cast<USHORT>(native.size() * sizeof(wchar_t)),
+        .MaximumLength = static_cast<USHORT>(native.size() * sizeof(wchar_t)),
+        .Buffer = native.data()};
     OBJECT_ATTRIBUTES object{};
     InitializeObjectAttributes(&object, &name, OBJ_CASE_INSENSITIVE, nullptr, nullptr);
     Stat stat{};
@@ -138,7 +163,8 @@ std::optional<FileFacts> Examine(const std::wstring& path) {
 }
 
 FileHandle OpenFileAt(const std::wstring& path, DWORD access, DWORD disposition, DWORD flags) {
-    return FileHandle(CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, disposition, FILE_FLAG_BACKUP_SEMANTICS | flags, nullptr));
+    return FileHandle(CreateFileW(
+        path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, disposition, FILE_FLAG_BACKUP_SEMANTICS | flags, nullptr));
 }
 
 bool KeepMode(HANDLE file, UINT32 mode) {
@@ -190,7 +216,10 @@ std::optional<std::string> ReadLink(const std::wstring& path, const std::wstring
     const auto& reparse = *reinterpret_cast<const Reparse*>(data.get());
     if (reparse.tag == kLxLink) {
         constexpr std::size_t kText = offsetof(Reparse, lx.text) - kReparseHeader;
-        if (reparse.length <= kText) return SetLastError(ERROR_INVALID_REPARSE_DATA), std::nullopt;
+        if (reparse.length <= kText) {
+            SetLastError(ERROR_INVALID_REPARSE_DATA);
+            return std::nullopt;
+        }
         return std::string(reparse.lx.text, reparse.length - kText);
     }
     std::wstring target;
@@ -202,16 +231,24 @@ std::optional<std::string> ReadLink(const std::wstring& path, const std::wstring
     };
     bool relative = false;
     if (reparse.tag == IO_REPARSE_TAG_SYMLINK) {
-        if (!take(reparse.symlink)) return SetLastError(ERROR_INVALID_REPARSE_DATA), std::nullopt;
+        if (!take(reparse.symlink)) {
+            SetLastError(ERROR_INVALID_REPARSE_DATA);
+            return std::nullopt;
+        }
         relative = reparse.symlink.flags & 1;
     } else if (reparse.tag == IO_REPARSE_TAG_MOUNT_POINT) {
-        if (!take(reparse.junction)) return SetLastError(ERROR_INVALID_REPARSE_DATA), std::nullopt;
+        if (!take(reparse.junction)) {
+            SetLastError(ERROR_INVALID_REPARSE_DATA);
+            return std::nullopt;
+        }
     } else {
-        return SetLastError(ERROR_NOT_SUPPORTED), std::nullopt;
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return std::nullopt;
     }
     if (!relative && target.starts_with(L"\\??\\")) target[1] = L'\\';
     if (!relative && target.size() > share.size() && target.back() == L'\\') target.pop_back();
-    if (!relative && target.size() >= share.size() && CompareStringOrdinal(target.c_str(), static_cast<int>(share.size()), share.c_str(), static_cast<int>(share.size()), TRUE) == CSTR_EQUAL &&
+    if (!relative && target.size() >= share.size() &&
+        CompareStringOrdinal(target.c_str(), static_cast<int>(share.size()), share.c_str(), static_cast<int>(share.size()), TRUE) == CSTR_EQUAL &&
         (target.size() == share.size() || target[share.size()] == L'\\'))
         return ToUtf8(Relative(path, target, share));
     // Anywhere else in Windows: macOS cannot get there and shows a broken link.
@@ -222,7 +259,10 @@ std::optional<std::string> ReadLink(const std::wstring& path, const std::wstring
 
 bool MakeLink(const std::wstring& path, const std::string& target) {
     constexpr std::size_t kText = offsetof(Reparse, lx.text);
-    if (target.empty() || kText + target.size() > kReparseRoom) return SetLastError(ERROR_FILENAME_EXCED_RANGE), false;
+    if (target.empty() || kText + target.size() > kReparseRoom) {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return false;
+    }
     const auto data = std::make_unique<BYTE[]>(kReparseRoom);
     auto& reparse = *reinterpret_cast<Reparse*>(data.get());
     reparse.tag = kLxLink;
@@ -232,7 +272,8 @@ bool MakeLink(const std::wstring& path, const std::string& target) {
     FileHandle file = OpenFileAt(path, GENERIC_WRITE | DELETE, CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT);
     if (!file) return false;
     DWORD length = 0;
-    if (DeviceIoControl(file.get(), FSCTL_SET_REPARSE_POINT, data.get(), static_cast<DWORD>(kReparseHeader + reparse.length), nullptr, 0, &length, nullptr)) return true;
+    if (DeviceIoControl(file.get(), FSCTL_SET_REPARSE_POINT, data.get(), static_cast<DWORD>(kReparseHeader + reparse.length), nullptr, 0, &length, nullptr))
+        return true;
     const DWORD error = GetLastError();
     file.reset();
     (void)Remove(path);  // it was made for the link
@@ -248,7 +289,8 @@ std::optional<std::vector<Stream>> Streams(const std::wstring& path) {
     do {
         constexpr std::wstring_view kEnd = L":$DATA";
         const std::wstring_view name = data.cStreamName;  // ":name:$DATA"
-        if (name.size() > kEnd.size() + 1 && name.ends_with(kEnd)) streams.push_back({std::wstring(name.substr(1, name.size() - 1 - kEnd.size())), static_cast<UINT64>(data.StreamSize.QuadPart)});
+        if (name.size() > kEnd.size() + 1 && name.ends_with(kEnd))
+            streams.push_back({std::wstring(name.substr(1, name.size() - 1 - kEnd.size())), static_cast<UINT64>(data.StreamSize.QuadPart)});
     } while (FindNextStreamW(find, &data));
     const DWORD error = GetLastError();
     FindClose(find);
@@ -265,8 +307,9 @@ std::optional<std::vector<Listed>> List(HANDLE directory) {
     for (auto what = FileIdBothDirectoryRestartInfo; GetFileInformationByHandleEx(directory, what, data, kRoom); what = FileIdBothDirectoryInfo)
         for (const BYTE* at = data;;) {
             const auto& entry = *reinterpret_cast<const FILE_ID_BOTH_DIR_INFO*>(at);
-            files.push_back({std::wstring(entry.FileName, entry.FileNameLength / sizeof(wchar_t)), static_cast<UINT64>(entry.FileId.QuadPart), entry.FileAttributes,
-                             entry.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ? entry.EaSize : 0});
+            files.push_back(
+                {std::wstring(entry.FileName, entry.FileNameLength / sizeof(wchar_t)), static_cast<UINT64>(entry.FileId.QuadPart), entry.FileAttributes,
+                 entry.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ? entry.EaSize : 0});
             if (!entry.NextEntryOffset) break;
             at += entry.NextEntryOffset;
         }

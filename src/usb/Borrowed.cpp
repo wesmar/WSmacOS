@@ -12,7 +12,8 @@ constexpr BYTE kToInterface = 1, kToEndpoint = 2;  // whom a request is for
 }  // namespace
 
 std::shared_ptr<Borrowed> Borrowed::Open(const std::wstring& path) {
-    FileHandle file(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
+    FileHandle file(
+        CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
     if (!file) return nullptr;
     std::shared_ptr<Borrowed> device(new Borrowed(std::move(file)));
     return device->m_operations && device->Learn() ? device : nullptr;
@@ -76,7 +77,8 @@ void Borrowed::Start(std::shared_ptr<const Transfer> transfer) {
     const UINT32 length = transfer->length;
     m_operations.Start(std::move(transfer), in, length, [&](Operations::One& one) {
         const ULONG size = static_cast<ULONG>(one.data.size());
-        return in ? WinUsb_ReadPipe(pipe, endpoint, one.data.data(), size, nullptr, &one) : WinUsb_WritePipe(pipe, endpoint, one.data.data(), size, nullptr, &one);
+        return in ? WinUsb_ReadPipe(pipe, endpoint, one.data.data(), size, nullptr, &one)
+                  : WinUsb_WritePipe(pipe, endpoint, one.data.data(), size, nullptr, &one);
     });
 }
 

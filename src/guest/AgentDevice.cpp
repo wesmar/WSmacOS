@@ -177,7 +177,10 @@ Result<Json::Value> AgentDevice::Ask(std::wstring_view command, Json::Object arg
         // the end of macOS, and a new start of it once the agent answers.
         {
             const auto guard = work();
-            if (WaitForSingleObject(m_listening.get(), 0) == WAIT_OBJECT_0) Listens(false), Greet();
+            if (WaitForSingleObject(m_listening.get(), 0) == WAIT_OBJECT_0) {
+                Listens(false);
+                Greet();
+            }
         }
         SetEvent(m_asked.get());
     }

@@ -101,9 +101,14 @@ struct WindowNews {
 
 const WindowNews& Listen(const Gpu::Library& library, bool installing) {
     static const WindowNews news;
-    const std::string holds = ToUtf8(Text::Get(installing ? IDS_HOLDS_INSTALLING : IDS_HOLDS)), lost = ToUtf8(L" - " + Text::Get(IDS_TITLE_LOST)),
-                      keyboard = ToUtf8(L" - " + Text::Get(IDS_TITLE_KEYBOARD)), pointer = ToUtf8(L" - " + Text::Get(IDS_TITLE_POINTER)),
-                      both = ToUtf8(L" - " + Text::Get(IDS_TITLE_BOTH));
+    // What stands behind the title of the window. The library copies all of them.
+    const auto part = [](UINT text) { return L" - " + Text::Get(text); };
+    const std::wstring full = L" - Alt+Enter: " + Text::Get(IDS_MI_FULL_SCREEN);
+    const std::string holds = ToUtf8(Text::Get(installing ? IDS_HOLDS_INSTALLING : IDS_HOLDS));
+    const std::string lost = ToUtf8(part(IDS_TITLE_LOST));
+    const std::string keyboard = ToUtf8(full + part(IDS_TITLE_KEYBOARD));
+    const std::string pointer = ToUtf8(part(IDS_TITLE_POINTER));
+    const std::string both = ToUtf8(full + part(IDS_TITLE_BOTH));
     const RvgWindowWords words{holds.c_str(), lost.c_str(), keyboard.c_str(), pointer.c_str(), both.c_str()};
     library.speak(&words, [](void*, std::uint32_t what) { SetEvent(what == RVG_WINDOW_NEWS_GPU_LOST ? news.lost.get() : news.leaving.get()); }, nullptr);
     return news;
@@ -114,7 +119,10 @@ class Asking {
 public:
     explicit Asking(const decltype(Settings::ask)& ask) : m_ask(ask) {}
     void Ask(Question question, HANDLE yes) {
-        if (!m_ask) return SetEvent(yes), void();
+        if (!m_ask) {
+            SetEvent(yes);
+            return;
+        }
         if (m_open.exchange(true)) return;
         m_thread = std::jthread([this, question, yes](std::stop_token over) {
             const bool agreed = m_ask(question, over);
@@ -194,27 +202,35 @@ static Value Configuration(const Settings& settings, const Network& network, con
     Object ports;
     if (!serial.pipe().empty()) ports[L"0"] = Object{{L"NamedPipe", serial.pipe()}};
     Object processor{{L"Count", Number(settings.processors)}};
-    if (way.ranked) processor[L"EnableSchedulerAssist"] = true, processor[L"DefaultVpCpuPriority"] = Number(kProcessorPriority);
+    if (way.ranked) {
+        processor[L"EnableSchedulerAssist"] = true;
+        processor[L"DefaultVpCpuPriority"] = Number(kProcessorPriority);
+    }
     Object memory{{L"SizeInMB", Number(settings.memoryMb)},
                   {L"AllowOvercommit", way.memory != Way::Memory::AtOnce},
                   // Room for the 1 GiB region below 4 GiB, where macOS places the BARs.
                   {L"LowMmioGapInMB", Number(Pci::GuestMemory::kGapMb)},
                   {L"HighMmioBaseInMB", Number(65536)},
                   {L"HighMmioGapInMB", Number(8192)}};
-    if (way.memory == Way::Memory::Pinned) memory[L"PinBackingPages"] = true, memory[L"BackingPageSize"] = L"Large";
-    Object machine{{L"StopOnReset", true},
-                   // macOS reads the clock as UTC; with local time it starts with the wrong hour and jumps once the network corrects it.
-                   {L"Chipset", Object{{L"UseUtc", true},
-                                       {L"Uefi", Object{{L"BootThis", Object{{L"DeviceType", L"ScsiDrive"}, {L"DevicePath", L"primary"}, {L"DiskNumber", Number(0)}}}}}}},
-                   {L"ComputeTopology",
-                    Object{{L"Memory", memory},
-                           {L"Processor", processor}}},
-                   {L"Devices", Object{{L"NetworkAdapters", adapters},
-                                       {L"Scsi", Object{{L"primary", Object{{L"Attachments", disks}}}}},
-                                       {L"Keyboard", Object{}},
-                                       {L"Mouse", Object{}},
-                                       {L"ComPorts", ports},
-                                       {L"FlexibleIov", devices}}}};
+    if (way.memory == Way::Memory::Pinned) {
+        memory[L"PinBackingPages"] = true;
+        memory[L"BackingPageSize"] = L"Large";
+    }
+    Object machine{
+        {L"StopOnReset", true},
+        // macOS reads the clock as UTC; with local time it starts with the wrong hour and jumps once the network corrects it.
+        {L"Chipset",
+         Object{
+             {L"UseUtc", true},
+             {L"Uefi", Object{{L"BootThis", Object{{L"DeviceType", L"ScsiDrive"}, {L"DevicePath", L"primary"}, {L"DiskNumber", Number(0)}}}}}}},
+        {L"ComputeTopology", Object{{L"Memory", memory}, {L"Processor", processor}}},
+        {L"Devices", Object{
+                         {L"NetworkAdapters", adapters},
+                         {L"Scsi", Object{{L"primary", Object{{L"Attachments", disks}}}}},
+                         {L"Keyboard", Object{}},
+                         {L"Mouse", Object{}},
+                         {L"ComPorts", ports},
+                         {L"FlexibleIov", devices}}}};
     if (!settings.guestState.empty()) machine[L"GuestState"] = Object{{L"GuestStateFilePath", settings.guestState}};
     return Object{
         {L"Owner", Config::kAppTitle},
@@ -238,8 +254,10 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
 
     const KernelHandle exited(CreateEventW(nullptr, TRUE, FALSE, nullptr)), closed(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
         given_up(CreateEventW(nullptr, TRUE, FALSE, nullptr)), farewell(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
-        stays(CreateEventW(nullptr, FALSE, FALSE, nullptr)), insists(CreateEventW(nullptr, FALSE, FALSE, nullptr)), never(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-    if (!exited || !closed || !given_up || !farewell || !stays || !insists || !never || !news.lost || !news.leaving) return Fail(ErrorText(Text::Get(IDS_ERR_VM_CREATE), GetLastError()));
+        stays(CreateEventW(nullptr, FALSE, FALSE, nullptr)), insists(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
+        never(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!exited || !closed || !given_up || !farewell || !stays || !insists || !never || !news.lost || !news.leaving)
+        return Fail(ErrorText(Text::Get(IDS_ERR_VM_CREATE), GetLastError()));
 
     // An installation has a window that only a preview shows (gui/Preview.h): nobody can click into it. Any other macOS
     // without its window has it all the same, hidden: "Show macOS" brings it (vmm/Picture.h). Not where the picture goes to a file.
@@ -247,8 +265,11 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     if (unseen) SetEnvironmentVariableW(L"REIMS_VGPU_WINDOW_UNSEEN", settings.installing ? L"1" : L"hidden");
 
     std::optional<Curtain> curtain;
-    if (window) curtain.emplace(Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING : IDS_CURTAIN), Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING_DETAIL : IDS_CURTAIN_DETAIL),
-                                settings.installing ? std::wstring() : Text::Get(IDS_TITLE_BOTH));
+    if (window)
+        curtain.emplace(
+            Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING : IDS_CURTAIN),
+            Text::Get(settings.installing ? IDS_CURTAIN_INSTALLING_DETAIL : IDS_CURTAIN_DETAIL),
+            settings.installing ? std::wstring() : Text::Get(IDS_TITLE_BOTH));
 
     // The order matters at the end: the devices let go of the machine, then it goes, then the device
     // host, then the devices.
@@ -266,12 +287,15 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     Guest::SocketDevice sockets;
     if (auto opened = sockets.Open(); !opened) return Fail(opened.error());
     Share::FolderDevice folders;
-    Bridges::Clipboard::Files clipped{.offer = [&](const std::vector<std::wstring>& files) { return folders.Offer(files, log); }, .room = Bridges::Clipboard::Room(), .roomInMac = {}};
+    Bridges::Clipboard::Files clipped{
+        .offer = [&](const std::vector<std::wstring>& files) { return folders.Offer(files, log); },
+        .ways = {.room = Bridges::Clipboard::Room(), .roomInMac = {}, .find = {}}};
     if (!settings.installing) {
         std::error_code ignored;
-        std::filesystem::remove_all(clipped.room, ignored);  // of the last start
-        std::filesystem::create_directories(clipped.room, ignored);
-        if (std::filesystem::is_directory(clipped.room, ignored)) clipped.roomInMac = folders.Lend(clipped.room);
+        const std::filesystem::path& room = clipped.ways.room;
+        std::filesystem::remove_all(room, ignored);  // of the last start
+        std::filesystem::create_directories(room, ignored);
+        if (std::filesystem::is_directory(room, ignored)) clipped.ways.roomInMac = folders.Lend(room);
     }
     if (auto opened = folders.Open(settings.shared.folders, log); !opened) return Fail(opened.error());  // also without any: one can come later
     Usb::Controller usb;
@@ -337,9 +361,34 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         const std::scoped_lock guard(driving);
         if (drive) drive->Rest(what == Guest::Commands::Farewell::Begins);
     });
+    clipped.ways.find = [&](std::wstring_view file) {
+        const std::unique_lock guard(driving, std::try_to_lock);  // it may come or go just now
+        return guard && drive ? drive->Find(file) : std::wstring();
+    };
+    const auto out = std::make_shared<Windows::DragOut>(
+        Bridges::MacFiles(agent, sockets, clipped.ways, L"drag"), [&](std::uint16_t usage, bool down) { input.Key(usage, down); }, log);
+    if (!settings.installing) drops->Lead(out);
     std::unique_ptr<Windows::WindowDesk> desk;
     if (!settings.windowAgent.empty() && !settings.installing && HasDesktop()) {
-        desk = std::make_unique<Windows::WindowDesk>(Windows::WindowDesk::Mac{.graphics = graphics, .input = input, .agent = agent, .sockets = sockets, .pointer = pointer, .drops = drops, .folder = settings.folder, .helper = settings.windowAgent, .reveal = [] { const bool seen = PictureSeen(GetCurrentProcessId()); return ShowPicture(GetCurrentProcessId()) && !seen; }, .conceal = [] { HidePicture(GetCurrentProcessId()); }, .offer = [&](const std::vector<std::wstring>& files) { return folders.Offer(files, log); }}, log);
+        desk = std::make_unique<Windows::WindowDesk>(
+            Windows::WindowDesk::Mac{
+                .graphics = graphics,
+                .input = input,
+                .agent = agent,
+                .sockets = sockets,
+                .pointer = pointer,
+                .drops = drops,
+                .out = out,
+                .folder = settings.folder,
+                .helper = settings.windowAgent,
+                .reveal =
+                    [] {
+                        const bool seen = PictureSeen(GetCurrentProcessId());
+                        return ShowPicture(GetCurrentProcessId()) && !seen;
+                    },
+                .conceal = [] { HidePicture(GetCurrentProcessId()); },
+                .offer = [&](const std::vector<std::wstring>& files) { return folders.Offer(files, log); }},
+            log);
         if (auto opened = desk->Open(); !opened) return Fail(opened.error());
         commands.Apart([&](std::wstring app) { desk->Show(std::move(app)); });
         if (Guest::IsIdentifier(settings.open)) desk->Expect(settings.open);
@@ -349,13 +398,9 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     // Windows may sleep meanwhile.
     std::atomic<ULONGLONG> slept = 0;
     const KernelHandle awake(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-    HostSleep sleep(log, [&](ULONGLONG time) { slept += time, SetEvent(awake.get()); });
+    HostSleep sleep(log, [&](ULONGLONG time) { slept += time; SetEvent(awake.get()); });
     ChannelWatch channels(log);
 
-    clipped.find = [&](std::wstring_view file) {
-        const std::unique_lock guard(driving, std::try_to_lock);  // it may come or go just now
-        return guard && drive ? drive->Find(file) : std::wstring();
-    };
     std::optional<Bridges::Clipboard> clipboard;
     const auto shareClipboard = [&](bool shared) {
         clipboard.reset();
@@ -379,7 +424,19 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
     const auto giveNotices = [&](bool given) {
         notices.reset();
         if (!given || !desk) return;
-        if (auto opened = notices.emplace(Bridges::Notices::Mac{.agent = agent, .sockets = sockets, .folder = settings.folder, .helper = settings.windowAgent, .seen = [] { return PictureSeen(GetCurrentProcessId()); }, .open = [&](std::wstring app) { desk->Show(std::move(app)); }}, log).Open(); !opened) say(opened.error());
+        if (auto opened = notices
+                              .emplace(
+                                  Bridges::Notices::Mac{
+                                      .agent = agent,
+                                      .sockets = sockets,
+                                      .folder = settings.folder,
+                                      .helper = settings.windowAgent,
+                                      .seen = [] { return PictureSeen(GetCurrentProcessId()); },
+                                      .open = [&](std::wstring app) { desk->Show(std::move(app)); }},
+                                  log)
+                              .Open();
+            !opened)
+            say(opened.error());
     };
     // Only once the first machine runs: Hyper-V sets the security of COM for this process when it takes the
     // first device, and denies us the machine when somebody else has caused that before.
@@ -537,7 +594,22 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         enum : DWORD { kExited, kClosed, kGivenUp, kFarewell, kLost, kLeaving, kTurnOff, kCut, kPicture, kAwake, kRefused, kAnswer, kPace, kStays, kInsists };
         const auto or_never = [&](HANDLE event) { return event ? event : never.get(); };
         const bool uncertain = settings.uncertain && settings.uncertain();
-        HANDLE waits[]{exited.get(), closed.get(), given_up.get(), farewell.get(), news.lost.get(), news.leaving.get(), or_never(requests.turnOff), or_never(requests.cut), or_never(requests.picture), awake.get(), channels.refused(), uncertain ? agent.listening() : never.get(), or_never(requests.pace), settings.ask ? stays.get() : never.get(), insists.get()};
+        HANDLE waits[]{
+            exited.get(),
+            closed.get(),
+            given_up.get(),
+            farewell.get(),
+            news.lost.get(),
+            news.leaving.get(),
+            or_never(requests.turnOff),
+            or_never(requests.cut),
+            or_never(requests.picture),
+            awake.get(),
+            channels.refused(),
+            uncertain ? agent.listening() : never.get(),
+            or_never(requests.pace),
+            settings.ask ? stays.get() : never.get(),
+            insists.get()};
         const ULONGLONG limit = settings.seconds ? begin + settings.seconds * 1000ull : ULLONG_MAX;
         ULONGLONG patience = uncertain ? started + kPatienceMs : ULLONG_MAX;
         bool silent = false, refused = false;
@@ -550,7 +622,8 @@ Result<Outcome> Run(Settings settings, const Requests& requests, const LogFn& lo
         };
         for (bool running = true; running;) {
             const ULONGLONG now = GetTickCount64(), until = std::min({limit, patience, off});
-            switch (WaitForMultipleObjects(static_cast<DWORD>(std::size(waits)), waits, FALSE, until == ULLONG_MAX ? INFINITE : static_cast<DWORD>(until > now ? until - now : 0))) {
+            switch (WaitForMultipleObjects(
+                static_cast<DWORD>(std::size(waits)), waits, FALSE, until == ULLONG_MAX ? INFINITE : static_cast<DWORD>(until > now ? until - now : 0))) {
             case WAIT_OBJECT_0 + kExited: outcome.end = Outcome::End::Guest; running = false; break;
             case WAIT_OBJECT_0 + kClosed:  // macOS asks in its own words and language; when it does not answer, we do
                 if (settings.installing) asking.Ask(Question::Break, given_up.get());

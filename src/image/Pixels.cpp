@@ -18,7 +18,8 @@ constexpr int kMargin = 32;           // one part of so many stays free at each 
 std::optional<Picture> PixelsOf(IWICBitmapSource& source) {
     ComPtr<IWICBitmapSource> weighted;
     UINT width = 0, height = 0;
-    if (FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA, &source, &weighted)) || FAILED(weighted->GetSize(&width, &height)) || !width || !height || width > kMostSide || height > kMostSide)
+    if (FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA, &source, &weighted)) || FAILED(weighted->GetSize(&width, &height)) || !width || !height ||
+        width > kMostSide || height > kMostSide)
         return std::nullopt;
     Picture picture{width, height, std::vector<std::uint32_t>(std::size_t{width} * height)};
     const UINT row = width * 4;
@@ -32,7 +33,8 @@ std::optional<Picture> Decode(IWICImagingFactory& wic, std::span<const std::uint
     ComPtr<IWICStream> stream;
     ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
-    if (file.empty() || FAILED(wic.CreateStream(&stream)) || FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(file.data()), static_cast<DWORD>(file.size()))) ||
+    if (file.empty() || FAILED(wic.CreateStream(&stream)) ||
+        FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(file.data()), static_cast<DWORD>(file.size()))) ||
         FAILED(wic.CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) || FAILED(decoder->GetFrame(0, &frame)))
         return std::nullopt;
     return PixelsOf(*frame.Get());
@@ -43,7 +45,12 @@ Picture Trimmed(const Picture& whole) {
     int left = wide, top = high, right = -1, bottom = -1;
     for (int y = 0; y < high; ++y)
         for (int x = 0; x < wide; ++x)
-            if (whole.pixels[static_cast<std::size_t>(y) * whole.width + x] >> 24 >= kEdge) left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = y;
+            if (whole.pixels[static_cast<std::size_t>(y) * whole.width + x] >> 24 >= kEdge) {
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = y;
+            }
     if (right < 0) return whole;
     const int filled = std::max(right - left, bottom - top) + 1, side = std::min(std::max(wide, high), filled + 2 * (filled / kMargin));
     const int fromX = (left + right + 1 - side) / 2, fromY = (top + bottom + 1 - side) / 2;
@@ -66,8 +73,9 @@ Picture Trimmed(const Picture& whole) {
 
 HRESULT SourceOf(IWICImagingFactory& wic, const Picture& picture, IWICBitmapSource** source) {
     ComPtr<IWICBitmap> bitmap;
-    const HRESULT made = wic.CreateBitmapFromMemory(picture.width, picture.height, GUID_WICPixelFormat32bppPBGRA, picture.width * 4, static_cast<UINT>(picture.pixels.size() * 4),
-                                                    reinterpret_cast<BYTE*>(const_cast<std::uint32_t*>(picture.pixels.data())), &bitmap);
+    const HRESULT made = wic.CreateBitmapFromMemory(
+        picture.width, picture.height, GUID_WICPixelFormat32bppPBGRA, picture.width * 4, static_cast<UINT>(picture.pixels.size() * 4),
+        reinterpret_cast<BYTE*>(const_cast<std::uint32_t*>(picture.pixels.data())), &bitmap);
     return SUCCEEDED(made) ? bitmap.CopyTo(source) : made;
 }
 
@@ -77,7 +85,8 @@ std::optional<Picture> Scaled(IWICImagingFactory& wic, const Picture& picture, s
     const auto fit = [&](std::uint32_t one) { return std::max(1u, static_cast<std::uint32_t>((std::uint64_t{one} * side + longer / 2) / longer)); };
     ComPtr<IWICBitmapSource> source;
     ComPtr<IWICBitmapScaler> scaler;
-    if (FAILED(SourceOf(wic, picture, &source)) || FAILED(wic.CreateBitmapScaler(&scaler)) || FAILED(scaler->Initialize(source.Get(), fit(picture.width), fit(picture.height), WICBitmapInterpolationModeHighQualityCubic)))
+    if (FAILED(SourceOf(wic, picture, &source)) || FAILED(wic.CreateBitmapScaler(&scaler)) ||
+        FAILED(scaler->Initialize(source.Get(), fit(picture.width), fit(picture.height), WICBitmapInterpolationModeHighQualityCubic)))
         return std::nullopt;
     return PixelsOf(*scaler.Get());
 }

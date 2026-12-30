@@ -5,8 +5,18 @@
 namespace WM::Usb {
 namespace {
 
-enum Request : BYTE { kGetStatus = 0, kClearFeature = 1, kSetFeature = 3, kGetDescriptor = 6, kGetConfiguration = 8, kSetConfiguration, kGetInterface, kSetInterface,
-                      kSetSel = 0x30, kSetIsochronousDelay };
+enum Request : BYTE {
+    kGetStatus = 0,
+    kClearFeature = 1,
+    kSetFeature = 3,
+    kGetDescriptor = 6,
+    kGetConfiguration = 8,
+    kSetConfiguration,
+    kGetInterface,
+    kSetInterface,
+    kSetSel = 0x30,
+    kSetIsochronousDelay
+};
 enum Kind : BYTE { kDevice = 1, kConfiguration, kString, kInterface, kObjects = 15 };
 
 constexpr UINT32 kMostControl = 0x1'0000;

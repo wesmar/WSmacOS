@@ -17,9 +17,30 @@ enum Request : UINT32 {
 };
 
 enum Error : int {
-    kNoEntry = 2, kInputOutput = 5, kBadFile = 9, kNoMemory = 12, kAccess = 13, kBusy = 16, kExists = 17, kOtherDevice = 18, kNotDirectory = 20, kIsDirectory = 21,
-    kInvalid = 22, kTooManyFiles = 24, kTooBig = 27, kNoSpace = 28, kReadOnly = 30, kManyLinks = 31, kRange = 34, kNameTooLong = 36, kNoFunction = 38,
-    kNotEmpty = 39, kLoop = 40, kNoData = 61, kBadText = 84, kStale = 116,
+    kNoEntry = 2,
+    kInputOutput = 5,
+    kBadFile = 9,
+    kNoMemory = 12,
+    kAccess = 13,
+    kBusy = 16,
+    kExists = 17,
+    kOtherDevice = 18,
+    kNotDirectory = 20,
+    kIsDirectory = 21,
+    kInvalid = 22,
+    kTooManyFiles = 24,
+    kTooBig = 27,
+    kNoSpace = 28,
+    kReadOnly = 30,
+    kManyLinks = 31,
+    kRange = 34,
+    kNameTooLong = 36,
+    kNoFunction = 38,
+    kNotEmpty = 39,
+    kLoop = 40,
+    kNoData = 61,
+    kBadText = 84,
+    kStale = 116,
     kNotSupported = 45  // the number of macOS, which its driver lets through; it makes another error of 95
 };
 
@@ -69,7 +90,17 @@ struct SetAttributesRequest {
     UINT32 accessedNs, modifiedNs, changedNs, mode, unused, user, group, unused2;
 };
 static_assert(sizeof(SetAttributesRequest) == 88);
-enum Valid : UINT32 { kMode = 1, kUser = 2, kGroup = 4, kSize = 8, kAccessed = 0x10, kModified = 0x20, kFile = 0x40, kAccessedNow = 0x80, kModifiedNow = 0x100 };
+enum Valid : UINT32 {
+    kMode = 1,
+    kUser = 2,
+    kGroup = 4,
+    kSize = 8,
+    kAccessed = 0x10,
+    kModified = 0x20,
+    kFile = 0x40,
+    kAccessedNow = 0x80,
+    kModifiedNow = 0x100
+};
 
 // As the new owner, from our kext: nothing is to be changed, it wants to know what the file is like now. The group is
 // the number of changes it knows already.

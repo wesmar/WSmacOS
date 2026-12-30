@@ -45,6 +45,8 @@
 13016={} nepodporuje {}: nainstalujte nejnovější ovladač od výrobce karty
 13017=ovladač karty selhává: nainstalujte nejnovější od výrobce karty
 13018=procesor ARM. macOS 26 pro Intel vyžaduje procesor Intel nebo AMD, na tomto počítači tedy nemůže běžet
+13019=Síť
+13020=macOS by mohl odesílat rychleji: zapněte „Large Send Offload“ v nastavení adaptéru „{}“
 
 # General
 10003=OK
@@ -396,3 +398,12 @@
 18066=macOS jako disk v systému Windows
 18067=Soubory macOS jsou ve Windows na jednotce {}
 18068=macOS se ve Windows nestal diskem: {}
+18074=Celá obrazovka
+18075=Mám vlastní Mac…
+18076=Čísla vašeho Macu
+18077=Jen pokud máte vlastní Mac a chcete, aby tento macOS měl jeho čísla. Vynechte, co neznáte, nebo všechno: macOS pak dostane čísla, která nepatří žádnému jinému Macu. iMessage a FaceTime se s nimi nemusí aktivovat. Rozhoduje o tom Apple, i u čísel vašeho Macu.
+18078=Sériové číslo
+18079=Sériové číslo základní desky (MLB)
+18080=UUID (system-id)
+18081=Adresa síťového adaptéru (en0)
+18082=Žádný Mac nemá takové číslo: {}

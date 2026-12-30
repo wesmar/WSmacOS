@@ -78,8 +78,9 @@ public:
     DialogResult Run() {
         RegisterOnce();
         m_fonts.Create(m_owner ? GetDpiForWindow(m_owner) : GetDpiForSystem());
-        m_hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | (m_owner ? 0 : WS_EX_TOPMOST | WS_EX_APPWINDOW), kClass, Config::kAppTitle, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
-                                 0, 0, 100, 100, m_owner, nullptr, GetModuleHandleW(nullptr), this);
+        m_hwnd = CreateWindowExW(
+            WS_EX_DLGMODALFRAME | (m_owner ? 0 : WS_EX_TOPMOST | WS_EX_APPWINDOW), kClass, Config::kAppTitle,
+            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, 0, 0, 100, 100, m_owner, nullptr, GetModuleHandleW(nullptr), this);
         if (!m_hwnd) return {};
         const bool ownerWasEnabled = !EnableWindow(m_owner, FALSE);
         ShowWindow(m_hwnd, SW_SHOW);
@@ -142,8 +143,9 @@ private:
         m_fieldBrush.reset(CreateSolidBrush(g.GdiOpaque(Color::Control)));
         for (std::size_t i = 0; i < m_spec.fields.size(); ++i) {
             const auto& field = m_spec.fields[i];
-            HWND edit = CreateWindowExW(WS_EX_LAYERED, L"EDIT", field.value.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | (field.secret ? ES_PASSWORD : 0), 0, 0,
-                                        10, 10, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kFieldBase + i)), nullptr, nullptr);
+            HWND edit = CreateWindowExW(
+                WS_EX_LAYERED, L"EDIT", field.value.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | (field.secret ? ES_PASSWORD : 0), 0, 0, 10,
+                10, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kFieldBase + i)), nullptr, nullptr);
             MakeOpaque(edit);
             if (!field.cue.empty()) SendMessageW(edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(field.cue.c_str()));
             SendMessageW(edit, EM_SETLIMITTEXT, 4096, 0);
@@ -236,10 +238,13 @@ private:
             y += f.F(32) + f.F(12);
         }
         if (m_option) {
-            SetWindowPos(m_option, nullptr, static_cast<int>(pad), static_cast<int>(y), static_cast<int>(inner), static_cast<int>(f.F(28)), SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(
+                m_option, nullptr, static_cast<int>(pad), static_cast<int>(y), static_cast<int>(inner), static_cast<int>(f.F(28)),
+                SWP_NOZORDER | SWP_NOACTIVATE);
             y += f.F(30);
             const float indent = f.F(30), left = pad + (FromRight(m_spec.option) ? 0 : indent);  // under the text of the box
-            m_optionRect = {left, y, left + inner - indent, y + (m_spec.optionNote.empty() ? 0 : TextHeight(f, Font::Caption, m_spec.optionNote, inner - indent))};
+            m_optionRect = {
+                left, y, left + inner - indent, y + (m_spec.optionNote.empty() ? 0 : TextHeight(f, Font::Caption, m_spec.optionNote, inner - indent))};
             y = m_optionRect.bottom + f.F(8);
         }
         if (m_mono) {

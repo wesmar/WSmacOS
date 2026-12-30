@@ -17,14 +17,15 @@ enum BlockType : UINT32 {
 };
 
 // Its control word, beside the type.
-constexpr UINT32 kCycle = 1, kToggle = 1 << 1, kOnShort = 1 << 2, kIsEventData = 1 << 2, kChain = 1 << 4, kTell = 1 << 5, kImmediate = 1 << 6, kOnlyContext = 1 << 9;
+constexpr UINT32 kCycle = 1, kToggle = 1 << 1, kOnShort = 1 << 2, kIsEventData = 1 << 2, kChain = 1 << 4, kTell = 1 << 5, kImmediate = 1 << 6,
+                 kOnlyContext = 1 << 9;
 constexpr UINT32 kBytes = 0x1FFFF;  // of its status word
 constexpr UINT32 kSize = 16;
 
 // The registers, all in BAR0 below the table of interrupts.
 constexpr UINT32 kOperational = 0x40, kExtended = 0x500, kRuntime = 0x600, kDoorbells = 0x700;
-constexpr UINT64 kCommand = kOperational, kStatus = kOperational + 0x04, kPageSize = kOperational + 0x08, kNotices = kOperational + 0x14, kCommandRing = kOperational + 0x18,
-                 kContexts = kOperational + 0x30, kConfig = kOperational + 0x38, kPortSet = kOperational + 0x400;
+constexpr UINT64 kCommand = kOperational, kStatus = kOperational + 0x04, kPageSize = kOperational + 0x08, kNotices = kOperational + 0x14,
+                 kCommandRing = kOperational + 0x18, kContexts = kOperational + 0x30, kConfig = kOperational + 0x38, kPortSet = kOperational + 0x400;
 constexpr UINT64 kClock = kRuntime, kSets = kRuntime + 0x20, kSet = 0x20;  // a set for each interrupter:
 constexpr UINT64 kControl = 0x00, kPace = 0x04, kSegments = 0x08, kEventTable = 0x10, kTaken = 0x18;
 
@@ -34,8 +35,9 @@ constexpr UINT32 kHalted = 1, kEvent = 1 << 3, kPortChange = 1 << 4, kNotRestore
 // IMAN and the low bits of ERDP.
 constexpr UINT32 kEventWaits = 1, kEnabled = 1 << 1, kBusy = 1 << 3;
 // PORTSC.
-constexpr UINT32 kConnected = 1, kPortOn = 1 << 1, kPortReset = 1 << 4, kPower = 1 << 9, kSpeedShift = 10, kLinkShift = 5, kLinkBits = 0xF << kLinkShift, kLinkWrite = 1 << 16,
-                 kConnectChange = 1 << 17, kWarmChange = 1 << 19, kResetChange = 1 << 21, kLinkChange = 1 << 22, kChanges = 0x7F << 17, kWakes = 7 << 25, kWarmReset = 1u << 31;
+constexpr UINT32 kConnected = 1, kPortOn = 1 << 1, kPortReset = 1 << 4, kPower = 1 << 9, kSpeedShift = 10, kLinkShift = 5, kLinkBits = 0xF << kLinkShift,
+                 kLinkWrite = 1 << 16, kConnectChange = 1 << 17, kWarmChange = 1 << 19, kResetChange = 1 << 21, kLinkChange = 1 << 22, kChanges = 0x7F << 17,
+                 kWakes = 7 << 25, kWarmReset = 1u << 31;
 enum Link : UINT32 { kActive = 0, kSuspended = 3, kWaiting = 5, kPolling = 7 };
 
 // CRCR: the ring is stopped or aborted; it runs.
@@ -55,7 +57,15 @@ constexpr std::array<UINT32, 6> kCapabilities{0x0004'0009, 0, 0, 0, 0, 0x0000'20
 constexpr Pci::Identity kIdentity{
     .emulator = {0x7d6f3c52, 0x5553, 0x4b1e, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x0a}},
     .instance = {0x7d6f3c52, 0x5553, 0x4b2a, {0x9a, 0x31, 0x57, 0x53, 0x6d, 0x61, 0x63, 0x0a}},
-    .ids = {.VendorID = 0x1234, .DeviceID = 0x5553, .RevisionID = 1, .ProgIf = 0x30, .SubClass = 0x03, .BaseClass = 0x0C, .SubVendorID = 0x1234, .SubSystemID = 0x5553},
+    .ids =
+        {.VendorID = 0x1234,
+         .DeviceID = 0x5553,
+         .RevisionID = 1,
+         .ProgIf = 0x30,
+         .SubClass = 0x03,
+         .BaseClass = 0x0C,
+         .SubVendorID = 0x1234,
+         .SubSystemID = 0x5553},
     .bars = {0xFFFFF000u},
     .capabilities = kCapabilities,
     .vectors = Pci::kMostVectors};
@@ -63,7 +73,17 @@ constexpr Pci::Identity kIdentity{
 }  // namespace
 
 enum class Controller::Code : BYTE {
-    Good = 1, Broken = 4, BadBlock = 5, NoSlots = 9, SlotOff = 11, EndpointOff = 12, Short = 13, BadParameter = 17, BadState = 19, RingStopped = 24, Stopped = 26
+    Good = 1,
+    Broken = 4,
+    BadBlock = 5,
+    NoSlots = 9,
+    SlotOff = 11,
+    EndpointOff = 12,
+    Short = 13,
+    BadParameter = 17,
+    BadState = 19,
+    RingStopped = 24,
+    Stopped = 26
 };
 
 Controller::Controller() : Device(kIdentity) { Clear(); }
@@ -171,7 +191,8 @@ void Controller::WritePort(UINT32 index, UINT32 value) {
 
 UINT32 Controller::ReadRegister(UINT64 offset, bool) {
     // The two kinds of ports: revision, "USB ", the first port and their number.
-    constexpr std::array<UINT32, 8> kProtocols{0x0200'0402, 0x2042'5355, 1 | kPortsEach << 8, 0, 0x0300'0002, 0x2042'5355, (1 + kPortsEach) | kPortsEach << 8, 0};
+    constexpr std::array<UINT32, 8> kProtocols{
+        0x0200'0402, 0x2042'5355, 1 | kPortsEach << 8, 0, 0x0300'0002, 0x2042'5355, (1 + kPortsEach) | kPortsEach << 8, 0};
     switch (offset) {
     case 0x00: return 0x0100'0000 | kOperational;  // version 1.0
     case 0x04: return kSlots | kInterrupters << 8 | kPorts << 24;
@@ -186,7 +207,8 @@ UINT32 Controller::ReadRegister(UINT64 offset, bool) {
 
     const std::scoped_lock guard(m_work);
     if (offset >= kPortSet && offset < kPortSet + 16 * kPorts) return offset % 16 == 0 ? m_ports[static_cast<std::size_t>(offset - kPortSet) / 16].status : 0;
-    if (offset >= kSets && offset < kSets + kSet * kInterrupters) return ReadInterrupter(m_interrupters[static_cast<std::size_t>((offset - kSets) / kSet)], (offset - kSets) % kSet);
+    if (offset >= kSets && offset < kSets + kSet * kInterrupters)
+        return ReadInterrupter(m_interrupters[static_cast<std::size_t>((offset - kSets) / kSet)], (offset - kSets) % kSet);
     switch (offset) {
     case kCommand: return m_command;
     case kStatus: return m_status;
@@ -241,7 +263,8 @@ void Controller::WriteRegister(UINT64 offset, UINT32 value) {
         if (offset % 16 == 0) WritePort(static_cast<UINT32>(offset - kPortSet) / 16, value);
         return;
     }
-    if (offset >= kSets && offset < kSets + kSet * kInterrupters) return WriteInterrupter(static_cast<UINT32>((offset - kSets) / kSet), (offset - kSets) % kSet, value);
+    if (offset >= kSets && offset < kSets + kSet * kInterrupters)
+        return WriteInterrupter(static_cast<UINT32>((offset - kSets) / kSet), (offset - kSets) % kSet, value);
     switch (offset) {
     case kCommand: Command(value); break;
     case kStatus: m_status &= ~(value & (kEvent | kPortChange | kNotRestored)); break;
@@ -429,7 +452,8 @@ std::optional<Controller::Block> Controller::Next(Ring& ring) const {
     for (int links = 0; links < 8; ++links) {
         Block block;
         // Its last word first: once the cycle bit is right, the others are there.
-        if (!memory().Read(next.at + offsetof(Block, control), &block.control, sizeof block.control) || ((block.control & kCycle) != 0) != next.cycle) return std::nullopt;
+        if (!memory().Read(next.at + offsetof(Block, control), &block.control, sizeof block.control) || ((block.control & kCycle) != 0) != next.cycle)
+            return std::nullopt;
         if (!memory().Read(next.at, &block, sizeof block)) return std::nullopt;
         if (block.type() != kLink) {
             next.at += kSize;
@@ -468,7 +492,10 @@ Controller::Code Controller::Obey(const Block& command, UINT32& number) {
     }
     if (number == 0 || number > kSlots || !m_slots[number].enabled) return Code::SlotOff;
     Slot& slot = m_slots[number];
-    if (type == kDisableSlot) return Forget(slot), Code::Good;
+    if (type == kDisableSlot) {
+        Forget(slot);
+        return Code::Good;
+    }
     if (type == kAddressDevice) return Address(number, command);
     if (!slot.context) return Code::BadState;
     switch (type) {
@@ -492,7 +519,8 @@ Controller::Code Controller::Address(UINT32 number, const Block& command) {
     Slot& slot = m_slots[number];
     const UINT64 input = command.parameter & ~0xFull;
     Context what, device, control;
-    if (!memory().Read(input, &what, sizeof what) || !memory().Read(input + kContextSize, &device, sizeof device) || !memory().Read(input + 2 * kContextSize, &control, sizeof control))
+    if (!memory().Read(input, &what, sizeof what) || !memory().Read(input + kContextSize, &device, sizeof device) ||
+        !memory().Read(input + 2 * kContextSize, &control, sizeof control))
         return Code::BadParameter;
     const UINT32 port = device.word[1] >> 16 & 0xFF;
     if (what.word[0] != 0 || what.word[1] != 3 || port == 0 || port > kPorts || device.word[0] & 0xF'FFFF) return Code::BadParameter;
@@ -547,7 +575,8 @@ Controller::Code Controller::Evaluate(const Slot& slot, const Block& command) {
         if (!memory().Write(slot.context, &now, sizeof now)) return Code::BadParameter;
     }
     if (what.word[1] & 2) {  // the packet size of the control endpoint, known only once the device was asked
-        if (!memory().Read(input + 2 * kContextSize, &wanted, sizeof wanted) || !memory().Read(slot.context + kContextSize, &now, sizeof now)) return Code::BadParameter;
+        if (!memory().Read(input + 2 * kContextSize, &wanted, sizeof wanted) || !memory().Read(slot.context + kContextSize, &now, sizeof now))
+            return Code::BadParameter;
         now.word[1] = (now.word[1] & 0xFFFF) | (wanted.word[1] & 0xFFFF'0000);
         if (!memory().Write(slot.context + kContextSize, &now, sizeof now)) return Code::BadParameter;
     }
@@ -671,7 +700,8 @@ void Controller::Serve(UINT32 number, UINT32 index) {
         auto job = Take(number, index);
         if (!job) return;
         const auto transfer = job->transfer;
-        const bool empty = std::ranges::all_of(job->steps, [](const Step& step) { return step.block.type() == kNoOperation || step.block.type() == kEventData; });
+        const bool empty = std::ranges::all_of(
+            job->steps, [](const Step& step) { return step.block.type() == kNoOperation || step.block.type() == kEventData; });
         endpoint.jobs.push_back(std::move(*job));
         if (empty) transfer->Finish(End::Good, 0);
         else if (Peripheral* const device = DeviceOf(slot)) device->Start(transfer);
@@ -728,7 +758,8 @@ void Controller::Tell(UINT32 slot, UINT32 index, const Job& job, Code code) {
             total += moved;
         }
         if (block.control & kTell || (!told && ((shortened && block.control & kOnShort) || (code != Code::Good && left == 0)))) {
-            const UINT32 result = static_cast<UINT32>(shortened ? Code::Short : code) << 24, from = kTransferEvent << 10 | index << 16 | slot << 24, target = block.status >> 22;
+            const UINT32 result = static_cast<UINT32>(shortened ? Code::Short : code) << 24, from = kTransferEvent << 10 | index << 16 | slot << 24,
+                         target = block.status >> 22;
             if (type == kEventData) Post({block.parameter, result | (std::exchange(total, 0) & 0xFF'FFFF), from | kIsEventData}, target);
             else Post({at, result | (size - moved), from}, target);
             if (code != Code::Good) return;

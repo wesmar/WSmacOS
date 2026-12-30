@@ -14,7 +14,8 @@
 namespace WM::Settings {
 
 const wchar_t* Key();  // below HKCU
-const std::wstring& Trial();  // the end of its name for a set of its own, or nothing: with one, the Start menu and what else belongs to the person are left alone
+const std::wstring&
+Trial();  // the end of its name for a set of its own, or nothing: with one, the Start menu and what else belongs to the person are left alone
 std::wstring Read(const wchar_t* name, std::wstring_view fallback = {});
 void Write(const wchar_t* name, const std::wstring& value);
 DWORD ReadDword(const wchar_t* name, DWORD fallback);

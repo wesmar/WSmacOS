@@ -2,6 +2,22 @@
 
 When reporting a problem, **Help › Save a report for support** collects the version and everything else that helps.
 
+## 0.2.3
+
+- **Files dragged out of macOS.** Take files or folders in Finder and let them go on the desktop of Windows, in Explorer or in any
+  program that takes files. They are copied, and macOS keeps its own. It needs no drive letter: with **Files of macOS in
+  Windows** turned on Windows reads them from that drive, without it WSmacOS brings them over. Go back into macOS with them, and
+  nothing has happened.
+- **Full screen with Alt+Enter.** For the desktop of macOS, also in the menu **View** and in that of the icon in the notification
+  area, and for the window of a single Mac program. The same keys lead back.
+- **The numbers of your own Mac, when you have one.** macOS gets a serial number that belongs to no other Mac, and iMessage and FaceTime
+  may not be activated with it. The window of the installation now has **My own Mac…**, where you can give macOS the numbers of a Mac
+  that is yours, and `WSmacOS.exe identity` shows and changes them later. Nobody needs to fill in anything, and Apple decides
+  what it accepts. The report for support leaves these numbers out.
+- **A minimised program comes back when it is opened again.** From the Start menu or its shortcut, as from the Dock.
+- **A hint about a slow network.** The panel **This PC** says when the network adapter of Hyper-V takes no large sends, because macOS
+  then sends to Windows several times slower.
+
 ## 0.2.2
 
 - **Files through the clipboard.** Copy files or folders in Explorer and paste them in Finder, or the other way round. Files of

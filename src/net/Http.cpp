@@ -220,8 +220,11 @@ Result<Http> Open(const Request& wanted, std::uint64_t from, Watch& watch) {
 
     http.connection.reset(WinHttpConnect(http.session.get(), host, parts.nPort, 0));
     if (!http.connection) return Fail(ErrorText(Text::Get(IDS_NET_CONNECT), GetLastError()));
-    http.request = {WinHttpOpenRequest(http.connection.get(), wanted.body.empty() ? L"GET" : L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0),
-                    RequestCloser{&watch}};
+    http.request = {
+        WinHttpOpenRequest(
+            http.connection.get(), wanted.body.empty() ? L"GET" : L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+            secure ? WINHTTP_FLAG_SECURE : 0),
+        RequestCloser{&watch}};
     if (!http.request) return Fail(ErrorText(L"WinHttpOpenRequest", GetLastError()));
     watch.Arm(http.request.get());
     DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
@@ -236,8 +239,9 @@ Result<Http> Open(const Request& wanted, std::uint64_t from, Watch& watch) {
         return Fail(ErrorText(Text::Get(IDS_NET_REQUEST), GetLastError()));
     watch.Connected();
     DWORD length = sizeof http.status;
+    constexpr DWORD kStatus = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
     if (!WinHttpReceiveResponse(http.request.get(), nullptr) ||
-        !WinHttpQueryHeaders(http.request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &http.status, &length, WINHTTP_NO_HEADER_INDEX))
+        !WinHttpQueryHeaders(http.request.get(), kStatus, WINHTTP_HEADER_NAME_BY_INDEX, &http.status, &length, WINHTTP_NO_HEADER_INDEX))
         return Fail(ErrorText(Text::Get(IDS_NET_REQUEST), GetLastError()));
     return http;
 }
@@ -275,7 +279,8 @@ Place Good(HANDLE file, std::uint64_t present, const std::vector<Chunk>& chunks,
             at.Offset = static_cast<DWORD>(starts[i]);
             at.OffsetHigh = static_cast<DWORD>(starts[i] >> 32);
             DWORD read = 0;
-            if (ReadFile(file, bytes.data(), chunks[i].bytes, &read, &at) && read == chunks[i].bytes && (hash.Update(bytes), hash.Finish() == chunks[i].sha256)) continue;
+            if (ReadFile(file, bytes.data(), chunks[i].bytes, &read, &at) && read == chunks[i].bytes && (hash.Update(bytes), hash.Finish() == chunks[i].sha256))
+                continue;
             for (std::size_t seen = wrong; i < seen && !wrong.compare_exchange_weak(seen, i);) {}
         }
     };
@@ -298,7 +303,8 @@ Result<Answer> Fetch(const Request& request, std::size_t limit, std::stop_token 
         if (http->status != 200) return Fail(Text::Format(IDS_NET_STATUS, http->status, request.url));
         Answer answer;
         wchar_t cookie[4096]{};
-        if (DWORD size = sizeof cookie; WinHttpQueryHeaders(http->request.get(), WINHTTP_QUERY_SET_COOKIE, WINHTTP_HEADER_NAME_BY_INDEX, cookie, &size, WINHTTP_NO_HEADER_INDEX))
+        if (DWORD size = sizeof cookie;
+            WinHttpQueryHeaders(http->request.get(), WINHTTP_QUERY_SET_COOKIE, WINHTTP_HEADER_NAME_BY_INDEX, cookie, &size, WINHTTP_NO_HEADER_INDEX))
             answer.cookie = std::wstring(cookie).substr(0, std::wstring_view(cookie).find(L';'));
         auto read = ReadBody(http->request.get(), stop, [&](std::span<const std::uint8_t> bytes) -> Result<> {
             if (answer.body.size() + bytes.size() > limit) return Fail(Text::Get(IDS_NET_TOO_LARGE));
@@ -313,7 +319,9 @@ Result<Answer> Fetch(const Request& request, std::size_t limit, std::stop_token 
     return answer;
 }
 
-Result<> Download(const Request& request, const fs::path& part, const std::vector<Chunk>& chunks, int attempts, const ProgressFn& progress, const LogFn& log, std::stop_token stop) {
+Result<> Download(
+    const Request& request, const fs::path& part, const std::vector<Chunk>& chunks, int attempts, const ProgressFn& progress, const LogFn& log,
+    std::stop_token stop) {
     const std::uint64_t total = std::accumulate(chunks.begin(), chunks.end(), 0ull, [](std::uint64_t sum, const Chunk& chunk) { return sum + chunk.bytes; });
     std::error_code ignored;
     fs::create_directories(part.parent_path(), ignored);
@@ -344,7 +352,8 @@ Result<> Download(const Request& request, const fs::path& part, const std::vecto
         progress(place.at + inside, total);
         return ReadBody(http->request.get(), stop, [&](std::span<const std::uint8_t> bytes) -> Result<> {
             DWORD written = 0;
-            if (!WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr)) return Fail(ErrorText(part.wstring(), GetLastError()));
+            if (!WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr))
+                return Fail(ErrorText(part.wstring(), GetLastError()));
             while (!bytes.empty()) {
                 if (place.chunk == chunks.size()) return Fail(Text::Get(IDS_NET_TOO_LARGE));
                 const Chunk& chunk = chunks[place.chunk];

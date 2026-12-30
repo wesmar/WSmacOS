@@ -36,14 +36,43 @@ std::wstring RegistryNumber(const wchar_t* key, const wchar_t* name) {
 std::wstring Features() {
     struct Feature { const wchar_t* name; unsigned leaf, sub; int part, bit; };
     static constexpr Feature kFeatures[]{
-        {L"sse4.2", 1, 0, 2, 20}, {L"aes", 1, 0, 2, 25}, {L"pclmul", 1, 0, 2, 1}, {L"movbe", 1, 0, 2, 22}, {L"avx", 1, 0, 2, 28}, {L"fma", 1, 0, 2, 12}, {L"rdrand", 1, 0, 2, 30},
-        {L"avx2", 7, 0, 1, 5}, {L"bmi2", 7, 0, 1, 8}, {L"adx", 7, 0, 1, 19}, {L"rdseed", 7, 0, 1, 18}, {L"sha", 7, 0, 1, 29}, {L"erms", 7, 0, 1, 9}, {L"fsrm", 7, 0, 3, 4}, {L"invpcid", 7, 0, 1, 10},
-        {L"avx512f", 7, 0, 1, 16}, {L"avx512dq", 7, 0, 1, 17}, {L"avx512bw", 7, 0, 1, 30}, {L"avx512vl", 7, 0, 1, 31}, {L"avx512ifma", 7, 0, 1, 21}, {L"avx512vbmi", 7, 0, 2, 1},
-        {L"gfni", 7, 0, 2, 8}, {L"vaes", 7, 0, 2, 9}, {L"vpclmul", 7, 0, 2, 10}, {L"avxvnni", 7, 1, 0, 4}, {L"sha512", 7, 1, 0, 0}, {L"avx10", 7, 1, 3, 19}, {L"hybrid", 7, 0, 3, 15},
-        {L"rdtscp", 0x80000001, 0, 3, 27}, {L"1gbpages", 0x80000001, 0, 3, 26}, {L"svm", 0x80000001, 0, 2, 2}, {L"invtsc", 0x80000007, 0, 3, 8}, {L"clzero", 0x80000008, 0, 1, 0}};
+        {L"sse4.2", 1, 0, 2, 20},
+        {L"aes", 1, 0, 2, 25},
+        {L"pclmul", 1, 0, 2, 1},
+        {L"movbe", 1, 0, 2, 22},
+        {L"avx", 1, 0, 2, 28},
+        {L"fma", 1, 0, 2, 12},
+        {L"rdrand", 1, 0, 2, 30},
+        {L"avx2", 7, 0, 1, 5},
+        {L"bmi2", 7, 0, 1, 8},
+        {L"adx", 7, 0, 1, 19},
+        {L"rdseed", 7, 0, 1, 18},
+        {L"sha", 7, 0, 1, 29},
+        {L"erms", 7, 0, 1, 9},
+        {L"fsrm", 7, 0, 3, 4},
+        {L"invpcid", 7, 0, 1, 10},
+        {L"avx512f", 7, 0, 1, 16},
+        {L"avx512dq", 7, 0, 1, 17},
+        {L"avx512bw", 7, 0, 1, 30},
+        {L"avx512vl", 7, 0, 1, 31},
+        {L"avx512ifma", 7, 0, 1, 21},
+        {L"avx512vbmi", 7, 0, 2, 1},
+        {L"gfni", 7, 0, 2, 8},
+        {L"vaes", 7, 0, 2, 9},
+        {L"vpclmul", 7, 0, 2, 10},
+        {L"avxvnni", 7, 1, 0, 4},
+        {L"sha512", 7, 1, 0, 0},
+        {L"avx10", 7, 1, 3, 19},
+        {L"hybrid", 7, 0, 3, 15},
+        {L"rdtscp", 0x80000001, 0, 3, 27},
+        {L"1gbpages", 0x80000001, 0, 3, 26},
+        {L"svm", 0x80000001, 0, 2, 2},
+        {L"invtsc", 0x80000007, 0, 3, 8},
+        {L"clzero", 0x80000008, 0, 1, 0}};
     std::wstring text = L"features:";
     for (const Feature& f : kFeatures)
-        if (Cpuid(f.leaf & 0x80000000u)[0] >= static_cast<int>(f.leaf) && Cpuid(f.leaf, f.sub)[static_cast<std::size_t>(f.part)] >> f.bit & 1) text += std::format(L" {}", f.name);
+        if (Cpuid(f.leaf & 0x80000000u)[0] >= static_cast<int>(f.leaf) && Cpuid(f.leaf, f.sub)[static_cast<std::size_t>(f.part)] >> f.bit & 1)
+            text += std::format(L" {}", f.name);
     return text;
 }
 
@@ -68,8 +97,10 @@ void AddDisplayDrivers(std::vector<std::wstring>& lines) {
     for (int i = 0; i < 32; ++i) {
         const std::wstring key = std::format(L"{}\\{:04}", kClass, i);
         if (const std::wstring name = RegistryText(key.c_str(), L"DriverDesc"); !name.empty())
-            lines.push_back(std::format(L"graphics: {}, driver {} of {}, {}", name, RegistryText(key.c_str(), L"DriverVersion"), RegistryText(key.c_str(), L"DriverDate"),
-                                        RegistryText(key.c_str(), L"MatchingDeviceId")));
+            lines.push_back(
+                std::format(
+                    L"graphics: {}, driver {} of {}, {}", name, RegistryText(key.c_str(), L"DriverVersion"), RegistryText(key.c_str(), L"DriverDate"),
+                    RegistryText(key.c_str(), L"MatchingDeviceId")));
     }
 }
 
@@ -82,7 +113,8 @@ std::wstring ServiceState(SC_HANDLE manager, const wchar_t* name) {
     alignas(QUERY_SERVICE_CONFIGW) std::byte buffer[8192];  // as much as Windows ever gives
     DWORD bytes = 0;
     const auto* config = reinterpret_cast<const QUERY_SERVICE_CONFIGW*>(buffer);
-    const bool disabled = QueryServiceConfigW(service, reinterpret_cast<QUERY_SERVICE_CONFIGW*>(buffer), sizeof buffer, &bytes) && config->dwStartType == SERVICE_DISABLED;
+    const bool disabled = QueryServiceConfigW(service, reinterpret_cast<QUERY_SERVICE_CONFIGW*>(buffer), sizeof buffer, &bytes) &&
+                          config->dwStartType == SERVICE_DISABLED;
     CloseServiceHandle(service);
     return std::format(L"service {}: {}{}", name, kStates[std::min<DWORD>(status.dwCurrentState, 7)], disabled ? L", disabled" : L"");
 }
@@ -170,13 +202,21 @@ std::vector<std::wstring> GreedyAdapters() {
     return names;
 }
 
+std::wstring SlowAdapter() {
+    for (Adapter& adapter : Adapters())
+        if (!adapter.large && (adapter.name == L"vEthernet (Default Switch)" || adapter.name == L"vEthernet (WSmacOS)")) return std::move(adapter.name);
+    return {};
+}
+
 std::uint64_t LockableMb() {
     // winternl.h knows the older part of the structure; since Windows 8.1 four fields of 64 bits follow, this is the third.
     constexpr std::size_t kResidentAvailable = sizeof(SYSTEM_PERFORMANCE_INFORMATION) + 2 * sizeof(std::uint64_t);
     alignas(std::uint64_t) std::array<std::byte, 1024> room{};
     ULONG size = 0;
     std::uint64_t pages = 0;
-    if (NtQuerySystemInformation(SystemPerformanceInformation, room.data(), static_cast<ULONG>(room.size()), &size) < 0 || size < kResidentAvailable + sizeof pages) return 0;
+    if (NtQuerySystemInformation(SystemPerformanceInformation, room.data(), static_cast<ULONG>(room.size()), &size) < 0 ||
+        size < kResidentAvailable + sizeof pages)
+        return 0;
     std::memcpy(&pages, room.data() + kResidentAvailable, sizeof pages);
     SYSTEM_INFO system{};
     GetSystemInfo(&system);
@@ -185,15 +225,18 @@ std::uint64_t LockableMb() {
 
 std::vector<std::wstring> Facts() {
     std::vector<std::wstring> lines{WindowsName()};
-    const unsigned id = static_cast<unsigned>(Cpuid(1)[0]), family = (id >> 8 & 15) + ((id >> 8 & 15) == 15 ? id >> 20 & 255 : 0), model = (id >> 4 & 15) | (id >> 12 & 240);
+    const unsigned id = static_cast<unsigned>(Cpuid(1)[0]), family = (id >> 8 & 15) + ((id >> 8 & 15) == 15 ? id >> 20 & 255 : 0),
+                   model = (id >> 4 & 15) | (id >> 12 & 240);
     lines.push_back(std::format(L"processor: {}, family {} model {} stepping {}, {}", ProcessorName(), family, model, id & 15, Topology()));
     lines.push_back(Features());
     MEMORYSTATUSEX memory{sizeof memory};
     GlobalMemoryStatusEx(&memory);
     SYSTEM_POWER_STATUS power{};
     GetSystemPowerStatus(&power);
-    lines.push_back(std::format(L"memory: {} MB, {} MB free, {} MB may still be used, {} MB may still be locked; {}", memory.ullTotalPhys >> 20, memory.ullAvailPhys >> 20, memory.ullAvailPageFile >> 20, LockableMb(),
-                                power.ACLineStatus == 0 ? L"on battery" : L"on mains"));
+    lines.push_back(
+        std::format(
+            L"memory: {} MB, {} MB free, {} MB may still be used, {} MB may still be locked; {}", memory.ullTotalPhys >> 20, memory.ullAvailPhys >> 20,
+            memory.ullAvailPageFile >> 20, LockableMb(), power.ACLineStatus == 0 ? L"on battery" : L"on mains"));
     AddDisplayDrivers(lines);
     return lines;
 }
@@ -202,16 +245,24 @@ std::vector<std::wstring> Details(const std::wstring& folder) {
     std::vector<std::wstring> lines;
     for (const unsigned leaf : {0x40000000u, 0x40000001u, 0x40000003u, 0x40000004u, 0x40000005u, 0x40000006u, 0x4000000Au}) {
         const auto r = Cpuid(leaf);
-        lines.push_back(std::format(L"hypervisor {:08x}: {:08x} {:08x} {:08x} {:08x}", leaf, static_cast<unsigned>(r[0]), static_cast<unsigned>(r[1]), static_cast<unsigned>(r[2]), static_cast<unsigned>(r[3])));
+        lines.push_back(
+            std::format(
+                L"hypervisor {:08x}: {:08x} {:08x} {:08x} {:08x}", leaf, static_cast<unsigned>(r[0]), static_cast<unsigned>(r[1]), static_cast<unsigned>(r[2]),
+                static_cast<unsigned>(r[3])));
     }
     if (const SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)) {
         for (const wchar_t* name : {L"vmcompute", L"vmms", L"hns", L"SharedAccess", L"HvHost"}) lines.push_back(ServiceState(manager, name));
         CloseServiceHandle(manager);
     }
-    lines.push_back(L"memory integrity: " + RegistryNumber(L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", L"Enabled"));
+    lines.push_back(
+        L"memory integrity: " + RegistryNumber(L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", L"Enabled"));
     lines.push_back(L"Smart App Control: " + RegistryNumber(L"SYSTEM\\CurrentControlSet\\Control\\CI\\Policy", L"VerifiedAndReputablePolicyState"));
     lines.push_back(std::format(L"administrator: {}, can become one: {}", IsElevated() ? L"yes" : L"no", CanElevate() ? L"yes" : L"no"));
-    for (const Adapter& a : Adapters()) lines.push_back(std::format(L"network: {} ({}), prefix /{}{}{}", a.name, a.description, a.prefix, a.prefix ? L"" : L": claims every address", a.large ? L"" : L", no large sends"));
+    for (const Adapter& a : Adapters())
+        lines.push_back(
+            std::format(
+                L"network: {} ({}), prefix /{}{}{}", a.name, a.description, a.prefix, a.prefix ? L"" : L": claims every address",
+                a.large ? L"" : L", no large sends"));
 
     ULARGE_INTEGER free{}, total{};
     wchar_t root[MAX_PATH]{}, system[32]{};

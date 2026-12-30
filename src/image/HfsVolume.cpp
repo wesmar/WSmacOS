@@ -43,7 +43,9 @@ std::string NumberOf(View own) {
     if (BCryptHash(BCRYPT_MD5_ALG_HANDLE, nullptr, 0, text, sizeof(text), b, sizeof(b)) < 0) throw Strange{};
     b[6] = static_cast<std::uint8_t>((b[6] & 0x0F) | 0x30);
     b[8] = static_cast<std::uint8_t>((b[8] & 0x3F) | 0x80);
-    return std::format("{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+    return std::format(
+        "{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+        b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
 }
 
 }  // namespace
@@ -76,13 +78,16 @@ std::optional<HfsVolume> HfsVolume::Open(Shared disk, std::uint64_t at) {
             if (!left || (node + 1ull) * size > catalog.size()) return std::nullopt;
             const View here = View(catalog).subspan(node * size, size);
             for (std::size_t i = 0, count = Big<std::uint16_t>(here, 10); i < count; ++i) {
-                const std::size_t key = Big<std::uint16_t>(here, size - 2 * (i + 1)), letters = Big<std::uint16_t>(here, key + 6), record = key + 2 + Big<std::uint16_t>(here, key);
+                const std::size_t key = Big<std::uint16_t>(here, size - 2 * (i + 1)), letters = Big<std::uint16_t>(here, key + 6),
+                                  record = key + 2 + Big<std::uint16_t>(here, key);
                 if (record >= size) return std::nullopt;
                 const auto kind = Big<std::uint16_t>(here, record);
                 if (kind != kFolder && kind != kFile) continue;
                 std::wstring name(letters, L'\0');
                 for (std::size_t k = 0; k < letters; ++k) name[k] = static_cast<wchar_t>(Big<std::uint16_t>(here, key + 8 + 2 * k));
-                volume.m_entries.try_emplace({Big<std::uint32_t>(here, key + 2), ToUtf8(name)}, Entry{kind == kFolder, Big<std::uint32_t>(here, record + 8), kind == kFile ? places(here, record + kFileContents) : std::vector<Piece>()});
+                volume.m_entries.try_emplace(
+                    {Big<std::uint32_t>(here, key + 2), ToUtf8(name)},
+                    Entry{kind == kFolder, Big<std::uint32_t>(here, record + 8), kind == kFile ? places(here, record + kFileContents) : std::vector<Piece>()});
             }
             node = Big<std::uint32_t>(here, 0);
         }
@@ -109,7 +114,8 @@ std::vector<HfsVolume::Name> HfsVolume::List(std::string_view folder) const {
     if (!folder.empty() && (!entry || !entry->folder)) return {};
     const std::uint32_t id = entry ? entry->id : kTop;
     std::vector<Name> names;
-    for (auto at = m_entries.lower_bound({id, std::string()}); at != m_entries.end() && at->first.first == id; ++at) names.push_back({at->first.second, at->second.folder});
+    for (auto at = m_entries.lower_bound({id, std::string()}); at != m_entries.end() && at->first.first == id; ++at)
+        names.push_back({at->first.second, at->second.folder});
     return names;
 }
 

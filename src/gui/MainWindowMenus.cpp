@@ -5,6 +5,7 @@
 #include "gui/MainWindow.h"
 #include "gui/MainWindowDetail.h"
 #include "support/Config.h"
+#include "vmm/Picture.h"
 #include <algorithm>
 #include <format>
 
@@ -35,7 +36,8 @@ void MainWindow::BuildMenus() {
             const HMENU card = m.AddSubmenu(menu, Text::Get(IDS_CHECK_GRAPHICS));
             item(card, CmdCardAuto, IDS_MI_CARD_AUTO, L"", true);
             m.AddSeparator(card);
-            for (std::size_t i = 0; i < std::min<std::size_t>(m_cards.size(), CmdCardLast - CmdCardFirst + 1); ++i) m.AddItem(card, static_cast<UINT>(CmdCardFirst + i), m_cards[i].name, {}, true);
+            for (std::size_t i = 0; i < std::min<std::size_t>(m_cards.size(), CmdCardLast - CmdCardFirst + 1); ++i)
+                m.AddItem(card, static_cast<UINT>(CmdCardFirst + i), m_cards[i].name, {}, true);
         }
         m.AddSeparator(menu);
         const HMENU folders = m.AddSubmenu(menu, Text::Get(IDS_MI_FOLDERS));
@@ -60,7 +62,8 @@ void MainWindow::BuildMenus() {
         item(devices, CmdCardReader, IDS_MI_CARD_READER);
         m.AddSeparator(devices);
         if (m_usb.empty()) item(devices, CmdNoUsb, IDS_MI_NO_USB);
-        for (std::size_t i = 0; i < std::min<std::size_t>(m_usb.size(), CmdUsbLast - CmdUsbFirst + 1); ++i) m.AddItem(devices, static_cast<UINT>(CmdUsbFirst + i), m_usb[i].name);
+        for (std::size_t i = 0; i < std::min<std::size_t>(m_usb.size(), CmdUsbLast - CmdUsbFirst + 1); ++i)
+            m.AddItem(devices, static_cast<UINT>(CmdUsbFirst + i), m_usb[i].name);
         m.AddSeparator(menu);
         const HMENU closing = m.AddSubmenu(menu, Text::Get(IDS_MI_CLOSING));
         item(closing, CmdCloseStops, IDS_MI_CLOSE_STOPS, L"", true);
@@ -119,6 +122,7 @@ void MainWindow::BuildMenus() {
     machineChoices(machine);
 
     const HMENU view = m.AddMenu(Text::Get(IDS_MENU_VIEW));
+    item(view, CmdFullScreen, IDS_MI_FULL_SCREEN, L"Alt+Enter");
     item(view, CmdApps, IDS_MI_APPS, L"Ctrl+P");
     item(view, CmdPreview, IDS_MI_PREVIEW);
     item(view, CmdViewLog, IDS_MI_LOG, L"Ctrl+L");
@@ -162,6 +166,7 @@ void MainWindow::BuildMenus() {
         m.AddSeparator(m_trayMenu);
     }
     item(m_trayMenu, CmdShowPicture, IDS_MI_SHOW_MACOS);
+    item(m_trayMenu, CmdFullScreen, IDS_MI_FULL_SCREEN, L"Alt+Enter");
     item(m_trayMenu, CmdShowWindow, IDS_MI_SHOW_WINDOW);
     m.AddSeparator(m_trayMenu);
     item(m_trayMenu, CmdStart, IDS_MI_START);
@@ -202,7 +207,8 @@ void MainWindow::ShowTrayMenu(POINT at) {
         for (std::size_t yours = 0, apples = 0; const Apps::App& app : Apps::Known(m_store.folder())) {
             if (app.id.empty() || m_trayApps.size() == kMostTrayApps) continue;
             std::size_t& row = app.apple ? apples : yours;
-            m_menu.AddItem(app.apple ? m_trayApples : m_trayYours, static_cast<UINT>(CmdTrayAppFirst + m_trayApps.size()), app.name, {}, false, row && row % kRows == 0);
+            m_menu.AddItem(
+                app.apple ? m_trayApples : m_trayYours, static_cast<UINT>(CmdTrayAppFirst + m_trayApps.size()), app.name, {}, false, row && row % kRows == 0);
             ++row;
             m_trayApps.push_back(app.id);
         }
@@ -220,7 +226,7 @@ void MainWindow::BuildAccelerators() {
     ACCEL keys[] = {
         {FVIRTKEY, VK_F5, CmdCheck},         {FVIRTKEY | FCONTROL, 'R', CmdStart},   {FVIRTKEY | FCONTROL | FSHIFT, 'R', CmdStop},
         {FVIRTKEY | FCONTROL, 'Q', CmdExit}, {FVIRTKEY | FCONTROL, 'L', CmdViewLog}, {FVIRTKEY, VK_F1, CmdHelpCli},
-        {FVIRTKEY | FCONTROL, 'O', CmdInstallApp}, {FVIRTKEY | FCONTROL, 'P', CmdApps},
+        {FVIRTKEY | FCONTROL, 'O', CmdInstallApp}, {FVIRTKEY | FCONTROL, 'P', CmdApps}, {FVIRTKEY | FALT, VK_RETURN, CmdFullScreen},
     };
     m_accel.reset(CreateAcceleratorTableW(keys, static_cast<int>(std::size(keys))));
 }
@@ -237,8 +243,10 @@ void MainWindow::ApplyMenuState(HMENU menu) const {
         bool checked = false;
         if (id == CmdLanguageAuto) checked = automatic;
         else if (id >= CmdLanguageFirst && id <= CmdLanguageLast) checked = !automatic && m_languages[id - CmdLanguageFirst].code == language;
-        else if (id >= CmdMemoryFirst && id <= CmdMemoryLast) checked = !m_store.memoryAuto() && m_store.memoryMb() == kMemorySizesGb[id - CmdMemoryFirst] * 1024;
-        else if (id >= CmdProcessorsFirst && id <= CmdProcessorsLast) checked = !m_store.processorsAuto() && m_store.processors() == kProcessorCounts[id - CmdProcessorsFirst];
+        else if (id >= CmdMemoryFirst && id <= CmdMemoryLast)
+            checked = !m_store.memoryAuto() && m_store.memoryMb() == kMemorySizesGb[id - CmdMemoryFirst] * 1024;
+        else if (id >= CmdProcessorsFirst && id <= CmdProcessorsLast)
+            checked = !m_store.processorsAuto() && m_store.processors() == kProcessorCounts[id - CmdProcessorsFirst];
         else if (id >= CmdDiskFirst && id <= CmdDiskLast) checked = m_most == static_cast<std::uint64_t>(kDiskSizesGb[id - CmdDiskFirst]) << 30;
         else if (id == CmdMemoryAuto) checked = m_store.memoryAuto();
         else if (id == CmdProcessorsAuto) checked = m_store.processorsAuto();
@@ -248,6 +256,7 @@ void MainWindow::ApplyMenuState(HMENU menu) const {
         else if (id == CmdPreview) checked = m_wantsPreview || Installing();
         else if (id == CmdUpdateAuto) checked = Setup::Update::Automatic();
         else if (id == CmdApps) checked = m_apps.IsOpen();
+        else if (id == CmdFullScreen) checked = Running() && Vmm::FillsScreen(m_machine.id());
         else if (id == CmdTakeFiles) checked = Apps::TakesFiles();
         else if (id == CmdAppsInStart) checked = Apps::InStart();
         else if (id == CmdClipboard) checked = m_store.clipboard();

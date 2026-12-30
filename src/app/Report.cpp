@@ -2,6 +2,7 @@
 #include "app/Report.h"
 #include "guest/Remote.h"
 #include "resources/resource.h"
+#include "setup/Identity.h"
 #include "support/Config.h"
 #include "support/Handle.h"
 #include "support/Journal.h"
@@ -76,9 +77,12 @@ std::string Events(const std::set<std::string>& machines) {
         {L"Microsoft-Windows-Hyper-V-Worker-Admin", kTroubles, true, nullptr},
         {L"Microsoft-Windows-Hyper-V-Hypervisor-Admin", kTroubles, false, nullptr},
         {L"Microsoft-Windows-Host-Network-Service-Admin", kTroubles, false, nullptr},
-        {L"Application", L"*[System[(EventID=1000 or EventID=1001 or EventID=1002) and TimeCreated[timediff(@SystemTime) <= 1209600000]]]", false, "WSmacOS.exe"},
-        {L"System", L"*[System[Provider[@Name='Display' or @Name='nvlddmkm' or @Name='amdkmdag' or @Name='amdwddmg' or @Name='igfxn' or @Name='igfxnd' or "
-                    L"@Name='Microsoft-Windows-WHEA-Logger'] and TimeCreated[timediff(@SystemTime) <= 1209600000]]]", false, nullptr}};
+        {L"Application", L"*[System[(EventID=1000 or EventID=1001 or EventID=1002) and TimeCreated[timediff(@SystemTime) <= 1209600000]]]", false,
+         "WSmacOS.exe"},
+        {L"System",
+         L"*[System[Provider[@Name='Display' or @Name='nvlddmkm' or @Name='amdkmdag' or @Name='amdwddmg' or @Name='igfxn' or @Name='igfxnd' or "
+         L"@Name='Microsoft-Windows-WHEA-Logger'] and TimeCreated[timediff(@SystemTime) <= 1209600000]]]",
+         false, nullptr}};
     constexpr int kMostRead = 3000, kMostKept = 40, kMostAlike = 4;  // some come by the hundred
     std::string text;
     for (const Source& source : kSources) {
@@ -133,16 +137,26 @@ std::string Computer(const Vmm::Store& store) {
     for (const Vmm::Capability& item : examined.capabilities) add(std::format(L"{:<8} {}: {}", kLevels[static_cast<int>(item.level)], item.name, item.detail));
     head("Graphics cards, as the graphics library sees them");
     for (const Gpu::Card& card : examined.cards) {
-        std::wstring line = std::format(L"{} {} ({}), Vulkan {}{}", card.chosen ? L"*" : card.usable() ? L"+" : L"-", card.name, card.id, card.vulkan, card.processor ? L", on the processor" : L"");
+        std::wstring line = std::format(
+            L"{} {} ({}), Vulkan {}{}",
+            card.chosen     ? L"*"
+            : card.usable() ? L"+"
+                            : L"-",
+            card.name, card.id, card.vulkan, card.processor ? L", on the processor" : L"");
         for (const std::wstring& lack : card.lacks) line += L"; lacks " + lack;
         add(line);
     }
     head("Windows");
     for (const std::wstring& line : Vmm::Details(store.folder().wstring())) add(line);
     head("The machine");
-    add(std::format(L"macOS {}, {} MB, {} processors, card {}, {} shared folders, clipboard {}, drive {}, camera {}, microphone {}, location {}, notifications {}, card readers {}, bluetooth {}", store.installed() ? store.version() : L"not installed", store.memoryMb(), store.processors(),
-                    store.card().empty() ? L"automatic" : store.card(), store.folders().size(), store.clipboard() ? L"shared" : L"not shared", store.drive() ? L"on" : L"off", store.camera() ? L"on" : L"off", store.microphone() ? L"on" : L"off", store.location() ? L"on" : L"off", store.notices() ? L"on" : L"off", store.cards() ? L"on" : L"off", store.bluetooth() ? L"on" : L"off"));
-    for (const Vmm::Part& part : store.Parts()) add(std::format(L"{}: {}", part.path.filename().wstring(), part.present() ? FormatBytes(part.bytes) : L"missing"));
+    add(std::format(
+        L"macOS {}, {} MB, {} processors, card {}, {} shared folders, clipboard {}, drive {}, camera {}, microphone {}, location {}, notifications {}, card readers {}, bluetooth {}",
+        store.installed() ? store.version() : L"not installed", store.memoryMb(), store.processors(), store.card().empty() ? L"automatic" : store.card(),
+        store.folders().size(), store.clipboard() ? L"shared" : L"not shared", store.drive() ? L"on" : L"off", store.camera() ? L"on" : L"off",
+        store.microphone() ? L"on" : L"off", store.location() ? L"on" : L"off", store.notices() ? L"on" : L"off", store.cards() ? L"on" : L"off",
+        store.bluetooth() ? L"on" : L"off"));
+    for (const Vmm::Part& part : store.Parts())
+        add(std::format(L"{}: {}", part.path.filename().wstring(), part.present() ? FormatBytes(part.bytes) : L"missing"));
     head("Files of the program");
     AddFiles(text, fs::path(ModulePath()).parent_path());
     return text;
@@ -171,7 +185,8 @@ std::string MacOs() {
 // picture, and how busy the card and our threads are. Measured before anything else of the report gives them work.
 void Pace() {
     constexpr DWORD kSpan = 5000, kAnswer = 3000;  // ms
-    const KernelHandle running(OpenMutexW(SYNCHRONIZE, FALSE, Vmm::kRunning)), pace(OpenEventW(EVENT_MODIFY_STATE, FALSE, Vmm::kPaceEvent)), paced(OpenEventW(SYNCHRONIZE, FALSE, Vmm::kPacedEvent));
+    const KernelHandle running(OpenMutexW(SYNCHRONIZE, FALSE, Vmm::kRunning)), pace(OpenEventW(EVENT_MODIFY_STATE, FALSE, Vmm::kPaceEvent)),
+        paced(OpenEventW(SYNCHRONIZE, FALSE, Vmm::kPacedEvent));
     if (!running || !pace || !paced) return;
     const auto ended = [&](DWORD patience) {
         const DWORD what = WaitForSingleObject(running.get(), patience);
@@ -193,7 +208,8 @@ Result<> Pack(const fs::path& folder, const wchar_t* zip, const wchar_t* content
     std::wstring line = std::format(L"\"{}\" -a -c -f {} {}", program, zip, content);
     STARTUPINFOW startup{.cb = sizeof startup};
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, folder.c_str(), &startup, &process)) return Fail(ErrorText(program, GetLastError()));
+    if (!CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, folder.c_str(), &startup, &process))
+        return Fail(ErrorText(program, GetLastError()));
     const KernelHandle thread(process.hThread), running(process.hProcess);
     WaitForSingleObject(running.get(), INFINITE);
     DWORD code = 0;
@@ -213,7 +229,11 @@ Result<fs::path> WriteReport(const fs::path& place) {
     if (failed || (fs::create_directories(content, failed), failed)) return Fail(ErrorText(work.wstring(), static_cast<unsigned long>(failed.value())));
     const ScopeExit clean([&] { fs::remove_all(work, failed); });
 
-    const Redactor redact;
+    Redactor redact;
+    // They may be those of a real Mac. Identity::Of would make the file when there is none.
+    if (const fs::path numbers = Vmm::Files(Vmm::Store::Load().folder()).identity; fs::exists(numbers, failed))
+        if (const auto mac = Setup::Identity::Of(numbers))
+            for (const std::wstring* const number : {&mac->serial, &mac->board, &mac->uuid}) redact.Add(ToUtf8(*number));
     const auto save = [&](const fs::path& name, std::string_view text) {
         std::ofstream out(content / name, std::ios::binary);
         const std::string safe = redact(text);
@@ -239,8 +259,12 @@ Result<fs::path> WriteReport(const fs::path& place) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     const bool named = _wcsicmp(place.extension().c_str(), L".zip") == 0;
-    const fs::path target = named ? place : place / std::format(L"{}-{:04}{:02}{:02}-{:02}{:02}{:02}.zip", kName, now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
-    if (!MoveFileExW((work / kZip).c_str(), target.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) return Fail(ErrorText(target.wstring(), GetLastError()));
+    const fs::path target = named ? place
+                                  : place / std::format(
+                                                L"{}-{:04}{:02}{:02}-{:02}{:02}{:02}.zip", kName, now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+                                                now.wSecond);
+    if (!MoveFileExW((work / kZip).c_str(), target.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING))
+        return Fail(ErrorText(target.wstring(), GetLastError()));
     return target;
 }
 

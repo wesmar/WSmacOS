@@ -45,6 +45,8 @@
 13016={} tidak memiliki {}: instal driver terbaru dari pembuat kartu
 13017=driver kartu ini gagal: instal yang terbaru dari pembuat kartu
 13018=prosesor ARM. macOS 26 untuk Intel memerlukan prosesor Intel atau AMD, sehingga tidak dapat berjalan di komputer ini
+13019=Jaringan
+13020=macOS bisa mengirim lebih cepat: aktifkan "Large Send Offload" di pengaturan adaptor "{}"
 
 # General
 10003=OK
@@ -396,3 +398,12 @@
 18066=macOS sebagai drive di Windows
 18067=File macOS ada di Windows pada drive {}
 18068=macOS tidak dapat dijadikan drive di Windows: {}
+18074=Layar penuh
+18075=Mac milik saya…
+18076=Nomor Mac milik Anda
+18077=Hanya jika Anda memiliki Mac sendiri dan ingin macOS ini memakai nomornya. Kosongkan yang tidak Anda ketahui, atau semuanya: macOS akan mendapat nomor yang tidak dimiliki Mac lain mana pun. Dengan nomor itu iMessage dan FaceTime mungkin tidak dapat diaktifkan. Apple yang memutuskan, juga dengan nomor Mac Anda.
+18078=Nomor seri
+18079=Nomor seri papan utama (MLB)
+18080=UUID (system-id)
+18081=Alamat adaptor jaringan (en0)
+18082=Tidak ada Mac dengan nomor seperti ini: {}

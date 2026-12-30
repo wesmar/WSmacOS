@@ -29,7 +29,8 @@ Result<Child> StartSelf(const std::vector<std::wstring>& arguments, const std::s
     KernelHandle read, write, input_read, input_write;
     DWORD written = 0;
     if (!CreatePipe(read.put(), write.put(), &inherit, 0) || !SetHandleInformation(read.get(), HANDLE_FLAG_INHERIT, 0) ||
-        !CreatePipe(input_read.put(), input_write.put(), &inherit, static_cast<DWORD>(input.size())) || !SetHandleInformation(input_write.get(), HANDLE_FLAG_INHERIT, 0) ||
+        !CreatePipe(input_read.put(), input_write.put(), &inherit, static_cast<DWORD>(input.size())) ||
+        !SetHandleInformation(input_write.get(), HANDLE_FLAG_INHERIT, 0) ||
         (!input.empty() && !WriteFile(input_write.get(), input.data(), static_cast<DWORD>(input.size()), &written, nullptr)))
         return Fail(ErrorText(Text::Get(IDS_ERR_VM_START), GetLastError()));
     input_write.reset();
@@ -55,8 +56,9 @@ Result<Child> StartSelf(const std::vector<std::wstring>& arguments, const std::s
     startup.StartupInfo.hStdOutput = write.get();
     startup.lpAttributeList = list;
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS, nullptr, nullptr,
-                        &startup.StartupInfo, &process))
+    if (!CreateProcessW(
+            nullptr, command.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS, nullptr, nullptr,
+            &startup.StartupInfo, &process))
         return Fail(ErrorText(Text::Get(IDS_ERR_VM_START), GetLastError()));
     CloseHandle(process.hThread);
     return Child{KernelHandle(process.hProcess), std::move(read), process.dwProcessId};
@@ -65,7 +67,8 @@ Result<Child> StartSelf(const std::vector<std::wstring>& arguments, const std::s
 std::string ReadToEnd(const Child& child) {
     std::string text;
     std::array<char, 4096> buffer;
-    for (DWORD read = 0; ReadFile(child.output.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) && read;) text.append(buffer.data(), read);
+    for (DWORD read = 0; ReadFile(child.output.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) && read;)
+        text.append(buffer.data(), read);
     return text;
 }
 

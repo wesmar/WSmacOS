@@ -107,7 +107,9 @@ private:
             state = {.refused = true, .place = {}};
             SetEvent(news.get());
         }
-        void Fail(const winrt::hresult_error& error) const { Journal::Write(std::format(L"location: Windows does not search, 0x{:08X}", static_cast<std::uint32_t>(error.code()))); }
+        void Fail(const winrt::hresult_error& error) const {
+            Journal::Write(std::format(L"location: Windows does not search, 0x{:08X}", static_cast<std::uint32_t>(error.code())));
+        }
         void End() {
             std::function<void()> last;
             {
@@ -156,7 +158,11 @@ void Location::Work() {
 }
 
 void Location::Serve() {
-    auto process = Guest::Process::Start(m_agent, m_sockets, {.words = {L"/bin/bash", L"-c", FromUtf8(EmbeddedText(IDR_LOCATION)), L"location", m_wanted ? L"on" : L"off"}, .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, .terminal = {}});
+    auto process = Guest::Process::Start(
+        m_agent, m_sockets,
+        {.words = {L"/bin/bash", L"-c", FromUtf8(EmbeddedText(IDR_LOCATION)), L"location", m_wanted ? L"on" : L"off"},
+         .environment = {L"PATH=/usr/bin:/bin:/usr/sbin:/sbin"},
+         .terminal = {}});
     if (!process) return Journal::Write(L"location: " + process.error());
 
     const KernelHandle news(CreateEventW(nullptr, FALSE, FALSE, nullptr));
@@ -203,7 +209,9 @@ void Location::Serve() {
     const HANDLE events[]{m_end.get(), process->out().readable(), news.get(), consents[0].changed.get(), consents[1].changed.get()};
     std::string line;
     bool gone = !m_wanted;  // that one only cleans up, and ends by itself
-    for (DWORD event = kEnd; !gone && (event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) - WAIT_OBJECT_0) != kEnd && event < std::size(events);) {
+    for (DWORD event = kEnd; !gone &&
+                             (event = WaitForMultipleObjects(static_cast<DWORD>(std::size(events)), events, FALSE, INFINITE) - WAIT_OBJECT_0) != kEnd &&
+                             event < std::size(events);) {
         if (event == kNews) look();
         else if (event >= kConsent) {
             consents[event - kConsent].Again();

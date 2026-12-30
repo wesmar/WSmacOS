@@ -92,10 +92,14 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _I
     std::vector<std::filesystem::path> files;
     // "start --in-background": the task of setup/AtLogon.h.
     std::optional<std::wstring> open;
-    const auto starts = [&](std::wstring_view command) { return argv && argc > 3 && argv.get()[1] == command && argv.get()[2] == std::wstring_view(L"--window"); };
+    const auto starts = [&](std::wstring_view command) {
+        return argv && argc > 3 && argv.get()[1] == command && argv.get()[2] == std::wstring_view(L"--window");
+    };
     if (starts(L"install-app")) files.assign(argv.get() + 3, argv.get() + argc);
     else if (starts(L"open-app")) open = argv.get()[3];
-    else if (argv && argc == 3 && argv.get()[1] == std::wstring_view(WM::Setup::AtLogon::kStart) && argv.get()[2] == std::wstring_view(WM::Setup::AtLogon::kOption)) open.emplace();
+    else if (
+        argv && argc == 3 && argv.get()[1] == std::wstring_view(WM::Setup::AtLogon::kStart) && argv.get()[2] == std::wstring_view(WM::Setup::AtLogon::kOption))
+        open.emplace();
     else if (argv && argc > 2 && argv.get()[1] == std::wstring_view(WM::Gpu::kCompileCommand)) return WM::Gpu::CompileShader();
     else if (argv && argc > 2 && argv.get()[1] == std::wstring_view(L"msi")) return WM::SetupActions::Run(argc, argv.get());
     else if (argv && argc > 1) return WM::Cli::Run(argc, argv.get());

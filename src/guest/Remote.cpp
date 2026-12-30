@@ -15,7 +15,8 @@ bool MachineListens() { return WaitNamedPipeW(ShellPipe().c_str(), 1) || GetLast
 Result<> Remote::Open(const StartRequest& request) {
     const std::wstring name = ShellPipe();
     while (true) {
-        m_pipe.reset(CreateFileW(name.c_str(), kPipeRights, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
+        m_pipe.reset(
+            CreateFileW(name.c_str(), kPipeRights, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
         if (m_pipe) break;
         const DWORD error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND) return Fail(Text::Get(IDS_NOT_RUNNING));
